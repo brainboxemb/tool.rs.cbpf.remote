@@ -51,3 +51,11 @@ See build-evidence/build-plan.json, task-results.json and timings.txt for scope,
 ## First CAD model
 
 `cbpf-remote --solidcraft-box PORT TOKEN_FILE` creates a 20 × 30 × 40 mm box in a new tab in the running desktop. It leaves the tab open and unsaved. On failure it stops without retrying, rolling back or closing the tab. The control task verifies the actual model and the original document independently.
+
+## GUI connection
+
+Start the Remote executable without arguments. Enter the SolidCraft loopback control port and the path to its token file, then choose Connect. Check reads the current document state on the same connection. Disconnect closes the socket. The window does not perform network or file I/O for the connection; the application owns a separate worker thread. Connection state means the most recent authenticated check succeeded, not a continuous heartbeat. See [I007](dhf/changes/0007-gui-connection.md) for the architecture. The existing --solidcraft-check command uses the same worker without a GUI; --solidcraft-box still uses the original direct command path.
+
+The independent Python desktop verifier uses a 2 s TCP connect deadline and a 10 s reply deadline, logs each reference request duration, and never retries a write. This is separate from the Rust product's unchanged 2 s read/10 s model command deadlines. If the fixture fails, it retains the last 64 KiB of the desktop log with long hexadecimal identifiers redacted and any completed connection evidence. An unknown-target check passes only on an explicit matching refusal, not on a timeout or malformed response.
+
+The real desktop fixture seeds one 5 × 6 × 7 mm body before the worker-based connection check and compares its geometry and revision across both the connection check and first-box regression. It uses one desktop process and one seeded original, not a second fixture startup.

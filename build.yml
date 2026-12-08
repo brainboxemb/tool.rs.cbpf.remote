@@ -1,4 +1,4 @@
 schema: 1
-branch: issue/16-i006-build-ci
+branch: issue/18-i007-connection
 modules: [ci]
-tasks: [build, test, gui, control, performance]
+tasks: [build, test, gui, control]
