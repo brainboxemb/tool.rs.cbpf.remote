@@ -6,3 +6,5 @@
 | I002 | [First desktop window](0002-gui-window.md) |
 
 Use the next available ID for each agreed integration. Keep the scope small and state the acceptance criteria before implementation.
+
+I002 follow-up: [Simplify CI](0002a-ci-cleanup.md).
