@@ -25,3 +25,20 @@ Keep one package and one Cargo.lock. No Python, WASM, CAD or additional renderin
 ## References
 
 [eframe 0.37.0](https://docs.rs/crate/eframe/0.37.0) documents Glow as an alternative to wgpu.
+
+## First build and GUI test failure
+
+Run [48127143230](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48127143230) compiled both platforms and passed the command-line test, but both GUI checks failed. Linux lacked libxkbcommon-x11. Windows supplied OpenGL 1.1; Glow requires 2.0 or later.
+
+| Measurement | Linux | Windows |
+| --- | ---: | ---: |
+| Cold build | 41.703 s | 68.674 s |
+| Warm unchanged build | 0.099 s | 0.240 s |
+| Source-edit build | 0.798 s | 2.136 s |
+| Restored-source build | 0.707 s | 2.103 s |
+| Tests | 0.281 s | 0.823 s |
+| Active packages (including application) | 134 | 97 |
+
+The lock contains 290 entries across targets and optional features. wgpu is listed there but not in the active Cargo tree on either tested platform. No runtime or compiler dependencies from the old Remote were active.
+
+Install only libxkbcommon-x11-0 for the Linux GUI test. For the Windows test, use the SHA-256-pinned [Mesa llvmpipe x64 26.3.1](https://github.com/mmozeiko/build-mesa/releases/tag/26.3.1) OpenGL DLL next to an identical copy of the binary in a temporary directory. Do not install a system driver or include Mesa in the application artifact. Measure test setup separately. Normal Windows use needs a driver supporting OpenGL 2.0 or later; the hosted runner does not supply one. Keep the actual GUI acceptance check; do not skip it.
