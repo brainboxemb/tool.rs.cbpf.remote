@@ -18,3 +18,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I005 — Build and CI architecture](0005-build-architecture.md)
 
 [I006 — Implement build and CI architecture](0006-build-ci.md)
+
+[I007 — SolidCraft connection from GUI](0007-gui-connection.md)
