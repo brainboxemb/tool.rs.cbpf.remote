@@ -64,19 +64,14 @@ def read_revision(port: int, token: str) -> dict:
     return reference_call(port, token, "document.revision", {})
 
 
-def check_box(port: int, token: str, binary: Path, token_file: Path) -> None:
+def check_box(port: int, token: str, binary: Path, token_file: Path,
+              original: str, before: dict, original_geometry: dict) -> None:
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
         if document is not None:
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
 
-    original = read_revision(port, token)["document_id"]
-    execute("solid.box", {"length": 5, "width": 6, "height": 7}, original)
-    before = read_revision(port, token)
-    original_geometry = execute("inspect.measure", {}, original)
-    assert original_geometry["body_count"] == 1
-    assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
     inventory = execute("document.list", {})
     result = measured("First box command", [str(binary), "--solidcraft-box", str(port),
                                            str(token_file)], capture_output=True, timeout=60)
@@ -155,13 +150,27 @@ def fixture(desktop: Path, binary: Path) -> None:
                                 raise TimeoutError("SolidCraft control startup") from None
                             time.sleep(0.2)
                     record("SolidCraft startup", time.monotonic() - started)
+                    # Seed once, before the worker check. Verify the same existing
+                    # body across both the read-only connection and the new box.
+                    original = before["document_id"]
+                    reference_call(port, token, "engine.execute", {
+                        "command": "solid.box", "params": {"length": 5, "width": 6, "height": 7},
+                        "document": original})
+                    before = read_revision(port, token)
+                    original_geometry = reference_call(port, token, "engine.execute", {
+                        "command": "inspect.measure", "params": {}, "document": original})
+                    assert original_geometry["body_count"] == 1
+                    assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
                     result = measured("Direct control check",
                                       [str(binary), "--solidcraft-check", str(port), str(token_file)],
                                       capture_output=True, timeout=15)
                     observed = json.loads(result.stdout)
                     after = read_revision(port, token)
-                    if observed["revision"] != before or before != after:
-                        raise AssertionError("Original document changed")
+                    after_geometry = reference_call(port, token, "engine.execute", {
+                        "command": "inspect.measure", "params": {}, "document": original})
+                    if (observed["revision"] != before or before != after
+                            or after_geometry != original_geometry):
+                        raise AssertionError("Original geometry or revision changed during worker check")
                     inventory = observed["documents"]
                     if inventory["active_document_id"] != before["document_id"] or not any(
                         row["document_id"] == before["document_id"] for row in inventory["documents"]
@@ -180,11 +189,14 @@ def fixture(desktop: Path, binary: Path) -> None:
                     observed["independent_revision_before"] = before
                     observed["independent_revision_after"] = after
                     observed["wrong_token_refused"] = True
+                    observed["independent_geometry_before"] = original_geometry
+                    observed["independent_geometry_after"] = after_geometry
+                    observed["original_geometry_preserved"] = True
                     observed["closed_desktop_refused"] = None
                     observed["box_check_completed"] = False
                     (EVIDENCE / "control-check.json").write_text(
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-                    check_box(port, token, binary, token_file)
+                    check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
                 finally:
                     if host.poll() is None:

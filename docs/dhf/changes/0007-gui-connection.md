@@ -69,7 +69,7 @@ Keep --solidcraft-box unchanged. Route the existing --solidcraft-check PORT TOKE
 | Stale event | Client unit test | Mismatched request ID ignored |
 | Shutdown | Mock server holds reply, request stop, release | No next protocol exchange; worker joined outside GUI |
 | GUI smoke | Actual window, invalid token-file configuration | Window renders, receives asynchronous failure, disconnects, closes |
-| Real SolidCraft | Existing Linux and Windows control fixture | Worker-based check, original revision/geometry unchanged, wrong token and closed port refused |
+| Real SolidCraft | Existing Linux and Windows control fixture | Seed a 210 mm³ body before worker connection; independently compare its geometry and revision before and after the worker check; wrong token and closed port refused |
 | Regression | Existing Rust and desktop tests | First box creation still passes |
 
 Record timing as evidence, not an arbitrary pass threshold. After two Linux fixture timeouts following the successful worker check, the independent verifier uses a separate 10 s reply deadline (2 s connect), records reference durations and retains redacted desktop failure logs. Product deadlines and all geometry acceptance values are unchanged. Unknown-target refusal requires a valid matching error response. No new dependencies. I008 owns CAD writes and diagnostic follow-up #15.
