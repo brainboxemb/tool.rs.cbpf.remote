@@ -18,6 +18,7 @@ Write a report after every work session. A report records results, not intended 
 | [I005-02](I005-02.md) | Design merged; DEV passed |
 | [I006-01](I006-01.md) | Implementation, PR evidence and premature-stop deviation |
 | [I006-02](I006-02.md) | DEV and documentation-only verification passed |
+| [I007-01](I007-01.md) | Worker implementation, PR verification and merge; DEV pending |
 
 ## Report format
 
