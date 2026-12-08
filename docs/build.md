@@ -9,7 +9,7 @@ cargo test --locked
 cargo run --locked
 ```
 
-The CI workflow runs these builds, tests the binary and uploads it with command timings. The first build starts without a project target cache. The second uses the same runner target directory. The module also measures a temporary source edit and restored-source build. It does not measure cross-run caching.
+The build task runs Cargo once. The performance task, when selected, measures the warm unchanged build, a temporary source edit and the restored source. The build plan records whether a target directory existed. Hosted CI uploads the plan, results and available executable. Do not compare a cold build to an existing-target build.
 
 Record setup, compile, test, executable check, upload and total CI time in every [DHF report](dhf/reports/README.md). Compare the same platform, toolchain, build profile and cache state. The goal is a usable development build within five minutes, not a guarantee.
 
@@ -27,6 +27,8 @@ From the repository root with Python 3.12:
 python -m pip install ./modules/ci
 python -m unittest discover -s modules/ci/tests
 python -m buildctl
+python -m buildctl --tasks build,test
+python -m buildctl --full
 ```
 
 The root ci.yml defines permanent branch roles, module roots, build tasks and settings. The module owns its metadata in modules/ci/ci.yml. A root build.yml selects work for an exact temporary branch:
@@ -38,7 +40,9 @@ modules: [ci]
 tasks: [build, test]
 ```
 
-This example builds and tests without the GUI check. Missing or stale selection, dev/main and PRs to main run all tasks. CI module unit tests always run. The current project has one tooling module; no generic module discovery is needed. Its impact and watch metadata are reserved for later automatic selection; they do not currently drive selection. The resolved selection is recorded in build-evidence/build-plan.json. A partial selection is not complete qualification; use all tasks for final integration. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.
+The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,gui,control. A matching temporary-branch build.yml can add tasks. DEV ignores stale selections; release checks run all five tasks. Documentation-only changes record a plan without product commands. Module tests run for code, tooling and selection changes. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
+
+See build-evidence/build-plan.json, task-results.json and timings.txt for scope, reasons, task results and command times. The module records failed, skipped and blocked tasks. Ordinary development can still use Cargo directly. An existing target directory is not a cold build. Do not edit the benchmarked source concurrently with a performance run.
 
 ## SolidCraft connection check
 

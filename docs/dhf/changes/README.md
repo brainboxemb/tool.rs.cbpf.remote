@@ -16,3 +16,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I004 — First CAD model](0004-first-box.md)
 
 [I005 — Build and CI architecture](0005-build-architecture.md)
+
+[I006 — Implement build and CI architecture](0006-build-ci.md)
