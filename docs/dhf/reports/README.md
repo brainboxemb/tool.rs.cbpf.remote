@@ -17,6 +17,7 @@ Write a report after every work session. A report records results, not intended 
 | [I005-01](I005-01.md) | Architecture design and I004 document review |
 | [I005-02](I005-02.md) | Design merged; DEV passed |
 | [I006-01](I006-01.md) | Implementation, PR evidence and premature-stop deviation |
+| [I006-02](I006-02.md) | DEV and documentation-only verification passed |
 
 ## Report format
 
