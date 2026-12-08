@@ -2,10 +2,10 @@
 
 | Change | Scope | Acceptance |
 | --- | --- | --- |
-| I001 | Dependency-free Hello World | Linux/Windows binary, test and timing baseline |
-| I002 | Minimal GUI window | Open and close a Hello World window; measure dependency/build overhead |
-| I003 | Minimal SolidCraft MCP connection | Query version of running desktop without model mutation |
-| I004 | First direct CAD operation | Create and measure one box in a fresh document; preserve original |
-| Later | Python/CBPF, sandbox, editor, parameters, Assistant | Separate small changes, justify dependencies and measure impact |
+| I001 | [Hello World](dhf/changes/0001-hello-world.md) | Linux and Windows binary, test and timing baseline |
+| I002 | Minimal GUI window | Open and close a Hello World window; measure build cost |
+| I003 | SolidCraft MCP connection | Query the running desktop version without changing a model |
+| I004 | First CAD operation | Create and measure one box in a new document; leave the original unchanged |
+| Later | Python, CBPF, sandbox, editor, parameters, Assistant | Separate small changes; justify dependencies and measure cost |
 
-Later scope is proposed. Do not copy the existing application or runtime wholesale. The existing Remote remains separate.
+Later steps are proposals, not completed features. Do not copy the existing application or runtime wholesale.

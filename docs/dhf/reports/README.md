@@ -1,0 +1,17 @@
+# Work reports
+
+Write a report after every work session. A report records results, not intended work. Name it `I001-01.md` (integration ID and session number). The last report for an integration is written after merge and includes the dev build.
+
+| Report | Status |
+| --- | --- |
+| [I001-01](I001-01.md) | Initial implementation and PR build |
+
+## Report format
+
+- Date, requested work time, observed UTC start/end, measured active time or unknown; explain any shortfall if known.
+- Work completed, issue, PR and commit.
+- Tests: exact commands, platform, result, failed or skipped checks.
+- Performance: previous and current cold/warm build, tests, setup, smoke, upload, total CI time; state cache and runner conditions. Mark missing measurements.
+- Failures and corrections.
+- Integration: merged commit and CI result, or explicitly pending.
+- Remaining work and next action.

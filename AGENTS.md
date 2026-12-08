@@ -1,8 +1,29 @@
-# Development rules
+# Development instructions
 
-- One repository, one Cargo workspace, one lockfile. Start with ordinary modules; add dependencies only for demonstrated requirements.
-- Small integrations: numbered change first, implementation, targeted verification, PR into dev, then a completed integration report. Promote to main at qualified checkpoints. No extra CI framework, custom cache or Docker image without measured need.
-- Each change in docs/changes records goal, scope, acceptance criteria, exact commands and decisions. After merge record exact integration commit, CI run, failures, retries and build measurements in docs/log.md. Never claim unrun checks passed.
-- Measure cold build, warm build, changed-source build where relevant, tests, setup, artifact publication and total CI time separately. Target a usable warm development executable within five minutes. Preserve meaningful verification.
-- Use standard Cargo with --locked. Keep CI thin. Add dependency caching only when measurements justify it.
-- Record each requested work session, budget, UTC observations, measured active elapsed or unknown, outcomes, failures and next action. No invented elapsed times or background work.
+Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the current change before editing code.
+
+## Work independently
+
+- Work in small, testable changes. Use an issue and a short-lived branch from dev. Write the change before implementation.
+- When the maintainer asks for a work session, continue useful work for the requested period where the session allows. Do not stop at a commit, a CI launch, or a successful test. Read the results, fix failures, and finish the integration. While CI runs, work on independent tasks that do not change the running build.
+- Do not ask for approval again for work already agreed. Stop for a real design decision, missing access, manual acceptance, or a session limit. State the reason. Do not promise background work, pad time, or count unattended CI as active development.
+- Merge qualified changes into dev by squash. Promote dev to main at agreed checkpoints. Do not merge a failed build or claim a test passed without evidence.
+
+## Keep the build simple
+
+- One repository, one Cargo workspace and one lockfile. Use ordinary Rust modules. Add a dependency only when a specific requirement needs it.
+- Use standard Cargo with --locked. Start with the simplest CI that runs the actual executable and tests. Do not add a build framework, custom cache or container merely because it might help.
+- Aim for a usable warm development build within five minutes. Measure before optimizing. Keep full release tests separate from routine development feedback when the difference matters.
+- Report cold and warm compile time, test time, executable check, setup, artifact upload and total job time separately. Measure a source-edit rebuild when relevant. Record runner, toolchain, cache state, exact commit and build link. Compare like with like.
+
+## Design history and reports
+
+- Keep numbered changes in [docs/dhf/changes](docs/dhf/changes/README.md). Describe the purpose, scope, implementation and measurable acceptance criteria. Record changes to the agreed design.
+- Keep a separate report for every work session in [docs/dhf/reports](docs/dhf/reports/README.md), even if the integration is incomplete. Use the integration ID and a session number. Include actual changes, exact test results, build performance, failures, retries, open items and next work.
+- Record requested duration, observed UTC start/end, measured active time or unknown, and any shortfall and reason. Never invent timing or explain a shortfall without evidence.
+- Finish the integration report after the merge, recording the dev commit and its actual CI result. A report-only commit on dev is allowed for this purpose; it must not change code, tests or build settings. Link earlier session reports instead of rewriting their history.
+- If a session ends before a report can be committed, record the same facts in the issue and put them in the DHF at the next integration.
+
+## Writing style
+
+Use plain engineering English in code, comments, commits, issues and documentation. Say what the software does, why a change is needed, how to test it and what was measured. Use short sentences and concrete names. Avoid marketing language, invented abstractions, vague architecture jargon and repeated status prose. Prefer "build", "test", "check", "file" and "function" to elaborate terms. Use technical terms only where they describe an actual mechanism. Do not hide a failed or missing check behind a positive summary.
