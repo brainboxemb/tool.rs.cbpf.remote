@@ -1,0 +1,25 @@
+schema: 1
+branches:
+  stable: main
+  development: dev
+  temporary_prefixes: [issue/, fix/, feature/, docs/, chore/]
+roots:
+  modules: modules
+  output: build-evidence
+modules: [ci]
+tasks: [build, test, gui]
+actions:
+  build:
+    commands:
+      cold: [cargo, build, --locked, --timings]
+      warm: [cargo, build, --locked]
+      source_edit: [cargo, build, --locked]
+  test:
+    command: [cargo, test, --locked]
+    excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
+  gui:
+    linux:
+      packages: [libxkbcommon-x11-0]
+    windows:
+      url: https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z
+      sha256: 08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12

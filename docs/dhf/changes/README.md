@@ -8,3 +8,5 @@
 Use the next available ID for each agreed integration. Keep the scope small and state the acceptance criteria before implementation.
 
 I002 follow-up: [Simplify CI](0002a-ci-cleanup.md).
+
+I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
