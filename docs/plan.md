@@ -1,11 +1,20 @@
 # Integration plan
 
-| Change | Scope | Acceptance |
+| Step | Goal | Acceptance |
 | --- | --- | --- |
 | I001 | [Hello World](dhf/changes/0001-hello-world.md) | Linux and Windows binary, test and timing baseline |
-| I002 | [Minimal GUI window](dhf/changes/0002-gui-window.md) | Open and close a Hello World window; measure build cost |
-| I003 | [Direct SolidCraft connection](dhf/changes/0003-direct-control.md) | Read the running desktop document state without changing a model |
-| I004 | [First CAD operation](dhf/changes/0004-first-box.md) | Create and measure one box in a new document; leave the original unchanged |
-| Later | Python, CBPF, sandbox, editor, parameters, Assistant | Separate small changes; justify dependencies and measure cost |
+| I002 | [Minimal GUI](dhf/changes/0002-gui-window.md) | Open and close a window; measure build cost |
+| I003 | [Direct SolidCraft connection](dhf/changes/0003-direct-control.md) | Read desktop state without changing a model |
+| I004 | [First CAD model](dhf/changes/0004-first-box.md) | Create and measure one box; preserve original document |
+| I005 | [Build and CI design](dhf/changes/0005-build-architecture.md) | Review the architecture and implementation acceptance cases |
+| I006 | Implement the build and CI design | Verify local and hosted task selection, independent DEV runs and documentation-only handling |
+| I007 | SolidCraft connection from GUI | Show connection state; connect and disconnect; no blocking UI |
+| I008 | CAD commands from GUI | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
+| I009 | Python execution | Measure feasibility and cost of executing a small Python model |
+| I010 | CBPF integration | Generate a CBPF model in SolidCraft |
+| I011 | Model editor | Open and edit model files |
+| I012 | Parameters | Edit and apply parameters |
+| I013 | Sandbox | Enforce agreed file and execution permissions |
+| I014 | Assistant | Integrate the agreed agent workflow |
 
-Later steps are proposals, not completed features. Do not copy the existing application or runtime wholesale.
+I006–I014 are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.
