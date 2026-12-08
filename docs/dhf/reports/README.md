@@ -6,6 +6,7 @@ Write a report after every work session. A report records results, not intended 
 | --- | --- |
 | [I001-01](I001-01.md) | Initial implementation and PR build |
 | [I001-02](I001-02.md) | Merged into dev; Linux and Windows passed |
+| [I002-01](I002-01.md) | Desktop window merged; both platforms passed |
 
 ## Report format
 
