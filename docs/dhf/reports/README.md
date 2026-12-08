@@ -15,6 +15,7 @@ Write a report after every work session. A report records results, not intended 
 | [I004-02](I004-02.md) | DEV qualification result |
 | [I004-03](I004-03.md) | Final evidence and review corrections; I004 acceptance passed |
 | [I005-01](I005-01.md) | Architecture design and I004 document review |
+| [I005-02](I005-02.md) | Design merged; DEV passed |
 | [I006-01](I006-01.md) | Implementation, PR evidence and premature-stop deviation |
 
 ## Report format
