@@ -24,3 +24,7 @@ The control task uses the pinned official desktop package on hosted runners, sep
 ## First real desktop result
 
 Run [48140344217](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48140344217): Windows passed the actual desktop check, unchanged revision, wrong-token refusal and disconnected refusal. Connect 1.383 ms; first revision 80.218 ms; document list 0.408 ms; final revision 38.180 ms. Rust command wall time 0.250 s. Linux passed all eight socket tests, the CLI integration and GUI check, but the desktop prerequisite install returned HTTP 404 for mesa-vulkan-drivers from the runner's cached package lists. Refresh the package lists and retry installation once if the first install fails; keep the real desktop acceptance mandatory. No change to the Rust connection or acceptance.
+
+## Accepted result
+
+PR #10 merged at `95185df39ea6e1bf4f569c4f70c684c8bdf7a879`. Final PR 48140826642 and DEV 48141390895 passed all checks on Linux and Windows. See [the post-merge report](../reports/I003-01.md) for timings, failure history and limitations.

@@ -9,6 +9,7 @@ Write a report after every work session. A report records results, not intended 
 | [I002-01](I002-01.md) | Desktop window merged; both platforms passed |
 | [I002-02](I002-02.md) | CI cleanup, merged and verified |
 | [I002-03](I002-03.md) | Module-based CI and branch selection, merged and verified |
+| [I003-01](I003-01.md) | Direct SolidCraft connection, merged and verified |
 
 ## Report format
 
