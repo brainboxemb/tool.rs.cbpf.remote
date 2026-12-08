@@ -1,20 +1,25 @@
-name: Generate I002 lockfile (temporary)
+name: Record I002 Cargo lock (temporary)
 
 on:
   pull_request:
     branches: [dev]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   lock:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'issue/3-gui-window'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo generate-lockfile
-      - uses: actions/upload-artifact@v4
         with:
-          name: i002-cargo-lock
-          path: Cargo.lock
-          if-no-files-found: error
+          ref: issue/3-gui-window
+      - run: |
+          cargo generate-lockfile
+          test "$(git hash-object Cargo.lock)" = 9a6d261da0ef25ebfc35bbc0a171ed63d72af139
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "I002: commit exact Cargo-generated lock"
+          git push origin HEAD:refs/heads/issue/3-gui-window
