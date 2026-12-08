@@ -9,7 +9,7 @@ cargo test --locked
 cargo run --locked
 ```
 
-The CI workflow runs these builds, tests the binary and uploads it with command timings. The first build starts without a project target cache. The second uses the same runner target directory. This does not measure source-edit rebuilds or cross-run caching.
+The CI workflow runs these builds, tests the binary and uploads it with command timings. The first build starts without a project target cache. The second uses the same runner target directory. The module also measures a temporary source edit and restored-source build. It does not measure cross-run caching.
 
 Record setup, compile, test, executable check, upload and total CI time in every [DHF report](dhf/reports/README.md). Compare the same platform, toolchain, build profile and cache state. The goal is a usable development build within five minutes, not a guarantee.
 
@@ -38,4 +38,4 @@ modules: [ci]
 tasks: [build, test]
 ```
 
-This example builds and tests without the GUI check. Missing or stale selection, dev/main and PRs to main run all tasks. CI module unit tests always run. The current project has one tooling module; no generic module discovery is needed. The resolved selection is recorded in build-evidence/build-plan.json. A partial selection is not complete qualification; use all tasks for final integration. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.
+This example builds and tests without the GUI check. Missing or stale selection, dev/main and PRs to main run all tasks. CI module unit tests always run. The current project has one tooling module; no generic module discovery is needed. Its impact and watch metadata are reserved for later automatic selection; they do not currently drive selection. The resolved selection is recorded in build-evidence/build-plan.json. A partial selection is not complete qualification; use all tasks for final integration. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.

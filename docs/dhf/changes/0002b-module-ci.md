@@ -26,3 +26,7 @@ The maintainer referred to the CBPF catalog i004 review on 2026-12-08. Read [the
 Use the established branch/modules/tasks work selection rather than a new profile-only syntax. Root ci.yml owns permanent branch roles, roots, allowed work and build settings. Each tooling module owns its ci.yml with id, kind, impact and watch where needed. A root build.yml selects work for its exact temporary branch; ignore stale selections and run the complete default on dev/main or a PR to main. Reject invalid matching selections. Record the resolved branch, selected tasks and whether all checks are selected. Partial work is not full qualification. I002 needs all three tasks (build, test, gui); select them for this PR. No model selection, catalog publication, extra module or dependency-discovery framework is needed for the current single module.
 
 Acceptance adds tests for exact branch matching, stale selection, stable/permanent full fallback, invalid tasks and module metadata. Keep one execution path and existing GUI checks. Do not copy the catalog's experimental publication or qualification implementation.
+
+## Accepted result
+
+PR #9 merged at `4779a6298d45ac6f33d6188ec1dd298626adc06b`. Both platforms passed final PR 48134257881 and permanent DEV 48136141758, including all nine module tests and all three tasks. See [the post-merge report](../reports/I002-03.md) for measurements and limits.
