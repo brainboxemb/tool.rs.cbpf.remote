@@ -1,4 +1,4 @@
 schema: 1
-branch: issue/11-first-box
+branch: issue/16-i006-build-ci
 modules: [ci]
-tasks: [build, test, gui, control]
+tasks: [build, test, gui, control, performance]

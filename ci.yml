@@ -7,13 +7,35 @@ roots:
   modules: modules
   output: build-evidence
 modules: [ci]
-tasks: [build, test, gui, control]
+tasks: [build, test, gui, control, performance]
+policy:
+  local_default: [build, test]
+  unknown: [build, test, gui, control]
+  paths:
+    - paths: [docs/**, AGENTS.md]
+      tasks: []
+      module_tests: false
+    - paths: [build.yml]
+      tasks: []
+      module_tests: true
+    - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
+      tasks: [build, test, gui, control, performance]
+      module_tests: true
+    - paths: [src/solidcraft.rs, src/solidcraft/**, src/connection.rs, src/connection/**]
+      tasks: [build, test, control]
+      module_tests: true
+    - paths: [src/gui.rs, src/gui/**]
+      tasks: [build, test, gui]
+      module_tests: true
+    - paths: [tests/**]
+      tasks: [build, test]
+      module_tests: true
 actions:
   build:
-    commands:
-      cold: [cargo, build, --locked, --timings]
-      warm: [cargo, build, --locked]
-      source_edit: [cargo, build, --locked]
+    command: [cargo, build, --locked]
+    timed_command: [cargo, build, --locked, --timings]
+  performance:
+    command: [cargo, build, --locked]
   test:
     command: [cargo, test, --locked]
     excluded_packages: [wgpu, rustpython, wasmtime, cranelift]

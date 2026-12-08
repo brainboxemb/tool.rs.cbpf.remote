@@ -32,20 +32,28 @@ def measured(label, command, **kwargs):
     return result
 
 
-def build(settings: dict) -> None:
-    commands = settings["commands"]
+def build(settings: dict, benchmark: bool = False) -> None:
     warm_target = Path("target/debug/deps").exists()
-    measured("Existing-target build" if warm_target else "Cold build", commands["cold"])
-    shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
-    measured("Warm unchanged build", commands["warm"])
+    command = settings["timed_command"] if benchmark else settings["command"]
+    measured("Existing-target build" if warm_target else "Cold build", command)
+    if benchmark:
+        shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
+
+
+def performance(settings: dict) -> None:
+    command = settings["command"]
+    measured("Warm unchanged build", command)
     source = Path("src/main.rs")
     original = source.read_bytes()
+    edited = original + b"\n// Measure a source edit.\n"
     try:
-        source.write_bytes(original + b"\n// Measure a source edit.\n")
-        measured("Source-edit build", commands["source_edit"])
+        source.write_bytes(edited)
+        measured("Source-edit build", command)
     finally:
+        if source.read_bytes() != edited:
+            raise RuntimeError("Source changed during benchmark; not overwriting it")
         source.write_bytes(original)
-    measured("Restored-source build", commands["source_edit"])
+    measured("Restored-source build", command)
 
 
 def package_names(tree: str) -> set[str]:

@@ -3,49 +3,117 @@
 import argparse
 import json
 import os
+import platform
 import subprocess
+import sys
+import time
 from pathlib import Path
 
-from .build import EVIDENCE, build, test
-from .config import read_config
+from .build import EVIDENCE, build, measured, performance, test
+from .config import read_config, resolve
 from .control import control
+from .event import hosted_context
 from .verification import gui
 
 
-def main() -> None:
+def write_json(name, value):
+    (EVIDENCE / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda result: None):
+    results = {task: {"status": "pending" if task in tasks else "skipped"} for task in all_tasks}
+    results["module_tests"] = {"status": "pending" if module_tests else "skipped"}
+
+    def run(name, action):
+        started = time.monotonic()
+        try:
+            action()
+            result = {"status": "passed"}
+        except Exception as error:
+            result = {"status": "failed", "error": str(error)}
+            print(f"{name}: {error}", file=sys.stderr, flush=True)
+        result["seconds"] = time.monotonic() - started
+        results[name] = result
+        on_result(results)
+
+    if module_tests:
+        run("module_tests", module_tests)
+    for task in tasks:
+        if (results["module_tests"]["status"] == "failed"
+                or (task != "build" and results["build"]["status"] != "passed")):
+            results[task] = {"status": "blocked", "reason": "prerequisite failed"}
+            on_result(results)
+        else:
+            run(task, runners[task])
+    on_result(results)
+    return results
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ci", action="store_true", help="Prepare hosted GUI test dependencies")
+    parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--tasks", help="Comma-separated local tasks")
+    mode.add_argument("--full", action="store_true", help="Run all local tasks")
     args = parser.parse_args()
-    branch = os.getenv("GITHUB_HEAD_REF") or os.getenv("GITHUB_REF_NAME")
-    if not branch:
-        branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
-    config, actions = read_config(Path.cwd(), branch, os.getenv("GITHUB_BASE_REF", ""))
-    binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+    if args.ci and (args.tasks is not None or args.full):
+        parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
-    plan = {
-        "branch": branch,
-        "checkout_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-        "modules": config["modules"],
-        "tasks": actions,
-        "full_scope": actions == config["tasks"],
-    }
-    (EVIDENCE / "build-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(plan), flush=True)
+    for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
+                 "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json"):
+        (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as stream:
             stream.write("| Command | Seconds | Exit |\n| --- | ---: | ---: |\n")
-    print("Selected actions:", ", ".join(actions), flush=True)
-    for action in actions:
-        settings = config["actions"][action]
-        if action == "build":
-            build(settings)
-        elif action == "test":
-            test(settings, binary, args.ci)
-        elif action == "gui":
-            gui(settings, binary, args.ci)
-        elif action == "control":
-            control(settings, binary, args.ci)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    branch = os.getenv("GITHUB_HEAD_REF") or os.getenv("GITHUB_REF_NAME") if args.ci else None
+    if not branch:
+        branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
+    target = os.getenv("GITHUB_BASE_REF", "") if args.ci else ""
+    event, base, paths = hosted_context(head) if args.ci else ("local", None, None)
+    plan = {
+        "branch": branch, "checkout_sha": head, "target": target,
+        "event": event, "base_sha": base, "changed_paths": paths,
+        "platform": platform.platform(), "python": platform.python_version(),
+        "initial_target_exists": Path("target/debug/deps").exists(),
+    }
+    try:
+        config = read_config(Path.cwd())
+        resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
+                           event=event, paths=paths, full=args.full,
+                           explicit=args.tasks.split(",") if args.tasks is not None else None)
+        tasks = resolved["tasks"]
+        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+    except Exception as error:
+        plan.update(error=str(error))
+        write_json("build-plan.json", plan)
+        raise
+    write_json("build-plan.json", plan)
+    print(json.dumps(plan), flush=True)
+    print("Selected actions:", ", ".join(tasks) or "none", flush=True)
+    binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+    settings = config["actions"]
+
+    def compile_product():
+        build(settings["build"], "performance" in tasks)
+        plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
+        write_json("build-plan.json", plan)
+
+    runners = {
+        "build": compile_product,
+        "test": lambda: test(settings["test"], binary, args.ci),
+        "gui": lambda: gui(settings["gui"], binary, args.ci),
+        "control": lambda: control(settings["control"], binary, args.ci),
+        "performance": lambda: performance(settings["performance"]),
+    }
+    unit = lambda: measured("CI module tests", [sys.executable, "-m", "unittest",
+                                                "discover", "-s", "modules/ci/tests"])
+    results = execute(tasks, config["tasks"], runners,
+                      module_tests=unit if resolved["module_tests"] else None,
+                      on_result=lambda value: write_json("task-results.json", value))
+    if any(result["status"] in ("failed", "blocked") for result in results.values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

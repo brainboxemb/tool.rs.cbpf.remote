@@ -4,7 +4,7 @@
 
 Develop Remote without waiting for unrelated builds. Use one build environment locally and on GitHub Actions. Run the tests needed for the change; keep deliberate performance experiments separate.
 
-Status: proposed I005 design. [Current build instructions](../build.md) remain valid until I006 implements this document.
+Status: I005 design, implementation in I006. See [build instructions](../build.md) for executable commands.
 
 ## 1. Files and responsibilities
 
@@ -86,7 +86,7 @@ python -m buildctl --tasks build,test
 python -m buildctl --full
 ```
 
-These last two options are proposed I006 interfaces. Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; --ci prepares hosted-only graphics and desktop prerequisites. Hosted CI validates required scope itself and does not accept a local override as evidence.
+Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; --ci prepares hosted-only graphics and desktop prerequisites. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
 The workflow invokes the same resolver and task functions. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
