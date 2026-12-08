@@ -1,2 +1,5 @@
 /target/
 /build-evidence/
+__pycache__/
+*.egg-info/
+/modules/ci/build/

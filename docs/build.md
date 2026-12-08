@@ -21,11 +21,12 @@ The development executable uses OpenGL 2.0 or later. Linux X11 requires libxkbco
 
 ## Run the CI checks locally
 
-From the repository root with PowerShell 7:
+From the repository root with Python 3.12:
 
-```powershell
-./scripts/build.ps1
-./scripts/test-gui.ps1
+```sh
+python -m pip install ./modules/ci
+python -m unittest discover -s modules/ci/tests
+python -m buildctl
 ```
 
-The first command measures Cargo builds and runs the CLI checks. The second runs the real window check using the installed graphics driver. CI passes -Ci to install its test-only graphics prerequisites and measure setup separately. Ordinary development can still use cargo build and cargo test directly.
+The root ci.yml defines the permanent build settings. An optional build.yml selects a branch profile only; main ignores it. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.

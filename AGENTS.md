@@ -12,7 +12,7 @@ Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the curre
 ## Keep the build simple
 
 - One repository, one Cargo workspace and one lockfile. Use ordinary Rust modules. Add a dependency only when a specific requirement needs it.
-- Keep CI YAML limited to job selection, command order and artifact upload. Put multi-line build and test commands in ordinary scripts that can also run locally. Do not introduce a workflow generator.
+- Follow the CBPF/Forge repository convention: generic GitHub workflow, root ci.yml for permanent build settings, optional build.yml only for branch overrides. Main ignores build.yml. Put build and test code in Python modules under modules/ with pyproject.toml, src and tests. No standalone scripts, scripts directory, shell or PowerShell build scripts. Use python -m to run modules. Do not copy the legacy controller.
 - Use standard Cargo with --locked. Start with the simplest CI that runs the actual executable and tests. Do not add a build framework, custom cache or container merely because it might help.
 - Aim for a usable warm development build within five minutes. Measure before optimizing. Keep full release tests separate from routine development feedback when the difference matters.
 - Report cold and warm compile time, test time, executable check, setup, artifact upload and total job time separately. Measure a source-edit rebuild when relevant. Record runner, toolchain, cache state, exact commit and build link. Compare like with like.
