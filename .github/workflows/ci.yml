@@ -1,77 +1,20 @@
-name: CI
+name: Generate I002 lockfile (temporary)
 
 on:
-  push:
-    branches: [main, dev]
   pull_request:
-    branches: [main, dev]
-  workflow_dispatch:
+    branches: [dev]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  hello:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            binary: target/debug/cbpf-remote
-          - os: windows-latest
-            binary: target/debug/cbpf-remote.exe
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: pwsh
+  lock:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
-        run: |
-          rustup show
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustc --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build and test timings
-        run: |
-          function Invoke-CargoMeasured([string]$Label, [string[]]$CargoArgs) {
-            $timer = [System.Diagnostics.Stopwatch]::StartNew()
-            & cargo @CargoArgs
-            $result = $LASTEXITCODE
-            $timer.Stop()
-            $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
-            "$Label`: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
-            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $Label | $seconds | $result |"
-            if ($result -ne 0) { throw "Cargo failed: $Label" }
-          }
-          New-Item -ItemType Directory -Force build-evidence | Out-Null
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '| Command | Seconds | Exit |'
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '| --- | ---: | ---: |'
-          Invoke-CargoMeasured 'Cold build' @('build', '--locked', '--timings')
-          Copy-Item target/cargo-timings/cargo-timing.html build-evidence/cargo-timing.html
-          Invoke-CargoMeasured 'Warm unchanged build' @('build', '--locked')
-          Invoke-CargoMeasured 'Tests' @('test', '--locked')
-      - name: Actual executable smoke test
-        run: |
-          $binary = Resolve-Path '${{ matrix.binary }}'
-          $timer = [System.Diagnostics.Stopwatch]::StartNew()
-          $actual = & $binary.Path
-          $result = $LASTEXITCODE
-          $timer.Stop()
-          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
-          "Smoke: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Executable smoke | $seconds | $result |"
-          if ($result -ne 0 -or @($actual).Count -ne 1 -or $actual -cne 'Hello, world!') { throw 'Unexpected executable output' }
+      - run: cargo generate-lockfile
       - uses: actions/upload-artifact@v4
         with:
-          name: hello-${{ matrix.os }}
-          path: |
-            ${{ matrix.binary }}
-            build-evidence/
+          name: i002-cargo-lock
+          path: Cargo.lock
           if-no-files-found: error
