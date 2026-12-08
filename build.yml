@@ -1,0 +1,4 @@
+schema: 1
+branch: issue/8-module-ci
+modules: [ci]
+tasks: [build, test, gui]

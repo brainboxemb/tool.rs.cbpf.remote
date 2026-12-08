@@ -12,21 +12,57 @@ class ConfigTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "ci.yml").write_text(
-            "schema: 1\ndefault_profile: qualify\nprofiles:\n"
-            "  qualify: [build, test, gui]\n  fast: [build, test]\n",
+            "schema: 1\nbranches:\n  stable: main\n  development: dev\n"
+            "  temporary_prefixes: [issue/]\nroots: {modules: modules}\n"
+            "modules: [ci]\ntasks: [build, test, gui]\n",
+            encoding="utf-8",
+        )
+        self.owner = self.root / "modules/ci/ci.yml"
+        self.owner.parent.mkdir(parents=True)
+        self.owner.write_text("schema: 1\nid: ci\nkind: python\n", encoding="utf-8")
+        self.full = ["build", "test", "gui"]
+
+    def select(self, tasks="[test, build]", modules="[ci]", branch="issue/1"):
+        (self.root / "build.yml").write_text(
+            f"schema: 1\nbranch: {branch}\nmodules: {modules}\ntasks: {tasks}\n",
             encoding="utf-8",
         )
 
     def test_default(self):
-        self.assertEqual(read_config(self.root)[1], ["build", "test", "gui"])
+        self.assertEqual(read_config(self.root, "issue/1")[1], self.full)
 
-    def test_override(self):
-        (self.root / "build.yml").write_text("schema: 1\nprofile: fast\n", encoding="utf-8")
-        self.assertEqual(read_config(self.root)[1], ["build", "test"])
-        self.assertEqual(read_config(self.root, stable=True)[1], ["build", "test", "gui"])
+    def test_matching_override(self):
+        self.select()
+        self.assertEqual(read_config(self.root, "issue/1", "dev")[1], ["build", "test"])
 
-    def test_invalid_override(self):
-        (self.root / "build.yml").write_text("schema: 1\nprofile: missing\n", encoding="utf-8")
+    def test_stale_override(self):
+        self.select(tasks="[unknown]")
+        self.assertEqual(read_config(self.root, "issue/2")[1], self.full)
+
+    def test_permanent_and_stable_promotion(self):
+        for branch in ("dev", "main"):
+            self.select(branch=branch)
+            self.assertEqual(read_config(self.root, branch)[1], self.full)
+        self.select()
+        self.assertEqual(read_config(self.root, "issue/1", "main")[1], self.full)
+
+    def test_unknown_branch_prefix(self):
+        self.select(branch="other")
+        self.assertEqual(read_config(self.root, "other")[1], self.full)
+
+    def test_invalid_tasks(self):
+        for tasks in ("[unknown]", "[build, build]", "[test]", "[]", "build"):
+            with self.subTest(tasks=tasks), self.assertRaises(ValueError):
+                self.select(tasks=tasks)
+                read_config(self.root, "issue/1")
+
+    def test_unknown_module(self):
+        self.select(modules="[unknown]")
+        with self.assertRaises(ValueError):
+            read_config(self.root, "issue/1")
+
+    def test_module_metadata(self):
+        self.owner.write_text("schema: 1\nid: wrong\nkind: python\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             read_config(self.root)
 

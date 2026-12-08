@@ -29,4 +29,13 @@ python -m unittest discover -s modules/ci/tests
 python -m buildctl
 ```
 
-The root ci.yml defines the permanent build settings. An optional build.yml selects a branch profile only; main ignores it. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.
+The root ci.yml defines permanent branch roles, module roots, build tasks and settings. The module owns its metadata in modules/ci/ci.yml. A root build.yml selects work for an exact temporary branch:
+
+```yaml
+schema: 1
+branch: issue/123-example
+modules: [ci]
+tasks: [build, test]
+```
+
+This example builds and tests without the GUI check. Missing or stale selection, dev/main and PRs to main run all tasks. CI module unit tests always run. The current project has one tooling module; no generic module discovery is needed. The resolved selection is recorded in build-evidence/build-plan.json. A partial selection is not complete qualification; use all tasks for final integration. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.

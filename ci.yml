@@ -1,7 +1,13 @@
 schema: 1
-default_profile: qualify
-profiles:
-  qualify: [build, test, gui]
+branches:
+  stable: main
+  development: dev
+  temporary_prefixes: [issue/, fix/, feature/, docs/, chore/]
+roots:
+  modules: modules
+  output: build-evidence
+modules: [ci]
+tasks: [build, test, gui]
 actions:
   build:
     commands:
