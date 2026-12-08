@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -16,16 +17,47 @@ import zipfile
 from .build import EVIDENCE, measured, record
 
 
+class ReferenceRefused(ValueError):
+    """The desktop explicitly refused a request with the matching ID."""
+
+
 def reference_call(port: int, token: str, method: str, params: dict) -> dict:
-    # Independent reference client; it does not call the Rust client under test.
+    # Independent verifier, not the product's transport deadline.
+    command = params.get("command", method)
     request = {"id": 1, "method": method, "params": params, "token": token}
-    with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
-        sock.sendall(json.dumps(request).encode() + b"\n")
-        with sock.makefile("rb") as stream:
-            reply = json.loads(stream.readline(1024 * 1024))
-    if reply.get("id") != 1 or reply.get("ok") is not True:
-        raise ValueError("Reference control query failed")
+    started = time.monotonic()
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
+            # The software-rendered desktop can be busy after a geometry write.
+            # Give the reference verifier a separate reply deadline; do not retry writes.
+            sock.settimeout(10)
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                reply = json.loads(stream.readline(1024 * 1024))
+    except TimeoutError as error:
+        raise TimeoutError(f"Reference {command} timed out (connect 2 s, reply 10 s)") from error
+    if not isinstance(reply, dict) or reply.get("id") != 1:
+        raise ValueError(f"Invalid reference reply for {command}")
+    elapsed = time.monotonic() - started
+    if reply.get("ok") is False:
+        print(f"Reference {command}: refused in {elapsed:.3f} s", flush=True)
+        raise ReferenceRefused(f"Reference {command} refused")
+    if reply.get("ok") is not True or "result" not in reply:
+        raise ValueError(f"Invalid reference result for {command}")
+    print(f"Reference {command}: {elapsed:.3f} s", flush=True)
     return reply["result"]
+
+
+def retain_desktop_failure(path: Path) -> None:
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 65536))
+            log = stream.read().decode("utf-8", errors="replace")
+        # Tokens are hexadecimal, 32–128 characters; also redact long document IDs.
+        log = re.sub(r"(?i)[0-9a-f]{32,}", "[redacted-hex]", log)
+        (EVIDENCE / "desktop-error.log").write_text(log, encoding="utf-8")
+    except OSError:
+        print("Desktop failure log could not be retained", flush=True)
 
 
 def read_revision(port: int, token: str) -> dict:
@@ -71,7 +103,7 @@ def check_box(port: int, token: str, binary: Path, token_file: Path) -> None:
     # The unknown target must not fall through to the active document.
     try:
         execute("solid.box", {"length": 1, "width": 1, "height": 1}, "nonexistent-test-document")
-    except ValueError:
+    except ReferenceRefused:
         pass
     else:
         raise AssertionError("Unknown document accepted")
@@ -105,67 +137,80 @@ def fixture(desktop: Path, binary: Path) -> None:
             env["APPDATA"] = str(root / "config")
             env["LOCALAPPDATA"] = str(root / "data")
         started = time.monotonic()
-        with (root / "desktop.log").open("wb") as log:
-            host = subprocess.Popen([str(desktop), "--control", str(port)], env=env,
-                                    stdout=log, stderr=subprocess.STDOUT)
-            try:
-                deadline = started + 60
-                while True:
-                    if host.poll() is not None:
-                        raise RuntimeError("SolidCraft desktop exited before control startup")
-                    try:
-                        token = token_file.read_text(encoding="utf-8").strip()
-                        before = read_revision(port, token)
-                        break
-                    except (OSError, ValueError):
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError("SolidCraft control startup") from None
-                        time.sleep(0.2)
-                record("SolidCraft startup", time.monotonic() - started)
-                result = measured("Direct control check",
-                                  [str(binary), "--solidcraft-check", str(port), str(token_file)],
-                                  capture_output=True, timeout=15)
-                observed = json.loads(result.stdout)
-                after = read_revision(port, token)
-                if observed["revision"] != before or before != after:
-                    raise AssertionError("Original document changed")
-                inventory = observed["documents"]
-                if inventory["active_document_id"] != before["document_id"] or not any(
-                    row["document_id"] == before["document_id"] for row in inventory["documents"]
-                ):
-                    raise AssertionError("Active document missing from inventory")
-                # Wrong token must be refused by the actual desktop.
-                wrong = root / "wrong.token"
-                wrong.write_text(("0" if token[0] != "0" else "1") + token[1:], encoding="utf-8")
-                denied = subprocess.run([str(binary), "--solidcraft-check", str(port), str(wrong)],
-                                        capture_output=True, timeout=15)
-                if denied.returncode == 0 or b"authentication refused" not in denied.stderr:
-                    raise AssertionError("Wrong token was not refused")
-                if token.encode() in denied.stderr or wrong.read_bytes() in denied.stderr:
-                    raise AssertionError("Token leaked in diagnostic")
-                check_box(port, token, binary, token_file)
-            finally:
-                if host.poll() is None:
-                    host.terminate()
-                    try:
-                        host.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        host.kill()
-                        host.wait(timeout=10)
-        # The app normally removes its token file on exit. Keep the token in a
-        # private test file so this check actually reaches the closed port.
-        token_file.parent.mkdir(exist_ok=True)
-        token_file.write_text(token, encoding="utf-8")
-        disconnected = subprocess.run([str(binary), "--solidcraft-check", str(port), str(token_file)],
+        try:
+            with (root / "desktop.log").open("wb") as log:
+                host = subprocess.Popen([str(desktop), "--control", str(port)], env=env,
+                                        stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    deadline = started + 60
+                    while True:
+                        if host.poll() is not None:
+                            raise RuntimeError("SolidCraft desktop exited before control startup")
+                        try:
+                            token = token_file.read_text(encoding="utf-8").strip()
+                            before = read_revision(port, token)
+                            break
+                        except (OSError, ValueError):
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError("SolidCraft control startup") from None
+                            time.sleep(0.2)
+                    record("SolidCraft startup", time.monotonic() - started)
+                    result = measured("Direct control check",
+                                      [str(binary), "--solidcraft-check", str(port), str(token_file)],
                                       capture_output=True, timeout=15)
-        if disconnected.returncode == 0:
-            raise AssertionError("Closed desktop reported success")
-        observed["independent_revision_before"] = before
-        observed["independent_revision_after"] = after
-        observed["wrong_token_refused"] = True
-        observed["closed_desktop_refused"] = True
-        (EVIDENCE / "control-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-        print(json.dumps(observed), flush=True)
+                    observed = json.loads(result.stdout)
+                    after = read_revision(port, token)
+                    if observed["revision"] != before or before != after:
+                        raise AssertionError("Original document changed")
+                    inventory = observed["documents"]
+                    if inventory["active_document_id"] != before["document_id"] or not any(
+                        row["document_id"] == before["document_id"] for row in inventory["documents"]
+                    ):
+                        raise AssertionError("Active document missing from inventory")
+                    # Wrong token must be refused by the actual desktop.
+                    wrong = root / "wrong.token"
+                    wrong.write_text(("0" if token[0] != "0" else "1") + token[1:], encoding="utf-8")
+                    denied = subprocess.run([str(binary), "--solidcraft-check", str(port), str(wrong)],
+                                            capture_output=True, timeout=15)
+                    if denied.returncode == 0 or b"authentication refused" not in denied.stderr:
+                        raise AssertionError("Wrong token was not refused")
+                    if token.encode() in denied.stderr or wrong.read_bytes() in denied.stderr:
+                        raise AssertionError("Token leaked in diagnostic")
+                    # Keep the successful connection evidence even if the later box check fails.
+                    observed["independent_revision_before"] = before
+                    observed["independent_revision_after"] = after
+                    observed["wrong_token_refused"] = True
+                    observed["closed_desktop_refused"] = None
+                    observed["box_check_completed"] = False
+                    (EVIDENCE / "control-check.json").write_text(
+                        json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+                    check_box(port, token, binary, token_file)
+                    observed["box_check_completed"] = True
+                finally:
+                    if host.poll() is None:
+                        host.terminate()
+                        try:
+                            host.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            host.kill()
+                            host.wait(timeout=10)
+            # The app normally removes its token file on exit. Keep the token in a
+            # private test file so this check actually reaches the closed port.
+            token_file.parent.mkdir(exist_ok=True)
+            token_file.write_text(token, encoding="utf-8")
+            disconnected = subprocess.run([str(binary), "--solidcraft-check", str(port), str(token_file)],
+                                          capture_output=True, timeout=15)
+            if disconnected.returncode == 0:
+                raise AssertionError("Closed desktop reported success")
+            observed["independent_revision_before"] = before
+            observed["independent_revision_after"] = after
+            observed["wrong_token_refused"] = True
+            observed["closed_desktop_refused"] = True
+            (EVIDENCE / "control-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(observed), flush=True)
+        except Exception:
+            retain_desktop_failure(root / "desktop.log")
+            raise
 
 
 def control(settings: dict, binary: Path, ci: bool) -> None:
