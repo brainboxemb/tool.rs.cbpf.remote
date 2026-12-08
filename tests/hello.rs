@@ -3,6 +3,7 @@ use std::process::Command;
 #[test]
 fn executable_prints_hello_world() {
     let output = Command::new(env!("CARGO_BIN_EXE_cbpf-remote"))
+        .arg("--hello")
         .output()
         .expect("start Hello World executable");
 

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hello:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +25,7 @@ jobs:
           - os: windows-latest
             binary: target/debug/cbpf-remote.exe
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -56,22 +57,90 @@ jobs:
           Invoke-CargoMeasured 'Cold build' @('build', '--locked', '--timings')
           Copy-Item target/cargo-timings/cargo-timing.html build-evidence/cargo-timing.html
           Invoke-CargoMeasured 'Warm unchanged build' @('build', '--locked')
+          $source = (Resolve-Path src/main.rs).Path
+          $original = [System.IO.File]::ReadAllBytes($source)
+          try {
+            [System.IO.File]::AppendAllText($source, "`n// Measure a source edit.`n")
+            Invoke-CargoMeasured 'Source-edit build' @('build', '--locked')
+          } finally {
+            [System.IO.File]::WriteAllBytes($source, $original)
+          }
+          Invoke-CargoMeasured 'Restored-source build' @('build', '--locked')
           Invoke-CargoMeasured 'Tests' @('test', '--locked')
+          $tree = @(cargo tree --locked --prefix none --format '{p}' --edges normal,build)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tree | Set-Content build-evidence/cargo-tree.txt
+          $packages = @($tree | ForEach-Object { $_ -replace ' \(\*\)$', '' } | Sort-Object -Unique)
+          "Active packages including application: $($packages.Count)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          if ($packages -match '^(wgpu($|[- ])|rustpython|wasmtime|cranelift)') { throw 'Unexpected active dependency' }
+          git diff --exit-code -- Cargo.lock src/main.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Actual executable smoke test
         run: |
           $binary = Resolve-Path '${{ matrix.binary }}'
           $timer = [System.Diagnostics.Stopwatch]::StartNew()
-          $actual = & $binary.Path
+          $actual = & $binary.Path --hello
           $result = $LASTEXITCODE
           $timer.Stop()
           $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
           "Smoke: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Executable smoke | $seconds | $result |"
           if ($result -ne 0 -or @($actual).Count -ne 1 -or $actual -cne 'Hello, world!') { throw 'Unexpected executable output' }
+      - name: Linux GUI test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows software OpenGL for GUI test
+        if: runner.os == 'Windows'
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa-llvmpipe.7z'
+          Invoke-WebRequest -Uri 'https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12') { throw 'Mesa archive checksum mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'mesa-llvmpipe'
+          & 7z x $archive "-o$folder" -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $driver = @(Get-ChildItem $folder -Recurse -File -Filter opengl32.dll)
+          if ($driver.Count -ne 1) { throw 'Expected one x64 OpenGL DLL' }
+          $testFolder = Join-Path $env:RUNNER_TEMP 'gui-test'
+          New-Item -ItemType Directory -Force $testFolder | Out-Null
+          Copy-Item $driver[0].FullName $testFolder
+          Copy-Item target/debug/cbpf-remote.exe $testFolder
+          if ((Get-FileHash (Join-Path $testFolder 'cbpf-remote.exe')).Hash -ne (Get-FileHash target/debug/cbpf-remote.exe).Hash) { throw 'GUI test executable changed' }
+      - name: Actual GUI smoke test
+        timeout-minutes: 2
+        run: |
+          $binary = Resolve-Path '${{ matrix.binary }}'
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          if ($IsLinux) {
+            $env:LIBGL_ALWAYS_SOFTWARE = '1'
+            $process = Start-Process -FilePath xvfb-run -ArgumentList @('-a', $binary.Path, '--gui-smoke') -PassThru -RedirectStandardOutput build-evidence/gui-out.txt -RedirectStandardError build-evidence/gui-error.txt
+          } else {
+            $env:LIBGL_ALWAYS_SOFTWARE = '1'
+            $testBinary = Join-Path $env:RUNNER_TEMP 'gui-test/cbpf-remote.exe'
+            $process = Start-Process -FilePath $testBinary -ArgumentList '--gui-smoke' -PassThru -RedirectStandardOutput build-evidence/gui-out.txt -RedirectStandardError build-evidence/gui-error.txt
+          }
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill($true)
+            throw 'GUI check did not exit within 30 seconds'
+          }
+          $timer.Stop()
+          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
+          Get-Content build-evidence/gui-out.txt
+          Get-Content build-evidence/gui-error.txt
+          "GUI smoke: $seconds s (exit $($process.ExitCode))" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| GUI smoke | $seconds | $($process.ExitCode) |"
+          if ($process.ExitCode -ne 0 -or (Get-Content build-evidence/gui-out.txt -Raw).Trim() -cne 'GUI smoke passed') { throw 'GUI check failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: hello-${{ matrix.os }}
+          name: cbpf-remote-${{ matrix.os }}
           path: |
             ${{ matrix.binary }}
             build-evidence/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-checks-${{ matrix.os }}
+          path: build-evidence/
+          if-no-files-found: ignore
