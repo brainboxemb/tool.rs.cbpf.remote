@@ -17,3 +17,12 @@ The previous cleanup moved workflow code into PowerShell scripts. This does not 
 ## Acceptance
 
 Linux and Windows pass the same I002 checks. Test configuration and profile selection independently. Confirm the application sources and Cargo.lock are unchanged. Report the PR and DEV build times and any failures after integration. No change to the application or its dependencies.
+
+
+## Configuration correction after the catalog review
+
+The maintainer referred to the CBPF catalog i004 review on 2026-12-08. Read [the EXP comparison](https://github.com/brainboxemb/2026-011-04.cad.cbpf.catalog/blob/exp/docs/dhf/architecture/i004-ci-comparison.md), [the DEV CI manual](https://github.com/brainboxemb/2026-011-04.cad.cbpf.catalog/blob/dev/docs/ci.md) and their actual root and module configuration. The EXP design is a proposal, not a production contract.
+
+Use the established branch/modules/tasks work selection rather than a new profile-only syntax. Root ci.yml owns permanent branch roles, roots, allowed work and build settings. Each tooling module owns its ci.yml with id, kind, impact and watch where needed. A root build.yml selects work for its exact temporary branch; ignore stale selections and run the complete default on dev/main or a PR to main. Reject invalid matching selections. Record the resolved branch, selected tasks and whether all checks are selected. Partial work is not full qualification. I002 needs all three tasks (build, test, gui); select them for this PR. No model selection, catalog publication, extra module or dependency-discovery framework is needed for the current single module.
+
+Acceptance adds tests for exact branch matching, stale selection, stable/permanent full fallback, invalid tasks and module metadata. Keep one execution path and existing GUI checks. Do not copy the catalog's experimental publication or qualification implementation.
