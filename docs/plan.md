@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | I001 | [Hello World](dhf/changes/0001-hello-world.md) | Linux and Windows binary, test and timing baseline |
 | I002 | [Minimal GUI window](dhf/changes/0002-gui-window.md) | Open and close a Hello World window; measure build cost |
-| I003 | SolidCraft MCP connection | Query the running desktop version without changing a model |
+| I003 | [Direct SolidCraft connection](dhf/changes/0003-direct-control.md) | Read the running desktop document state without changing a model |
 | I004 | First CAD operation | Create and measure one box in a new document; leave the original unchanged |
 | Later | Python, CBPF, sandbox, editor, parameters, Assistant | Separate small changes; justify dependencies and measure cost |
 

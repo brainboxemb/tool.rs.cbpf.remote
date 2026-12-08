@@ -1,3 +1,5 @@
+mod solidcraft;
+
 use eframe::egui;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -7,6 +9,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argument = std::env::args().nth(1);
     if argument.as_deref() == Some("--hello") {
         println!("Hello, world!");
+        return Ok(());
+    }
+
+    if argument.as_deref() == Some("--solidcraft-check") {
+        let mut args = std::env::args().skip(2);
+        let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
+        let path = args.next().ok_or("Missing token file")?;
+        if args.next().is_some() {
+            return Err("Unexpected control argument".into());
+        }
+        let token = std::fs::read_to_string(path)?;
+        let started = Instant::now();
+        let mut client = solidcraft::Connection::connect(port, token.trim().to_owned())?;
+        let connect_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let before = client.revision()?;
+        let revision_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let documents = client.documents()?;
+        let documents_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let after = client.revision()?;
+        let final_revision_ms = started.elapsed().as_secs_f64() * 1000.0;
+        if before != after || !before["document_id"].is_string()
+            || !before["revision"].is_u64() || !documents["documents"].is_array() {
+            return Err("Document state changed or invalid control response".into());
+        }
+        println!("{}", serde_json::json!({
+            "revision": before, "documents": documents,
+            "connect_ms": connect_ms, "revision_ms": revision_ms,
+            "documents_ms": documents_ms, "final_revision_ms": final_revision_ms
+        }));
         return Ok(());
     }
 

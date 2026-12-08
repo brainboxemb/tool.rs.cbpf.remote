@@ -39,3 +39,7 @@ tasks: [build, test]
 ```
 
 This example builds and tests without the GUI check. Missing or stale selection, dev/main and PRs to main run all tasks. CI module unit tests always run. The current project has one tooling module; no generic module discovery is needed. Its impact and watch metadata are reserved for later automatic selection; they do not currently drive selection. The resolved selection is recorded in build-evidence/build-plan.json. A partial selection is not complete qualification; use all tasks for final integration. The module uses ordinary Cargo commands and the installed graphics driver. Hosted CI passes --ci to prepare its test-only driver. Ordinary development can still use cargo build and cargo test directly. An existing target directory is not a cold build.
+
+## SolidCraft connection check
+
+`cbpf-remote --solidcraft-check PORT TOKEN_FILE` reads the existing desktop document state directly over TCP. It does not start SolidCraft or use MCP. The control task downloads the checksum-pinned SolidCraft 0.57.0 desktop package in CI, starts an isolated test window, and checks the actual binary. Local full checks require SOLIDCRAFT_DESKTOP pointing to the desktop executable. For focused development use a matching build.yml with tasks: [build, test]. Report desktop setup and request times separately from Cargo.
