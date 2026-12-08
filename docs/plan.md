@@ -9,7 +9,7 @@
 | I005 | [Build and CI design](dhf/changes/0005-build-architecture.md) | Review the architecture and implementation acceptance cases |
 | I006 | Implement the build and CI design | Verify local and hosted task selection, independent DEV runs and documentation-only handling |
 | I007 | SolidCraft connection from GUI | Show connection state; connect and disconnect; no blocking UI |
-| I008 | CAD commands from GUI | Create a test model; show failed command and document ID |
+| I008 | CAD commands from GUI | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
 | I009 | Python execution | Measure feasibility and cost of executing a small Python model |
 | I010 | CBPF integration | Generate a CBPF model in SolidCraft |
 | I011 | Model editor | Open and edit model files |

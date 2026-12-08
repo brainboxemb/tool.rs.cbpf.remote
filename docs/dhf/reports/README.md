@@ -10,17 +10,20 @@ Write a report after every work session. A report records results, not intended 
 | [I002-02](I002-02.md) | CI cleanup, merged and verified |
 | [I002-03](I002-03.md) | Module-based CI and branch selection, merged and verified |
 | [I003-01](I003-01.md) | Direct SolidCraft connection, merged and verified |
+| [I004-00](I004-00.md) | Initial implementation session, reconstructed after review |
 | [I004-01](I004-01.md) | First CAD model, PR qualification and merge; see I004-02 for DEV result |
-
 | [I004-02](I004-02.md) | DEV qualification result |
+| [I004-03](I004-03.md) | Final evidence and review corrections; I004 acceptance passed |
 | [I005-01](I005-01.md) | Architecture design and I004 document review |
 
 ## Report format
+
+Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
 
 - Date, requested work time, observed UTC start/end, measured active time or unknown; explain any shortfall if known.
 - Work completed, issue, PR and commit.
 - Tests: exact commands, platform, result, failed or skipped checks.
 - Performance: previous and current cold/warm build, tests, setup, smoke, upload, total CI time; state cache and runner conditions. Mark missing measurements.
-- Failures and corrections.
+- Failures and corrections, including local failures/retries if known, expected negative tests and cancelled runs. State what cannot be reconstructed.
 - Integration: merged commit and CI result, or explicitly pending.
 - Remaining work and next action.

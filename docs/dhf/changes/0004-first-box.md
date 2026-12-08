@@ -44,7 +44,7 @@ Success: exit 0; one JSON object on stdout with document_id, measurement, connec
 
 Failure: non-zero exit and an error on stderr. Stop at the first failure. Do not retry a write, roll back or close the tab. A partial new tab can remain. A timed-out write may already have taken effect. Connect timeout is 2 s; per-command timeouts are listed above.
 
-Current limitation: the error does not consistently identify the failed step or new tab ID. Add this diagnostic before using the command as a general model execution interface. Do not claim that I004 implements it.
+Current limitation: the error does not consistently identify the failed step or new tab ID. Add this diagnostic before using the command as a general model execution interface; see [issue #15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15). Do not claim that I004 implements it.
 
 ## Acceptance
 
