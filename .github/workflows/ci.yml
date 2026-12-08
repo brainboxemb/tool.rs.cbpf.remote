@@ -70,7 +70,11 @@ jobs:
           $tree = @(cargo tree --locked --prefix none --format '{p}' --edges normal,build)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $tree | Set-Content build-evidence/cargo-tree.txt
-          $packages = @($tree | ForEach-Object { $_ -replace ' \(\*\)
+          $packages = @($tree | ForEach-Object { $_ -replace ' \(\*\)$', '' } | Sort-Object -Unique)
+          "Active packages including application: $($packages.Count)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          if ($packages -match '^(wgpu($|[- ])|rustpython|wasmtime|cranelift)') { throw 'Unexpected active dependency' }
+          git diff --exit-code -- Cargo.lock src/main.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Actual executable smoke test
         run: |
           $binary = Resolve-Path '${{ matrix.binary }}'
@@ -107,29 +111,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cbpf-remote-${{ matrix.os }}
-          path: |
-            ${{ matrix.binary }}
-            build-evidence/
-          if-no-files-found: error
-, '' } | Sort-Object -Unique)
-          "Active packages including application: $($packages.Count)" | Tee-Object -FilePath build-evidence/timings.txt -Append
-          if ($packages -match '^(wgpu($|[- ])|rustpython|wasmtime|cranelift)') { throw 'Unexpected active dependency' }
-          git diff --exit-code -- Cargo.lock src/main.rs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Actual executable smoke test
-        run: |
-          $binary = Resolve-Path '${{ matrix.binary }}'
-          $timer = [System.Diagnostics.Stopwatch]::StartNew()
-          $actual = & $binary.Path
-          $result = $LASTEXITCODE
-          $timer.Stop()
-          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
-          "Smoke: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Executable smoke | $seconds | $result |"
-          if ($result -ne 0 -or @($actual).Count -ne 1 -or $actual -cne 'Hello, world!') { throw 'Unexpected executable output' }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hello-${{ matrix.os }}
           path: |
             ${{ matrix.binary }}
             build-evidence/
