@@ -6,6 +6,7 @@ Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the curre
 
 - Work in small, testable changes. Use an issue and a short-lived branch from dev. Write the change before implementation.
 - When the maintainer asks for a work session, continue useful work for the requested period where the session allows. Do not stop at a commit, a CI launch, or a successful test. Read the results, fix failures, and finish the integration. While CI runs, work on independent tasks that do not change the running build.
+- After a qualified PR is merged, start the next independent change from dev. Track the DEV build separately. If DEV fails, inspect the failure promptly and block dependent merges until repaired. Do not stop development just to wait for DEV CI.
 - Do not ask for approval again for work already agreed. Stop for a real design decision, missing access, manual acceptance, or a session limit. State the reason. Do not promise background work, pad time, or count unattended CI as active development.
 - Merge qualified changes into dev by squash. Promote dev to main at agreed checkpoints. Do not merge a failed build or claim a test passed without evidence.
 
@@ -22,6 +23,7 @@ Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the curre
 - Keep numbered changes in [docs/dhf/changes](docs/dhf/changes/README.md). Describe the purpose, scope, implementation and measurable acceptance criteria. Record changes to the agreed design.
 - Keep a separate report for every work session in [docs/dhf/reports](docs/dhf/reports/README.md), even if the integration is incomplete. Use the integration ID and a session number. Include actual changes, exact test results, build performance, failures, retries, open items and next work.
 - Record requested duration, observed UTC start/end, measured active time or unknown, and any shortfall and reason. Never invent timing or explain a shortfall without evidence.
+- State the goal first in every change. Separate command inputs, expected output, failure behavior, test method and acceptance criteria. Record timings as results, not acceptance criteria unless a limit is specified.
 - Finish the integration report after the merge, recording the dev commit and its actual CI result. A report-only commit on dev is allowed for this purpose; it must not change code, tests or build settings. Link earlier session reports instead of rewriting their history.
 - If a session ends before a report can be committed, record the same facts in the issue and put them in the DHF at the next integration.
 
