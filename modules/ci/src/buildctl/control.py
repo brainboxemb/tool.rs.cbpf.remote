@@ -131,8 +131,13 @@ def control(settings: dict, binary: Path, ci: bool) -> None:
         else:
             with tarfile.open(archive, "r:gz") as bundle:
                 bundle.extractall(destination, filter="data")
-            subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends",
-                            *settings["linux"]["packages"]], check=True)
+            install = ["sudo", "apt-get", "install", "-y", "--no-install-recommends",
+                       *settings["linux"]["packages"]]
+            result = subprocess.run(install)
+            if result.returncode:
+                # Hosted runners can carry stale package lists.
+                subprocess.run(["sudo", "apt-get", "update"], check=True)
+                subprocess.run(install, check=True)
         name = "solidcraft.exe" if os.name == "nt" else "solidcraft"
         matches = [path for path in destination.rglob(name) if path.is_file()]
         if len(matches) != 1:

@@ -20,3 +20,7 @@ The first check is a command-line entry point: --solidcraft-check PORT TOKEN_FIL
 - Retain the exact source, desktop package hash and test results. Complete DEV acceptance and post-merge report before calling I003 complete.
 
 The control task uses the pinned official desktop package on hosted runners, separate from ordinary Cargo tests. The work branch can omit control during focused development. Independent Python socket queries compare the Rust client's result and original document revision, and test wrong-token and closed-port rejection. First implement and test the wire protocol. If actual desktop verification is still pending, retain the work branch and report that limit.
+
+## First real desktop result
+
+Run [48140344217](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48140344217): Windows passed the actual desktop check, unchanged revision, wrong-token refusal and disconnected refusal. Connect 1.383 ms; first revision 80.218 ms; document list 0.408 ms; final revision 38.180 ms. Rust command wall time 0.250 s. Linux passed all eight socket tests, the CLI integration and GUI check, but the desktop prerequisite install returned HTTP 404 for mesa-vulkan-drivers from the runner's cached package lists. Refresh the package lists and retry installation once if the first install fails; keep the real desktop acceptance mandatory. No change to the Rust connection or acceptance.
