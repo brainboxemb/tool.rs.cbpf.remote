@@ -1,6 +1,6 @@
 //! GUI configuration and presentation. No transport operations in a frame.
 
-use crate::connection::{Client, Command, Config, Event, Outcome, Snapshot, State, Worker};
+use crate::connection::{Client, Command, Config, Event, Outcome, Snapshot, State};
 use eframe::egui;
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -108,8 +108,7 @@ impl View {
     }
 }
 
-pub fn run(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut client, worker) = Worker::start()?;
+pub fn run(mut client: Client, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut view = View::default();
     let completed = Rc::new(Cell::new(false));
     let smoke_result = Rc::clone(&completed);
@@ -121,7 +120,7 @@ pub fn run(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
 
-    let result = eframe::run_ui_native("CBPF Remote", options, move |ui, _frame| {
+    eframe::run_ui_native("CBPF Remote", options, move |ui, _frame| {
         if let Some(event) = client.poll() {
             view.apply(event);
         }
@@ -156,11 +155,7 @@ pub fn run(smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
         if client.pending() || smoke {
             ui.ctx().request_repaint_after(Duration::from_millis(30));
         }
-    });
-    // The application owns the join handle, not the frame callback.
-    let stopped = worker.shutdown();
-    result?;
-    stopped?;
+    })?;
     if smoke {
         if !completed.get() {
             return Err("GUI connection smoke did not complete".into());

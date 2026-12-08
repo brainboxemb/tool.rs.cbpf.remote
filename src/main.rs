@@ -38,5 +38,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    gui::run(argument.as_deref() == Some("--gui-smoke"))
+    let (client, worker) = connection::Worker::start()?;
+    let result = gui::run(client, argument.as_deref() == Some("--gui-smoke"));
+    // The application, not the GUI, owns the worker and joins it after the event loop.
+    let stopped = worker.shutdown();
+    result?;
+    stopped?;
+    Ok(())
 }

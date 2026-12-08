@@ -99,6 +99,7 @@ pub struct Client {
     pending: Option<u64>,
     next_id: u64,
     unavailable: bool,
+    stop: Arc<AtomicBool>,
 }
 
 impl Client {
@@ -111,7 +112,7 @@ impl Client {
     }
 
     pub fn submit(&mut self, command: Command) -> io::Result<u64> {
-        if self.unavailable {
+        if self.unavailable || self.stop.load(Ordering::Acquire) {
             return Err(io::Error::other("Connection worker stopped"));
         }
         if self.pending() {
@@ -223,7 +224,7 @@ impl Worker {
             .spawn(move || run(requests, results, &worker_stop))?;
         let client = Client {
             commands: commands.clone(), events, state: State::Disconnected,
-            pending: None, next_id: 1, unavailable: false,
+            pending: None, next_id: 1, unavailable: false, stop: Arc::clone(&stop),
         };
         Ok((client, Self { commands, stop, thread: Some(thread) }))
     }
@@ -649,6 +650,7 @@ mod tests {
         client.submit(Command::Connect(file.config(port))).unwrap();
         seen_rx.recv_timeout(WAIT).unwrap();
         worker.request_stop();
+        assert_eq!(client.submit(Command::Check).unwrap_err().to_string(), "Connection worker stopped");
         release_tx.send(()).unwrap();
         worker.shutdown().unwrap();
         host.join().unwrap();
@@ -663,6 +665,7 @@ mod tests {
         let mut client = Client {
             commands, events, state: State::Disconnecting,
             pending: Some(2), next_id: 3, unavailable: false,
+            stop: Arc::new(AtomicBool::new(false)),
         };
         results.send(Event { id: 1, outcome: Outcome::Failed("old".into()) }).unwrap();
         assert!(client.poll().is_none());
@@ -680,6 +683,7 @@ mod tests {
         let mut client = Client {
             commands, events, state: State::Disconnected,
             pending: None, next_id: 1, unavailable: false,
+            stop: Arc::new(AtomicBool::new(false)),
         };
         let file = TokenFile::new();
         assert_eq!(client.submit(Command::Connect(file.config(1))).unwrap_err().kind(),
