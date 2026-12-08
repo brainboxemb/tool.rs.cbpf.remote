@@ -1,25 +1,136 @@
-name: Record I002 Cargo lock (temporary)
+name: CI
 
 on:
+  push:
+    branches: [main, dev]
   pull_request:
-    branches: [dev]
+    branches: [main, dev]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lock:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'issue/3-gui-window'
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            binary: target/debug/cbpf-remote
+          - os: windows-latest
+            binary: target/debug/cbpf-remote.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          rustup show
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and test timings
+        run: |
+          function Invoke-CargoMeasured([string]$Label, [string[]]$CargoArgs) {
+            $timer = [System.Diagnostics.Stopwatch]::StartNew()
+            & cargo @CargoArgs
+            $result = $LASTEXITCODE
+            $timer.Stop()
+            $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
+            "$Label`: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| $Label | $seconds | $result |"
+            if ($result -ne 0) { throw "Cargo failed: $Label" }
+          }
+          New-Item -ItemType Directory -Force build-evidence | Out-Null
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '| Command | Seconds | Exit |'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '| --- | ---: | ---: |'
+          Invoke-CargoMeasured 'Cold build' @('build', '--locked', '--timings')
+          Copy-Item target/cargo-timings/cargo-timing.html build-evidence/cargo-timing.html
+          Invoke-CargoMeasured 'Warm unchanged build' @('build', '--locked')
+          $source = (Resolve-Path src/main.rs).Path
+          $original = [System.IO.File]::ReadAllBytes($source)
+          try {
+            [System.IO.File]::AppendAllText($source, "`n// Measure a source edit.`n")
+            Invoke-CargoMeasured 'Source-edit build' @('build', '--locked')
+          } finally {
+            [System.IO.File]::WriteAllBytes($source, $original)
+          }
+          Invoke-CargoMeasured 'Restored-source build' @('build', '--locked')
+          Invoke-CargoMeasured 'Tests' @('test', '--locked')
+          $tree = @(cargo tree --locked --prefix none --format '{p}' --edges normal,build)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tree | Set-Content build-evidence/cargo-tree.txt
+          $packages = @($tree | ForEach-Object { $_ -replace ' \(\*\)
+      - name: Actual executable smoke test
+        run: |
+          $binary = Resolve-Path '${{ matrix.binary }}'
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          $actual = & $binary.Path --hello
+          $result = $LASTEXITCODE
+          $timer.Stop()
+          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
+          "Smoke: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Executable smoke | $seconds | $result |"
+          if ($result -ne 0 -or @($actual).Count -ne 1 -or $actual -cne 'Hello, world!') { throw 'Unexpected executable output' }
+      - name: Actual GUI smoke test
+        timeout-minutes: 2
+        run: |
+          $binary = Resolve-Path '${{ matrix.binary }}'
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          if ($IsLinux) {
+            $env:LIBGL_ALWAYS_SOFTWARE = '1'
+            $process = Start-Process -FilePath xvfb-run -ArgumentList @('-a', $binary.Path, '--gui-smoke') -PassThru -RedirectStandardOutput build-evidence/gui-out.txt -RedirectStandardError build-evidence/gui-error.txt
+          } else {
+            $process = Start-Process -FilePath $binary.Path -ArgumentList '--gui-smoke' -PassThru -RedirectStandardOutput build-evidence/gui-out.txt -RedirectStandardError build-evidence/gui-error.txt
+          }
+          if (-not $process.WaitForExit(30000)) {
+            $process.Kill($true)
+            throw 'GUI check did not exit within 30 seconds'
+          }
+          $timer.Stop()
+          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
+          Get-Content build-evidence/gui-out.txt
+          Get-Content build-evidence/gui-error.txt
+          "GUI smoke: $seconds s (exit $($process.ExitCode))" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| GUI smoke | $seconds | $($process.ExitCode) |"
+          if ($process.ExitCode -ne 0 -or (Get-Content build-evidence/gui-out.txt -Raw).Trim() -cne 'GUI smoke passed') { throw 'GUI check failed' }
+      - uses: actions/upload-artifact@v4
         with:
-          ref: issue/3-gui-window
-      - run: |
-          cargo generate-lockfile
-          test "$(git hash-object Cargo.lock)" = 9a6d261da0ef25ebfc35bbc0a171ed63d72af139
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.lock
-          git commit -m "I002: commit exact Cargo-generated lock"
-          git push origin HEAD:refs/heads/issue/3-gui-window
+          name: cbpf-remote-${{ matrix.os }}
+          path: |
+            ${{ matrix.binary }}
+            build-evidence/
+          if-no-files-found: error
+, '' } | Sort-Object -Unique)
+          "Active packages including application: $($packages.Count)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          if ($packages -match '^(wgpu($|[- ])|rustpython|wasmtime|cranelift)') { throw 'Unexpected active dependency' }
+          git diff --exit-code -- Cargo.lock src/main.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual executable smoke test
+        run: |
+          $binary = Resolve-Path '${{ matrix.binary }}'
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          $actual = & $binary.Path
+          $result = $LASTEXITCODE
+          $timer.Stop()
+          $seconds = $timer.Elapsed.TotalSeconds.ToString('F3', [System.Globalization.CultureInfo]::InvariantCulture)
+          "Smoke: $seconds s (exit $result)" | Tee-Object -FilePath build-evidence/timings.txt -Append
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Executable smoke | $seconds | $result |"
+          if ($result -ne 0 -or @($actual).Count -ne 1 -or $actual -cne 'Hello, world!') { throw 'Unexpected executable output' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hello-${{ matrix.os }}
+          path: |
+            ${{ matrix.binary }}
+            build-evidence/
+          if-no-files-found: error

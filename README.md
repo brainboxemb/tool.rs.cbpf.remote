@@ -1,6 +1,6 @@
 # CBPF Remote
 
-A new Rust desktop tool focused on short development cycles and measured build performance. I001 is a dependency-free command-line Hello World, not a replacement for the existing Remote yet.
+A Rust desktop tool focused on short development cycles and measured build performance.
 
 Install Rust using rustup and the checked-in toolchain.
 
@@ -10,7 +10,7 @@ cargo run --locked
 cargo test --locked
 ```
 
-Expected output: `Hello, world!`
+The application opens a window titled CBPF Remote with Hello, world! and a Close button. The command-line check is `cargo run --locked -- --hello`. The current GUI uses egui with Glow (OpenGL). No CAD, Python or WASM execution is included yet.
 
 CI builds and tests the actual executable on Linux and Windows and uploads development binaries and measured timings.
 
