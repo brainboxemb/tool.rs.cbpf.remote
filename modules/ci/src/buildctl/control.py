@@ -16,16 +16,76 @@ import zipfile
 from .build import EVIDENCE, measured, record
 
 
-def read_revision(port: int, token: str) -> dict:
+def reference_call(port: int, token: str, method: str, params: dict) -> dict:
     # Independent reference client; it does not call the Rust client under test.
-    request = {"id": 1, "method": "document.revision", "params": {}, "token": token}
+    request = {"id": 1, "method": method, "params": params, "token": token}
     with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
         sock.sendall(json.dumps(request).encode() + b"\n")
         with sock.makefile("rb") as stream:
             reply = json.loads(stream.readline(1024 * 1024))
     if reply.get("id") != 1 or reply.get("ok") is not True:
-        raise ValueError("Reference revision query failed")
+        raise ValueError("Reference control query failed")
     return reply["result"]
+
+
+def read_revision(port: int, token: str) -> dict:
+    return reference_call(port, token, "document.revision", {})
+
+
+def check_box(port: int, token: str, binary: Path, token_file: Path) -> None:
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    original = read_revision(port, token)["document_id"]
+    execute("solid.box", {"length": 5, "width": 6, "height": 7}, original)
+    before = read_revision(port, token)
+    original_geometry = execute("inspect.measure", {}, original)
+    assert original_geometry["body_count"] == 1
+    assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
+    inventory = execute("document.list", {})
+    result = measured("First box command", [str(binary), "--solidcraft-box", str(port),
+                                           str(token_file)], capture_output=True, timeout=60)
+    observed = json.loads(result.stdout)
+    target = observed["document_id"]
+    after = execute("document.list", {})
+    assert target != original
+    assert after["active_document_id"] == target and after["start_page"] is False
+    assert {row["document_id"] for row in after["documents"]} == {
+        row["document_id"] for row in inventory["documents"]
+    } | {target}
+    row = next(row for row in after["documents"] if row["document_id"] == target)
+    assert row["path"] is None and row["active"] is True
+    geometry = execute("inspect.measure", {}, target)
+    assert geometry == observed["measurement"] and geometry["body_count"] == 1
+    body = geometry["bodies"][0]
+    assert body["closed"] is True
+    assert abs(body["volume_mm3"] - 24000) <= 0.001
+    for actual, expected in zip(body["bbox"]["min"], [0, 0, 0], strict=True):
+        assert abs(actual - expected) <= 0.001
+    for actual, expected in zip(body["bbox"]["max"], [20, 30, 40], strict=True):
+        assert abs(actual - expected) <= 0.001
+    assert execute("inspect.measure", {}, original) == original_geometry
+    # The unknown target must not fall through to the active document.
+    try:
+        execute("solid.box", {"length": 1, "width": 1, "height": 1}, "nonexistent-test-document")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unknown document accepted")
+    assert execute("inspect.measure", {}, target) == geometry
+    assert execute("inspect.measure", {}, original) == original_geometry
+    execute("document.activate", {"document_id": original})
+    assert read_revision(port, token) == before
+    execute("document.activate", {"document_id": target})
+    assert execute("document.list", {})["active_document_id"] == target
+    observed.update(original_revision=before, original_geometry=original_geometry,
+                    independent_measurement=geometry, unknown_target_refused=True,
+                    original_preserved=True, new_tab_active=True)
+    (EVIDENCE / "box-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(observed), flush=True)
 
 
 def fixture(desktop: Path, binary: Path) -> None:
@@ -83,6 +143,7 @@ def fixture(desktop: Path, binary: Path) -> None:
                     raise AssertionError("Wrong token was not refused")
                 if token.encode() in denied.stderr or wrong.read_bytes() in denied.stderr:
                     raise AssertionError("Token leaked in diagnostic")
+                check_box(port, token, binary, token_file)
             finally:
                 if host.poll() is None:
                     host.terminate()

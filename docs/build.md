@@ -43,3 +43,7 @@ This example builds and tests without the GUI check. Missing or stale selection,
 ## SolidCraft connection check
 
 `cbpf-remote --solidcraft-check PORT TOKEN_FILE` reads the existing desktop document state directly over TCP. It does not start SolidCraft or use MCP. The control task downloads the checksum-pinned SolidCraft 0.57.0 desktop package in CI, starts an isolated test window, and checks the actual binary. Local full checks require SOLIDCRAFT_DESKTOP pointing to the desktop executable. For focused development use a matching build.yml with tasks: [build, test]. Report desktop setup and request times separately from Cargo.
+
+## First CAD model
+
+`cbpf-remote --solidcraft-box PORT TOKEN_FILE` creates a 20 × 30 × 40 mm box in a new tab in the running desktop. It leaves the tab open and unsaved. On failure it stops without retrying, rolling back or closing the tab. The control task verifies the actual model and the original document independently.

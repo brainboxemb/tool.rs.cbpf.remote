@@ -1,4 +1,4 @@
 schema: 1
-branch: issue/5-direct-control
+branch: issue/11-first-box
 modules: [ci]
 tasks: [build, test, gui, control]

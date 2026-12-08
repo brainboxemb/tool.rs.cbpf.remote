@@ -12,3 +12,5 @@ I002 follow-up: [Simplify CI](0002a-ci-cleanup.md).
 I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 
 [I003 — Direct SolidCraft connection](0003-direct-control.md)
+
+[I004 — First CAD model](0004-first-box.md)

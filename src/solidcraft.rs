@@ -1,4 +1,4 @@
-//! Read-only connection to the SolidCraft desktop control channel.
+//! Connection to the SolidCraft desktop control channel.
 
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Write};
@@ -49,6 +49,61 @@ impl Connection {
     }
 
     fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        self.exchange(method, params, self.timeout)
+    }
+
+    fn execute(&mut self, command: &str, params: Value, document: Option<&str>, timeout: Duration) -> io::Result<Value> {
+        let mut request = json!({"command": command, "params": params});
+        if let Some(id) = document {
+            request["document"] = json!(id);
+        }
+        self.exchange("engine.execute", request, timeout)
+    }
+
+    pub fn first_box(&mut self) -> io::Result<Value> {
+        let started = Instant::now();
+        let before = self.documents()?;
+        let rows = before["documents"].as_array().ok_or_else(|| invalid("Missing document list"))?;
+        let model_timeout = Duration::from_secs(10);
+        let step = Instant::now();
+        let created = self.execute("file.new", json!({"name": "CBPF Box", "new_tab": true}), None, model_timeout)?;
+        let new_ms = step.elapsed().as_secs_f64() * 1000.0;
+        let id = created["document_id"].as_str().filter(|id| !id.is_empty())
+            .ok_or_else(|| invalid("Missing new document ID"))?;
+        if rows.iter().any(|row| row["document_id"].as_str() == Some(id)) {
+            return Err(invalid("SolidCraft did not create a new document"));
+        }
+        let step = Instant::now();
+        let blank = self.execute("inspect.measure", json!({}), Some(id), self.timeout)?;
+        let blank_ms = step.elapsed().as_secs_f64() * 1000.0;
+        if blank["body_count"].as_u64() != Some(0) || blank["bodies"].as_array().is_none_or(|b| !b.is_empty()) {
+            return Err(invalid("New document is not empty"));
+        }
+        let step = Instant::now();
+        self.execute("solid.box", json!({"length": 20, "width": 30, "height": 40}), Some(id), model_timeout)?;
+        let box_ms = step.elapsed().as_secs_f64() * 1000.0;
+        let step = Instant::now();
+        let measurement = self.execute("inspect.measure", json!({}), Some(id), self.timeout)?;
+        let measure_ms = step.elapsed().as_secs_f64() * 1000.0;
+        if !is_expected_box(&measurement) {
+            return Err(invalid("Box measurement does not match 20 x 30 x 40 mm"));
+        }
+        self.execute("document.activate", json!({"document_id": id}), None, model_timeout)?;
+        let after = self.documents()?;
+        let after_rows = after["documents"].as_array().ok_or_else(|| invalid("Missing document list"))?;
+        if after["active_document_id"].as_str() != Some(id)
+            || after["start_page"] != false
+            || after_rows.len() != rows.len() + 1
+            || !rows.iter().all(|row| after_rows.iter().any(|next| next["document_id"] == row["document_id"]))
+            || !after_rows.iter().any(|row| row["document_id"].as_str() == Some(id) && row["path"].is_null()) {
+            return Err(invalid("New box is not active in a separate unsaved tab"));
+        }
+        Ok(json!({"document_id": id, "measurement": measurement,
+            "new_ms": new_ms, "blank_ms": blank_ms, "box_ms": box_ms,
+            "measure_ms": measure_ms, "total_ms": started.elapsed().as_secs_f64() * 1000.0}))
+    }
+
+    fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> io::Result<Value> {
         // A failed exchange closes the socket. Never resend a request automatically.
         let mut stream = self.stream.take().ok_or_else(|| invalid("Connection closed"))?;
         let id = self.next_id;
@@ -57,8 +112,8 @@ impl Connection {
         if let Some(token) = self.token.take() {
             request["token"] = json!(token);
         }
-        let deadline = Instant::now() + self.timeout;
-        stream.get_ref().set_write_timeout(Some(self.timeout))?;
+        let deadline = Instant::now() + timeout;
+        stream.get_ref().set_write_timeout(Some(timeout))?;
         let mut line = serde_json::to_vec(&request).map_err(|_| invalid("Invalid request"))?;
         line.push(b'\n');
         stream.get_mut().write_all(&line)?;
@@ -101,6 +156,21 @@ impl Connection {
         self.stream = Some(stream);
         Ok(result)
     }
+}
+
+fn is_expected_box(measurement: &Value) -> bool {
+    let Some(bodies) = measurement["bodies"].as_array() else { return false; };
+    if measurement["body_count"].as_u64() != Some(1) || bodies.len() != 1 {
+        return false;
+    }
+    let body = &bodies[0];
+    let near = |value: &Value, expected: f64| value.as_f64()
+        .is_some_and(|number| (number - expected).abs() <= 0.001);
+    let point = |value: &Value, expected: [f64; 3]| value.as_array()
+        .is_some_and(|values| values.len() == 3 && values.iter().zip(expected).all(|(v, e)| near(v, e)));
+    body["closed"] == true && near(&body["volume_mm3"], 24000.0)
+        && point(&body["bbox"]["min"], [0.0, 0.0, 0.0])
+        && point(&body["bbox"]["max"], [20.0, 30.0, 40.0])
 }
 
 #[cfg(test)]
@@ -187,6 +257,33 @@ mod tests {
     #[test]
     fn rejects_disconnect() {
         fails(Vec::new(), "ended before reply");
+    }
+
+    #[test]
+    fn box_measurement_requires_closed_body_and_all_dimensions() {
+        let mut measure = json!({"body_count": 1, "bodies": [{"closed": true, "volume_mm3": 24000,
+            "bbox": {"min": [0,0,0], "max": [20,30,40]}}]});
+        assert!(is_expected_box(&measure));
+        measure["bodies"][0]["bbox"]["max"][0] = json!(30);
+        assert!(!is_expected_box(&measure));
+    }
+
+    #[test]
+    fn failed_targeted_write_is_not_retried() {
+        let (port, worker) = server(|mut stream| {
+            let first = request(&mut stream);
+            assert_eq!(first, json!({"id": 1, "method": "engine.execute", "token": TOKEN,
+                "params": {"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
+                    "document": "new-tab"}}));
+            writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": false, "error": "failed"})).unwrap();
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        assert!(client.execute("solid.box", json!({"length": 20, "width": 30, "height": 40}),
+            Some("new-tab"), TIMEOUT).is_err());
+        assert!(client.revision().is_err());
+        worker.join().unwrap();
     }
 
     #[test]

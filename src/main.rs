@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    if argument.as_deref() == Some("--solidcraft-check") {
+    if matches!(argument.as_deref(), Some("--solidcraft-check" | "--solidcraft-box")) {
         let mut args = std::env::args().skip(2);
         let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
         let path = args.next().ok_or("Missing token file")?;
@@ -23,6 +23,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let started = Instant::now();
         let mut client = solidcraft::Connection::connect(port, token.trim().to_owned())?;
         let connect_ms = started.elapsed().as_secs_f64() * 1000.0;
+        if argument.as_deref() == Some("--solidcraft-box") {
+            let mut result = client.first_box().map_err(|error| {
+                format!("Box command stopped: {error}. A partial new tab may remain.")
+            })?;
+            result["connect_ms"] = serde_json::json!(connect_ms);
+            println!("{result}");
+            return Ok(());
+        }
         let started = Instant::now();
         let before = client.revision()?;
         let revision_ms = started.elapsed().as_secs_f64() * 1000.0;
