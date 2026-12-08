@@ -7,7 +7,7 @@ roots:
   modules: modules
   output: build-evidence
 modules: [ci]
-tasks: [build, test, gui]
+tasks: [build, test, gui, control]
 actions:
   build:
     commands:
@@ -23,3 +23,12 @@ actions:
     windows:
       url: https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z
       sha256: 08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12
+  control:
+    url: https://github.com/tangency-labs/solidcraft/releases/download/v0.57.0/
+    linux:
+      name: solidcraft-0.57.0-linux-x86_64.tar.gz
+      sha256: 0436ed528d2339cc68d5ca023a83ede823f065d7a97ad1595be5d5462c53be0f
+      packages: [libgtk-3-0t64, libdbus-1-3, xvfb, xauth, libxkbcommon-x11-0, mesa-vulkan-drivers]
+    windows:
+      name: solidcraft-0.57.0-windows-x64-portable.zip
+      sha256: 51332f3d12870cb1ec4bf3b0fb1a563dbd5da2cc4989afe4383347c2d1c81f4c

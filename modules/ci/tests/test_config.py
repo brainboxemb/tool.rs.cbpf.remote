@@ -14,13 +14,13 @@ class ConfigTests(unittest.TestCase):
         (self.root / "ci.yml").write_text(
             "schema: 1\nbranches:\n  stable: main\n  development: dev\n"
             "  temporary_prefixes: [issue/]\nroots: {modules: modules}\n"
-            "modules: [ci]\ntasks: [build, test, gui]\n",
+            "modules: [ci]\ntasks: [build, test, gui, control]\n",
             encoding="utf-8",
         )
         self.owner = self.root / "modules/ci/ci.yml"
         self.owner.parent.mkdir(parents=True)
         self.owner.write_text("schema: 1\nid: ci\nkind: python\n", encoding="utf-8")
-        self.full = ["build", "test", "gui"]
+        self.full = ["build", "test", "gui", "control"]
 
     def select(self, tasks="[test, build]", modules="[ci]", branch="issue/1"):
         (self.root / "build.yml").write_text(

@@ -8,7 +8,7 @@ Connect to an already running SolidCraft desktop without starting a CLI process 
 
 ## Design
 
-Use the [SolidCraft 0.57.0 control protocol](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/docs/control-protocol.md). Connect to 127.0.0.1 only. Send one JSON line per request and read one reply line; check the request ID and success flag. Read the token from the explicit token file or SOLIDCRAFT_CONTROL_TOKEN. Authenticate on the first request. Reuse the socket for successive reads. Never print the token. Use a two-second connect and per-request deadline for these short read-only calls, a 1 MiB reply limit, and close the connection on any failed exchange. No automatic retry.
+Use the [SolidCraft 0.57.0 control protocol](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/docs/control-protocol.md). Connect to 127.0.0.1 only. Send one JSON line per request and read one reply line; check the request ID and success flag. Read the token from the explicit token file. Automatic discovery and environment-based token selection are deferred. Authenticate on the first request. Reuse the socket for successive reads. Never print the token. Use a two-second connect and per-request deadline for these short read-only calls, a 1 MiB reply limit, and close the connection on any failed exchange. No automatic retry.
 
 The first check is a command-line entry point: --solidcraft-check PORT TOKEN_FILE. It reads document.revision, calls engine.execute with document.list, then reads document.revision again. It reports timings and checks that the original document identity and revision did not change. No CAD edits, UI connection button, CLI bridge, runtime, Python interpreter or WASM. The control protocol document describes active-document semantics; explicit document targeting must be separately verified before enabling edits.
 
@@ -19,4 +19,4 @@ The first check is a command-line entry point: --solidcraft-check PORT TOKEN_FIL
 - Keep existing I002 checks. Measure connect and individual request wall time, Rust build/test time and actual desktop setup separately. No claimed MCP speedup without comparable measurements.
 - Retain the exact source, desktop package hash and test results. Complete DEV acceptance and post-merge report before calling I003 complete.
 
-First implement and test the wire protocol. If actual desktop verification is still pending, retain the work branch and report that limit.
+The control task uses the pinned official desktop package on hosted runners, separate from ordinary Cargo tests. The work branch can omit control during focused development. Independent Python socket queries compare the Rust client's result and original document revision, and test wrong-token and closed-port rejection. First implement and test the wire protocol. If actual desktop verification is still pending, retain the work branch and report that limit.

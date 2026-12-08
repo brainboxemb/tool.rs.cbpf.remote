@@ -10,7 +10,7 @@ def read_config(root: Path, branch: str = "", target: str = "") -> tuple[dict, l
         raise ValueError("Unsupported CI schema")
     modules = config["modules"]
     tasks = config["tasks"]
-    if modules != ["ci"] or tasks != ["build", "test", "gui"]:
+    if modules != ["ci"] or tasks != ["build", "test", "gui", "control"]:
         raise ValueError("Unsupported project module or task configuration")
     owner = yaml.safe_load(
         (root / config["roots"]["modules"] / "ci" / "ci.yml").read_text(encoding="utf-8")

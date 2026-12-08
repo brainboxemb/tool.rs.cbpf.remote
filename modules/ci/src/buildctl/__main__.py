@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .build import EVIDENCE, build, test
 from .config import read_config
+from .control import control
 from .verification import gui
 
 
@@ -43,6 +44,8 @@ def main() -> None:
             test(settings, binary, args.ci)
         elif action == "gui":
             gui(settings, binary, args.ci)
+        elif action == "control":
+            control(settings, binary, args.ci)
 
 
 if __name__ == "__main__":
