@@ -17,3 +17,5 @@ Write a report after every work session. A report records results, not intended 
 - Failures and corrections.
 - Integration: merged commit and CI result, or explicitly pending.
 - Remaining work and next action.
+
+[I002-02 — CI cleanup, merged and verified](I002-02.md)
