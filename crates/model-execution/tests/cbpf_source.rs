@@ -23,6 +23,29 @@ fn load(python: &Path, root: &Path, name: &str, source: &str) -> RunResult {
     run_fixture(python, &fixture(root, name, source), TIMEOUT).unwrap()
 }
 
+// The upstream Python reference compares numeric values, not JSON integer
+// vs float encodings. These fixtures contain only small exact dimensions.
+// Require identical keys, array order, types other than numbers, and exact
+// numeric equality; no geometry tolerance or missing-field allowance.
+fn equal_ir(actual: &Value, expected: &Value) -> bool {
+    match (actual, expected) {
+        (Value::Number(a), Value::Number(b)) => {
+            a == b || a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)|
+                x.abs() <= 1000.0 && y.abs() <= 1000.0 && x == y)
+        }
+        (Value::Array(a), Value::Array(b)) =>
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| equal_ir(x, y)),
+        (Value::Object(a), Value::Object(b)) =>
+            a.len() == b.len() && a.iter().all(|(key, value)|
+                b.get(key).is_some_and(|expected| equal_ir(value, expected))),
+        _ => actual == expected,
+    }
+}
+
+fn assert_ir(actual: &Value, expected: &Value) {
+    assert!(equal_ir(actual, expected), "actual={actual}, expected={expected}");
+}
+
 fn observation(result: &RunResult) -> Value {
     json!({
         "total_ms": result.elapsed.as_secs_f64() * 1000.0,
@@ -45,17 +68,17 @@ fn loads_actual_cbpf_model() {
     ).unwrap();
 
     let first = load(&python, &root, "absolute_box/model.py", &source);
-    assert_eq!(first.value["ir"], expected);
+    assert_ir(&first.value["ir"], &expected);
     let mut repeated = Vec::new();
     for _ in 0..5 {
         let result = load(&python, &root, "absolute_box/model.py", &source);
-        assert_eq!(result.value["ir"], expected);
+        assert_ir(&result.value["ir"], &expected);
         repeated.push(observation(&result));
     }
 
     let second = load(&python, &root, "second.py", "from cbpf import Box\nmodel = Box(20, 30, 40)");
-    assert_eq!(second.value["ir"]["objects"][0]["geometry"],
-        json!({"type": "box", "length": 20, "width": 30, "height": 40}));
+    assert_ir(&second.value["ir"]["objects"][0]["geometry"],
+        &json!({"type": "box", "length": 20, "width": 30, "height": 40}));
     let error = run_fixture(
         &python,
         &fixture(&root, "invalid.py", "from cbpf import Box\nmodel = Box("),
@@ -65,7 +88,7 @@ fn loads_actual_cbpf_model() {
     assert!(error.diagnostic.contains("invalid.py") || error.diagnostic.contains("SYNTAX"),
         "{}", error.diagnostic);
     let recovery = load(&python, &root, "absolute_box/model.py", &source);
-    assert_eq!(recovery.value["ir"], expected);
+    assert_ir(&recovery.value["ir"], &expected);
 
     println!("I014_CBPF_EVIDENCE {}", json!({
         "first": observation(&first),
