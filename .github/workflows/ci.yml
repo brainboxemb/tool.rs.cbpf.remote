@@ -104,12 +104,6 @@ jobs:
             build-evidence/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: success() && matrix.platform == 'windows'
-        with:
-          name: cbpf-remote-windows-preview
-          path: build-preview/windows/
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: failed-checks-${{ matrix.os }}

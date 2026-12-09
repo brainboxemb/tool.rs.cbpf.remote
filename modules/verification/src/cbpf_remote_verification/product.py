@@ -1,6 +1,8 @@
 """Product tests, dependency checks and CLI smoke."""
 
 from pathlib import Path
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -13,7 +15,25 @@ def package_names(tree: str) -> set[str]:
 
 
 def test(settings: dict, binary: Path, ci: bool) -> None:
-    measured("Tests", settings["command"], env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())))
+    def digest():
+        with binary.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+    before = digest()
+    try:
+        result = measured("Tests", settings["command"], env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())),
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output = result.stdout
+    except subprocess.CalledProcessError as error:
+        output = error.stdout or b""
+        raise
+    finally:
+        if "output" in locals():
+            (EVIDENCE / "rust-test-output.txt").write_bytes(output)
+            print(output.decode("utf-8", errors="replace"), flush=True)
+    after = digest()
+    if before != after:
+        raise ValueError("Application executable changed during its test run")
+    (EVIDENCE / "test-binary.json").write_text(json.dumps({"sha256": after, "unchanged": True}), encoding="utf-8")
     tree = subprocess.check_output(
         ["cargo", "tree", "--locked", "--prefix", "none", "--format", "{p}",
          "--edges", "normal,build"], text=True, encoding="utf-8"

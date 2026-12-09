@@ -19,6 +19,7 @@ from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, prepare_gui
+from cbpf_remote_verification.report import generate
 
 
 def write_json(name, value):
@@ -69,7 +70,9 @@ def main():
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
-                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json"):
+                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
+                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -202,6 +205,10 @@ def main():
         exported = Path("target/debug") / binary.name
         exported.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(binary, exported)
+    if {"test", "control"} <= set(tasks):
+        report = generate(EVIDENCE, plan, results)
+        if set(("build", "test", "transport", "execution", "cbpf-source", "gui", "control")) <= set(tasks) and not report["automated_acceptance"]:
+            raise SystemExit(1)
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
 

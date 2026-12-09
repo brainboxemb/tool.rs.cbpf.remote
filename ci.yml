@@ -52,7 +52,7 @@ policy:
       tasks: [build, gui]
       platforms: [linux, windows]
       module_tests: true
-    - paths: [modules/verification/src/cbpf_remote_verification/control.py, modules/verification/src/cbpf_remote_verification/portable.py, modules/build/src/cbpf_remote_build/worker.py, modules/build/src/cbpf_remote_build/portable.py]
+    - paths: [modules/verification/src/cbpf_remote_verification/control.py, modules/verification/src/cbpf_remote_verification/portable.py, modules/verification/src/cbpf_remote_verification/report.py]
       tasks: [build, gui, control]
       platforms: [linux, windows]
       module_tests: true

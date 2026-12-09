@@ -210,9 +210,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["execution"])
         self.assertEqual(resolve(self.root, self.config, explicit=["execution"])["tasks"], ["execution"])
 
-    def test_worker_and_bundle_scope(self):
-        for path in ("modules/build/src/cbpf_remote_build/worker.py",
-                     "modules/build/src/cbpf_remote_build/portable.py",
+    def test_executable_verification_scope(self):
+        for path in ("modules/verification/src/cbpf_remote_verification/report.py",
                      "modules/verification/src/cbpf_remote_verification/portable.py"):
             result = self.hosted([path])
             self.assertEqual(result["tasks"], ["build", "gui", "control"])
