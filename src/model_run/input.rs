@@ -29,7 +29,7 @@ pub fn read_source_file(path: &Path) -> Result<String, String> {
 
 pub fn validate_source(source: &str) -> Result<(), String> {
     if source.len() > SOURCE_FILE_LIMIT {
-        return Err("Model source exceeds fixture limit".into());
+        return Err(format!("Model source exceeds the current {SOURCE_FILE_LIMIT}-byte limit"));
     }
     if source.contains('\0') {
         return Err("NUL in model source".into());

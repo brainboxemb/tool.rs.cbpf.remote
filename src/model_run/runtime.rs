@@ -53,7 +53,8 @@ mod tests {
         for (index, required) in [&worker, &encodings, &library].iter().enumerate() {
             let error = ModelRuntime::at(&root.0).err().unwrap();
             assert!(error.contains("Incomplete CBPF Remote package"));
-            assert!(error.contains(&required.display().to_string()), "step {index}: {error}");
+            let display = required.display().to_string();
+            assert!(error.contains(display.as_str()), "step {index}: {error}");
             fs::create_dir_all(required.parent().unwrap()).unwrap();
             fs::write(required, b"fixture").unwrap();
         }

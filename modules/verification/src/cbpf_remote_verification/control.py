@@ -17,7 +17,8 @@ import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from cbpf_remote_build.worker import build_worker
-from .portable import assemble, relocate, isolated_environment
+from cbpf_remote_build.portable import assemble, relocate
+from .portable import isolated_environment
 
 
 class ReferenceRefused(ValueError):
@@ -149,6 +150,19 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
                 assert execute("inspect.measure", {}, document) == geometry
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
+    # Missing package resources must fail before any CAD write, without a fallback.
+    worker = binary.parent / "runtime" / ("cbpf-model-worker.exe" if os.name == "nt" else "cbpf-model-worker")
+    hidden = worker.with_suffix(".missing")
+    worker.rename(hidden)
+    try:
+        denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
+                                env=app_env, cwd=cwd)
+        assert denied.returncode != 0 and b"Incomplete CBPF Remote package" in denied.stderr, denied.stderr
+        assert execute("document.list", {}) == inventory
+        for document, geometry in previous.items():
+            assert execute("inspect.measure", {}, document) == geometry
+    finally:
+        hidden.rename(worker)
     result = measured("Actual RustPython CBPF model command", [*args, str(path)],
                       capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
@@ -179,6 +193,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert execute("document.list", {})["active_document_id"] == target
     observed.update(independent_measurement=geometry, original_preserved=True,
                     previous_documents_preserved=True, invalid_source_refused=True,
+                    missing_worker_refused=True, no_system_python_path=True,
                     unsupported_operation_refused=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)

@@ -4,7 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from cbpf_remote_verification.portable import assemble, inventory, relocate, isolated_environment
+from cbpf_remote_build.portable import assemble, inventory, relocate
+from cbpf_remote_verification.portable import isolated_environment
 
 
 class PortableTests(unittest.TestCase):
@@ -41,5 +42,5 @@ class PortableTests(unittest.TestCase):
             self.assertNotIn("PythonPath", env)
             self.assertNotIn("RUSTPYTHONPATH", env)
             self.assertNotIn("VIRTUAL_ENV", env)
-            self.assertNotIn("system-python", env["PATH"])
+            self.assertEqual(env["PATH"], str(destination / "runtime"))
             self.assertEqual(env["DISPLAY"], ":1")
