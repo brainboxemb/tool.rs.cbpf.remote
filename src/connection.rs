@@ -1,6 +1,6 @@
 //! Independent SolidCraft connection and command service.
 
-use crate::solidcraft::Connection;
+use cbpf_remote_control::Connection;
 pub use crate::verification::box_fixture::{BoxFailure, BoxResult};
 use crate::verification::box_fixture::first_box;
 use serde_json::{Value, json};
@@ -294,21 +294,21 @@ fn valid_revision(value: &Value) -> bool {
 fn snapshot(connection: &mut Connection, stop: &AtomicBool, connect_ms: Option<f64>) -> io::Result<Snapshot> {
     running(stop)?;
     let start = Instant::now();
-    let before = connection.revision()?;
+    let before = connection.request("document.revision", json!({})).map_err(|error| error.error)?;
     let revision_ms = start.elapsed().as_secs_f64() * 1000.0;
     if !valid_revision(&before) {
         return Err(io::Error::other("Invalid SolidCraft revision response"));
     }
     running(stop)?;
     let start = Instant::now();
-    let documents = connection.documents()?;
+    let documents = connection.request("engine.execute", json!({"command": "document.list", "params": {}})).map_err(|error| error.error)?;
     let documents_ms = start.elapsed().as_secs_f64() * 1000.0;
     if !documents["documents"].is_array() {
         return Err(io::Error::other("Invalid SolidCraft document list"));
     }
     running(stop)?;
     let start = Instant::now();
-    let after = connection.revision()?;
+    let after = connection.request("document.revision", json!({})).map_err(|error| error.error)?;
     let final_revision_ms = start.elapsed().as_secs_f64() * 1000.0;
     if !valid_revision(&after) {
         return Err(io::Error::other("Invalid SolidCraft revision response"));

@@ -1,6 +1,7 @@
 //! SolidCraft control protocol: TCP, authentication, request/reply framing and deadlines.
 
 use serde_json::{Value, json};
+use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::time::{Duration, Instant};
@@ -24,6 +25,18 @@ pub enum RequestState {
     NotSent,
     PossiblySent,
     Refused,
+}
+
+impl fmt::Display for ExchangeFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for ExchangeFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
 }
 
 impl ExchangeFailure {
@@ -85,22 +98,9 @@ impl Connection {
         })
     }
 
-    pub fn revision(&mut self) -> io::Result<Value> {
-        self.call("document.revision", json!({}))
-    }
-
-    pub fn documents(&mut self) -> io::Result<Value> {
-        self.call("engine.execute", json!({"command": "document.list", "params": {}}))
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
-        self.exchange(method, params, self.timeout).map_err(|error| error.error)
-    }
-
-    #[cfg(test)]
-    fn execute(&mut self, command: &str, params: Value, document: Option<&str>,
-               timeout: Duration) -> io::Result<Value> {
-        self.execute_request(command, params, document, timeout).map_err(|error| error.error)
+    /// Send one protocol method with the connection's read deadline.
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, ExchangeFailure> {
+        self.exchange(method, params, self.timeout)
     }
 
     /// Send a named engine command once, optionally targeting a document.
@@ -123,7 +123,7 @@ impl Connection {
     }
 
     /// Check that a received identifier is safe to use and display.
-    pub fn valid_document_id(&self, id: &str) -> bool {
+    pub fn is_safe_identifier(&self, id: &str) -> bool {
         !id.is_empty() && id.len() <= 240 && !id.chars().any(char::is_control)
             && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase())
     }
@@ -223,15 +223,15 @@ mod tests {
     fn reuses_authenticated_connection() {
         let (port, worker) = server(|mut stream| {
             let first = request(&mut stream);
-            assert_eq!(first, json!({"id": 1, "method": "document.revision", "params": {}, "token": TOKEN}));
+            assert_eq!(first, json!({"id": 1, "method": "fixture.read", "params": {}, "token": TOKEN}));
             writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": true, "result": {"revision": 7}})).unwrap();
             let second = request(&mut stream);
-            assert_eq!(second, json!({"id": 2, "method": "engine.execute", "params": {"command": "document.list", "params": {}}}));
+            assert_eq!(second, json!({"id": 2, "method": "engine.execute", "params": {"command": "fixture.list", "params": {}}}));
             writeln!(stream.get_mut(), "{}", json!({"id": 2, "ok": true, "result": {"documents": []}})).unwrap();
         });
         let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        assert_eq!(client.revision().unwrap()["revision"], 7);
-        assert_eq!(client.documents().unwrap()["documents"], json!([]));
+        assert_eq!(client.request("fixture.read", json!({})).unwrap()["revision"], 7);
+        assert_eq!(client.execute_request("fixture.list", json!({}), None, TIMEOUT).unwrap()["documents"], json!([]));
         worker.join().unwrap();
     }
 
@@ -241,10 +241,10 @@ mod tests {
             let _ = stream.get_mut().write_all(&reply);
         });
         let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        let error = client.revision().unwrap_err().to_string();
+        let error = client.request("fixture.read", json!({})).unwrap_err().to_string();
         assert!(error.contains(expected), "{error}");
         assert!(!error.contains(TOKEN));
-        assert_eq!(client.revision().unwrap_err().to_string(), "Connection closed");
+        assert_eq!(client.request("fixture.read", json!({})).unwrap_err().to_string(), "Connection closed");
         worker.join().unwrap();
     }
 
@@ -291,9 +291,10 @@ mod tests {
             assert_eq!(stream.read_line(&mut line).unwrap(), 0);
         });
         let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        assert!(client.execute("fixture.command", json!({"input": 7}),
-            Some("new-tab"), TIMEOUT).is_err());
-        assert!(client.revision().is_err());
+        let error = client.execute_request("fixture.command", json!({"input": 7}),
+            Some("new-tab"), TIMEOUT).unwrap_err();
+        assert_eq!(error.state, RequestState::Refused);
+        assert!(client.request("fixture.read", json!({})).is_err());
         worker.join().unwrap();
     }
 
@@ -304,9 +305,9 @@ mod tests {
             thread::sleep(Duration::from_millis(300));
         });
         let mut client = Connection::connect_with_timeout(port, TOKEN.into(), Duration::from_millis(100)).unwrap();
-        let error = client.revision().unwrap_err();
-        assert!(matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
-        assert!(client.revision().is_err());
+        let error = client.request("fixture.read", json!({})).unwrap_err();
+        assert!(matches!(error.error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
+        assert!(client.request("fixture.read", json!({})).is_err());
         worker.join().unwrap();
     }
     #[test]

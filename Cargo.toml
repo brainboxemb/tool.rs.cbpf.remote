@@ -8,8 +8,9 @@ publish = false
 eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 
 serde_json = "=1.0.154"
+cbpf-remote-control = { path = "crates/control" }
 
 [workspace]
 resolver = "3"
-members = ["crates/model-execution"]
+members = ["crates/model-execution", "crates/control"]
 default-members = ["."]

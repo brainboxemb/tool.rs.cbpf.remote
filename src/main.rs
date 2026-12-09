@@ -1,6 +1,5 @@
 mod connection;
 mod gui;
-mod solidcraft;
 mod verification;
 
 use std::path::PathBuf;

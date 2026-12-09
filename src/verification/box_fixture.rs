@@ -1,6 +1,6 @@
 //! Temporary direct-control verification fixture; not a modeling API.
 
-use crate::solidcraft::{Connection, RequestState};
+use cbpf_remote_control::{Connection, RequestState};
 use serde_json::{Value, json};
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -153,7 +153,7 @@ fn box_sequence(client: &mut Connection, stopped: &impl Fn() -> bool,
     let created = box_call(client, BoxStep::CreateDocument, json!({"name": "CBPF Box", "new_tab": true}),
                                 None, stopped, model_timeout)?;
     let new_ms = clock.elapsed().as_secs_f64() * 1000.0;
-    let id = created["document_id"].as_str().filter(|id| client.valid_document_id(id))
+    let id = created["document_id"].as_str().filter(|id| client.is_safe_identifier(id))
         .ok_or_else(|| failure(BoxStep::CreateDocument.name(), None, "Invalid new document ID", Disposition::WriteOutcomeUnknown))?;
     if rows.iter().any(|row| row["document_id"].as_str() == Some(id)) {
         return Err(failure(BoxStep::CreateDocument.name(), None, "SolidCraft did not create a new document", Disposition::WriteOutcomeUnknown));
@@ -291,7 +291,7 @@ mod tests {
             assert_eq!(stream.read_line(&mut line).unwrap(), 0);
         });
         let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        assert_eq!(client.revision().unwrap()["revision"], 7);
+        assert_eq!(client.request("document.revision", json!({})).unwrap()["revision"], 7);
         let result = first_box(&mut client, || false).unwrap();
         assert_eq!(result.document_id, "new-tab");
         assert_eq!(result.measurement(), &expected_measurement);
@@ -341,7 +341,7 @@ mod tests {
 
     fn authenticated(port: u16) -> Connection {
         let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        client.revision().unwrap();
+        client.request("document.revision", json!({})).unwrap();
         client
     }
 
@@ -362,7 +362,7 @@ mod tests {
         assert!(!error.to_string().to_ascii_lowercase().contains(TOKEN));
         assert!(!error.reason.contains('\n'));
         assert!(error.reason.chars().count() <= 280);
-        assert!(client.revision().is_err());
+        assert!(client.request("document.revision", json!({})).is_err());
         worker.join().unwrap();
     }
 
@@ -402,7 +402,7 @@ mod tests {
             assert_eq!(error.step, "solid.box");
             assert_eq!(error.document_id.as_deref(), Some("new-tab"));
             assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
-            assert!(client.revision().is_err());
+            assert!(client.request("document.revision", json!({})).is_err());
             worker.join().unwrap();
         }
     }
