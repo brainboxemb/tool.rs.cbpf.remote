@@ -67,7 +67,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
-                 "desktop-error.log"):
+                 "desktop-error.log", "portable-manifest.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -173,7 +173,8 @@ def main():
         "cbpf-source": verify_cbpf_source,
         "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
         "control": lambda: control(settings["control"], binary, args.ci, get_source(),
-                                   get_gui() if "gui" in tasks else None),
+                                   get_gui() if "gui" in tasks else None,
+                                   worker_settings=settings["cbpf-source"]["worker"]),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():

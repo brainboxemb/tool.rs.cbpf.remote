@@ -75,7 +75,7 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(verify.call_args.kwargs["env"]["CBPF_TEST_SOURCE"], str(self.evidence))
 
     def test_embedded_source_uses_locked_feature_and_separate_test_profile(self):
-        command = ["cargo", "test", "--locked", "-p", "fixture", "--features",
+        command = ["cargo", "test", "--locked", "--profile", "worker", "-p", "fixture", "--features",
                    "embedded-python", "--test", "cbpf_source", "rustpython_actual_",
                    "--", "--ignored"]
         settings = {**self.settings, "embedded_command": command}
@@ -89,8 +89,7 @@ class ExecutionTests(unittest.TestCase):
         for call in measure.call_args_list:
             env = call.kwargs["env"]
             self.assertEqual(env["CBPF_TEST_SOURCE"], str(self.evidence))
-            self.assertEqual(env["CARGO_PROFILE_TEST_OPT_LEVEL"], "1")
-            self.assertEqual(env["CARGO_PROFILE_TEST_DEBUG"], "0")
+            self.assertIn("worker", call.args[1])
             self.assertNotIn("CBPF_TEST_PYTHON", env)
 
 

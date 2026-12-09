@@ -61,11 +61,10 @@ def cbpf_source(settings: dict, ci: bool, root: Path | None = None) -> None:
 
 def embedded_source(settings: dict, ci: bool, root: Path) -> None:
     """Compile and run the actual embedded worker without linking the GUI."""
-    env = dict(os.environ, CBPF_TEST_SOURCE=str(root), CARGO_PROFILE_TEST_DEBUG="0",
-               CARGO_PROFILE_TEST_OPT_LEVEL="1")
+    env = dict(os.environ, CBPF_TEST_SOURCE=str(root))
     env.pop("CBPF_TEST_PYTHON", None)
     command = settings["embedded_command"]
-    measured("RustPython test build (opt-level=1)", command[:command.index("--")] + ["--no-run"], env=env)
-    measured("RustPython CBPF tests (opt-level=1)", command, env=env)
+    measured("RustPython test build (worker profile)", command[:command.index("--")] + ["--no-run"], env=env)
+    measured("RustPython CBPF tests (worker profile)", command, env=env)
     if ci:
         subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "crates/model-execution"], check=True)
