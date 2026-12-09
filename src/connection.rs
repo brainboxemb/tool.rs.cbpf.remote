@@ -1,6 +1,7 @@
-//! Independent, read-only SolidCraft connection service.
+//! Independent SolidCraft connection and command service.
 
 use crate::solidcraft::Connection;
+pub use crate::solidcraft::{BoxFailure, BoxResult};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -17,6 +18,7 @@ pub enum State {
     Connecting,
     Connected,
     Checking,
+    Modeling,
     Disconnecting,
     Failed,
 }
@@ -29,6 +31,7 @@ pub struct Config {
 pub enum Command {
     Connect(Config),
     Check,
+    CreateBox,
     Disconnect,
 }
 
@@ -76,6 +79,8 @@ impl Snapshot {
 pub enum Outcome {
     Connected(Snapshot),
     Checked(Snapshot),
+    BoxCreated(BoxResult),
+    BoxFailed(BoxFailure),
     Disconnected,
     Failed(String),
 }
@@ -121,6 +126,7 @@ impl Client {
         let next = match (&command, self.state) {
             (Command::Connect(_), State::Disconnected | State::Failed) => State::Connecting,
             (Command::Check, State::Connected) => State::Checking,
+            (Command::CreateBox, State::Connected) => State::Modeling,
             (Command::Disconnect, State::Connected | State::Failed) => State::Disconnecting,
             _ => return Err(io::Error::other("Command not allowed in current connection state")),
         };
@@ -148,9 +154,9 @@ impl Client {
         }
         self.pending = None;
         self.state = match &event.outcome {
-            Outcome::Connected(_) | Outcome::Checked(_) => State::Connected,
+            Outcome::Connected(_) | Outcome::Checked(_) | Outcome::BoxCreated(_) => State::Connected,
             Outcome::Disconnected => State::Disconnected,
-            Outcome::Failed(_) => State::Failed,
+            Outcome::Failed(_) | Outcome::BoxFailed(_) => State::Failed,
         };
         Some(event)
     }
@@ -352,12 +358,19 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 },
                 None => Outcome::Failed("Connection is not open".into()),
             },
+            Command::CreateBox => match connection.as_mut() {
+                Some(client) => match client.first_box(|| stop.load(Ordering::Acquire)) {
+                    Ok(result) => Outcome::BoxCreated(result),
+                    Err(error) => Outcome::BoxFailed(error),
+                },
+                None => Outcome::Failed("Connection is not open".into()),
+            },
             Command::Disconnect => {
                 connection.take();
                 Outcome::Disconnected
             }
         };
-        if matches!(&outcome, Outcome::Failed(_)) {
+        if matches!(&outcome, Outcome::Failed(_) | Outcome::BoxFailed(_)) {
             connection.take();
         }
         if running(stop).is_err() || events.send(Event { id, outcome }).is_err() {
@@ -371,6 +384,7 @@ fn command_result(client: &mut Client, command: Command) -> io::Result<Outcome> 
     client.submit(command)?;
     match client.wait(Duration::from_secs(10))?.outcome {
         Outcome::Failed(error) => Err(io::Error::other(error)),
+        Outcome::BoxFailed(error) => Err(io::Error::other(error)),
         outcome => Ok(outcome),
     }
 }
@@ -389,6 +403,33 @@ pub fn check_once(config: Config) -> io::Result<Value> {
             return Err(io::Error::other("Document state changed or invalid control response"));
         }
         Ok(state.cli_result())
+    })();
+    let stopped = worker.shutdown();
+    result.and_then(|value| {
+        stopped?;
+        Ok(value)
+    })
+}
+
+/// Execute the fixed CAD operation through the same authenticated worker as the GUI.
+pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
+    let (mut client, worker) = Worker::start()?;
+    let result = (|| -> Result<Value, Box<dyn std::error::Error>> {
+        let Outcome::Connected(state) = command_result(&mut client, Command::Connect(config))? else {
+            return Err("Unexpected connect result".into());
+        };
+        let connect_ms = state.connect_ms.ok_or("Missing connection timing")?;
+        client.submit(Command::CreateBox)?;
+        let result = match client.wait(Duration::from_secs(45))?.outcome {
+            Outcome::BoxCreated(result) => result,
+            Outcome::BoxFailed(error) => return Err(Box::new(error)),
+            Outcome::Failed(error) => return Err(error.into()),
+            _ => return Err("Unexpected CAD result".into()),
+        };
+        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
+            return Err("Unexpected disconnect result".into());
+        }
+        Ok(result.cli_result(connect_ms))
     })();
     let stopped = worker.shutdown();
     result.and_then(|value| {
@@ -708,4 +749,123 @@ mod tests {
         }
         host.join().unwrap();
     }
+    fn box_command(stream: &mut BufReader<TcpStream>, id: u64, params: Value) {
+        assert_eq!(request(stream, id, "engine.execute", false)["params"], params);
+    }
+
+    fn begin_box(stream: &mut BufReader<TcpStream>) {
+        box_command(stream, 4, json!({"command": "document.list", "params": {}}));
+        reply(stream, 4, json!({"documents": [{"document_id": "test-doc", "path": null}]}));
+        box_command(stream, 5, json!({"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}));
+        reply(stream, 5, json!({"document_id": "new-tab"}));
+        box_command(stream, 6, json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}));
+        reply(stream, 6, json!({"body_count": 0, "bodies": []}));
+        box_command(stream, 7, json!({"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
+                                     "document": "new-tab"}));
+    }
+
+    fn finish_box(stream: &mut BufReader<TcpStream>) {
+        reply(stream, 7, json!({}));
+        box_command(stream, 8, json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}));
+        reply(stream, 8, json!({"body_count": 1, "bodies": [{
+            "closed": true, "volume_mm3": 24000, "bbox": {"min": [0,0,0], "max": [20,30,40]}
+        }]}));
+        box_command(stream, 9, json!({"command": "document.activate", "params": {"document_id": "new-tab"}}));
+        reply(stream, 9, json!({}));
+        box_command(stream, 10, json!({"command": "document.list", "params": {}}));
+        reply(stream, 10, json!({"documents": [{"document_id": "test-doc", "path": null},
+                                               {"document_id": "new-tab", "path": null}],
+                                "active_document_id": "new-tab", "start_page": false}));
+    }
+
+    #[test]
+    fn modeling_is_nonblocking_and_reuses_authenticated_socket() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (port, host) = server(move |listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            seen_tx.send(()).unwrap();
+            release_rx.recv_timeout(WAIT).unwrap();
+            finish_box(&mut stream);
+            serve_snapshot(&mut stream, 11, false, 7);
+            eof(&mut stream);
+        });
+        let file = TokenFile::new();
+        let (mut client, worker) = Worker::start().unwrap();
+        assert!(client.submit(Command::CreateBox).is_err());
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome,
+                         Outcome::Connected(_)));
+        let id = client.submit(Command::CreateBox).unwrap();
+        seen_rx.recv_timeout(WAIT).unwrap();
+        assert_eq!(client.state(), State::Modeling);
+        assert!(client.poll().is_none());
+        for command in [Command::CreateBox, Command::Check, Command::Disconnect] {
+            assert_eq!(client.submit(command).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        }
+        release_tx.send(()).unwrap();
+        let event = client.wait(WAIT).unwrap();
+        assert_eq!(event.id, id);
+        let Outcome::BoxCreated(result) = event.outcome else { panic!("expected box"); };
+        assert_eq!(result.document_id, "new-tab");
+        assert_eq!(result.dimensions_mm, [20.0, 30.0, 40.0]);
+        assert_eq!(result.volume_mm3, 24000.0);
+        assert_eq!(client.state(), State::Connected);
+        assert!(matches!(submit(&mut client, Command::Check).outcome, Outcome::Checked(_)));
+        assert!(matches!(submit(&mut client, Command::Disconnect).outcome, Outcome::Disconnected));
+        worker.shutdown().unwrap();
+        host.join().unwrap();
+    }
+
+    #[test]
+    fn modeling_failure_drops_socket_and_requires_reconnect() {
+        let (port, host) = server(|listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            writeln!(stream.get_mut(), "{}", json!({"id": 7, "ok": false, "error": "Kernel refused"})).unwrap();
+            eof(&mut stream);
+            let mut second = accept(&listener);
+            serve_snapshot(&mut second, 1, true, 7);
+            eof(&mut second);
+        });
+        let file = TokenFile::new();
+        let (mut client, worker) = Worker::start().unwrap();
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome, Outcome::Connected(_)));
+        let Outcome::BoxFailed(error) = submit(&mut client, Command::CreateBox).outcome else {
+            panic!("expected structured error");
+        };
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert!(error.reason.contains("Kernel refused"));
+        assert_eq!(error.disposition, crate::solidcraft::Disposition::Refused);
+        assert_eq!(client.state(), State::Failed);
+        assert!(client.submit(Command::CreateBox).is_err());
+        assert!(client.submit(Command::Check).is_err());
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome, Outcome::Connected(_)));
+        assert!(matches!(submit(&mut client, Command::Disconnect).outcome, Outcome::Disconnected));
+        worker.shutdown().unwrap();
+        host.join().unwrap();
+    }
+
+    #[test]
+    fn box_cli_uses_same_worker_and_preserves_output_fields() {
+        let (port, host) = server(|listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            finish_box(&mut stream);
+            eof(&mut stream);
+        });
+        let file = TokenFile::new();
+        let result = box_once(file.config(port)).unwrap();
+        assert_eq!(result["document_id"], "new-tab");
+        assert_eq!(result["measurement"]["bodies"][0]["volume_mm3"], 24000);
+        for key in ["connect_ms", "new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
+            assert!(result[key].is_number());
+        }
+        host.join().unwrap();
+    }
+
 }

@@ -1,6 +1,7 @@
 //! Connection to the SolidCraft desktop control channel.
 
 use serde_json::{Value, json};
+use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::time::{Duration, Instant};
@@ -12,9 +13,139 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Disposition {
+    NotSent,
+    Refused,
+    WriteOutcomeUnknown,
+    ReadFailed,
+    VerificationFailed,
+}
+
+#[derive(Debug)]
+pub struct BoxFailure {
+    pub step: &'static str,
+    pub document_id: Option<String>,
+    pub reason: String,
+    pub disposition: Disposition,
+}
+
+impl fmt::Display for BoxFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} (document: {}): {} [{:?}]. A partial new tab may remain.",
+            self.step, self.document_id.as_deref().unwrap_or("unknown"), self.reason, self.disposition)?;
+        if self.disposition == Disposition::WriteOutcomeUnknown {
+            write!(f, " Write outcome is uncertain.")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for BoxFailure {}
+
+#[derive(Debug)]
+pub struct BoxResult {
+    pub document_id: String,
+    pub dimensions_mm: [f64; 3],
+    pub volume_mm3: f64,
+    measurement: Value,
+    new_ms: f64,
+    blank_ms: f64,
+    box_ms: f64,
+    measure_ms: f64,
+    total_ms: f64,
+}
+
+impl BoxResult {
+    pub fn cli_result(&self, connect_ms: f64) -> Value {
+        json!({"document_id": self.document_id, "measurement": self.measurement,
+            "new_ms": self.new_ms, "blank_ms": self.blank_ms, "box_ms": self.box_ms,
+            "measure_ms": self.measure_ms, "total_ms": self.total_ms, "connect_ms": connect_ms})
+    }
+}
+
+#[derive(Debug)]
+struct ExchangeFailure {
+    error: io::Error,
+    sent: bool,
+    refused: bool,
+}
+
+impl ExchangeFailure {
+    fn before(error: io::Error) -> Self {
+        Self { error, sent: false, refused: false }
+    }
+    fn after(error: io::Error) -> Self {
+        Self { error, sent: true, refused: false }
+    }
+    fn refusal(error: io::Error) -> Self {
+        Self { error, sent: true, refused: true }
+    }
+}
+
+fn safe_text(text: &str, token: &str) -> String {
+    // ASCII hexadecimal tokens are compared case-insensitively without
+    // changing the byte offsets of non-ASCII text.
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let lower = text.to_ascii_lowercase();
+    let secret = token.to_ascii_lowercase();
+    let mut result = String::new();
+    let mut from = 0;
+    for (offset, _) in lower.match_indices(&secret) {
+        result.push_str(&text[from..offset]);
+        result.push_str("[redacted]");
+        from = offset + secret.len();
+    }
+    result.push_str(&text[from..]);
+    result.chars().take(240).collect()
+}
+
+fn failure(step: &'static str, id: Option<&str>, reason: impl Into<String>,
+           disposition: Disposition) -> BoxFailure {
+    BoxFailure { step, document_id: id.map(str::to_owned), reason: reason.into(), disposition }
+}
+
+#[derive(Clone, Copy)]
+enum BoxStep {
+    ListBefore, CreateDocument, MeasureEmpty, CreateBox, MeasureBox, Activate, ListAfter,
+}
+
+impl BoxStep {
+    fn name(self) -> &'static str {
+        match self {
+            Self::ListBefore => "document.list (before)",
+            Self::CreateDocument => "file.new",
+            Self::MeasureEmpty => "inspect.measure (empty tab)",
+            Self::CreateBox => "solid.box",
+            Self::MeasureBox => "inspect.measure (box)",
+            Self::Activate => "document.activate",
+            Self::ListAfter => "document.list (final)",
+        }
+    }
+
+    fn command(self) -> &'static str {
+        match self {
+            Self::ListBefore | Self::ListAfter => "document.list",
+            Self::CreateDocument => "file.new",
+            Self::MeasureEmpty | Self::MeasureBox => "inspect.measure",
+            Self::CreateBox => "solid.box",
+            Self::Activate => "document.activate",
+        }
+    }
+
+    fn writes(self) -> bool {
+        matches!(self, Self::CreateDocument | Self::CreateBox | Self::Activate)
+    }
+
+    fn targeted(self) -> bool {
+        matches!(self, Self::MeasureEmpty | Self::CreateBox | Self::MeasureBox)
+    }
+}
+
 pub struct Connection {
     stream: Option<BufReader<TcpStream>>,
-    token: Option<String>,
+    token: String,
+    authenticated: bool,
     next_id: u64,
     timeout: Duration,
 }
@@ -34,7 +165,8 @@ impl Connection {
         socket.set_nodelay(true)?;
         Ok(Self {
             stream: Some(BufReader::new(socket)),
-            token: Some(token),
+            token,
+            authenticated: false,
             next_id: 1,
             timeout,
         })
@@ -49,10 +181,17 @@ impl Connection {
     }
 
     fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
-        self.exchange(method, params, self.timeout)
+        self.exchange(method, params, self.timeout).map_err(|error| error.error)
     }
 
-    fn execute(&mut self, command: &str, params: Value, document: Option<&str>, timeout: Duration) -> io::Result<Value> {
+    #[cfg(test)]
+    fn execute(&mut self, command: &str, params: Value, document: Option<&str>,
+               timeout: Duration) -> io::Result<Value> {
+        self.execute_request(command, params, document, timeout).map_err(|error| error.error)
+    }
+
+    fn execute_request(&mut self, command: &str, params: Value, document: Option<&str>,
+                       timeout: Duration) -> Result<Value, ExchangeFailure> {
         let mut request = json!({"command": command, "params": params});
         if let Some(id) = document {
             request["document"] = json!(id);
@@ -60,78 +199,118 @@ impl Connection {
         self.exchange("engine.execute", request, timeout)
     }
 
-    pub fn first_box(&mut self) -> io::Result<Value> {
+    fn box_call(&mut self, step: BoxStep, params: Value, id: Option<&str>,
+                stopped: &impl Fn() -> bool, model_timeout: Duration) -> Result<Value, BoxFailure> {
+        if stopped() {
+            return Err(failure(step.name(), id, "Worker stopping", Disposition::NotSent));
+        }
+        let target = if step.targeted() { id } else { None };
+        let timeout = if step.writes() { model_timeout } else { self.timeout };
+        self.execute_request(step.command(), params, target, timeout).map_err(|error| {
+            let disposition = if !error.sent { Disposition::NotSent }
+                else if error.refused { Disposition::Refused }
+                else if step.writes() { Disposition::WriteOutcomeUnknown }
+                else { Disposition::ReadFailed };
+            failure(step.name(), id, error.error.to_string(), disposition)
+        })
+    }
+
+    pub fn first_box(&mut self, stopped: impl Fn() -> bool) -> Result<BoxResult, BoxFailure> {
+        self.first_box_with_timeout(stopped, Duration::from_secs(10))
+    }
+
+    fn first_box_with_timeout(&mut self, stopped: impl Fn() -> bool,
+                              model_timeout: Duration) -> Result<BoxResult, BoxFailure> {
+        let result = self.box_sequence(&stopped, model_timeout);
+        if result.is_err() {
+            self.stream.take();
+        }
+        result
+    }
+
+    fn box_sequence(&mut self, stopped: &impl Fn() -> bool,
+                    model_timeout: Duration) -> Result<BoxResult, BoxFailure> {
         let started = Instant::now();
-        let before = self.documents()?;
-        let rows = before["documents"].as_array().ok_or_else(|| invalid("Missing document list"))?;
-        let model_timeout = Duration::from_secs(10);
-        let step = Instant::now();
-        let created = self.execute("file.new", json!({"name": "CBPF Box", "new_tab": true}), None, model_timeout)?;
-        let new_ms = step.elapsed().as_secs_f64() * 1000.0;
-        let id = created["document_id"].as_str().filter(|id| !id.is_empty())
-            .ok_or_else(|| invalid("Missing new document ID"))?;
+        let before = self.box_call(BoxStep::ListBefore, json!({}), None, stopped, model_timeout)?;
+        let rows = before["documents"].as_array().filter(|rows| {
+            rows.iter().all(|row| row["document_id"].as_str().is_some_and(|id| !id.is_empty()))
+        }).ok_or_else(|| failure(BoxStep::ListBefore.name(), None, "Invalid document list", Disposition::VerificationFailed))?;
+        let clock = Instant::now();
+        let created = self.box_call(BoxStep::CreateDocument, json!({"name": "CBPF Box", "new_tab": true}),
+                                    None, stopped, model_timeout)?;
+        let new_ms = clock.elapsed().as_secs_f64() * 1000.0;
+        let id = created["document_id"].as_str().filter(|id| !id.is_empty() && id.len() <= 240
+            && !id.chars().any(char::is_control)
+            && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase()))
+            .ok_or_else(|| failure(BoxStep::CreateDocument.name(), None, "Invalid new document ID", Disposition::WriteOutcomeUnknown))?;
         if rows.iter().any(|row| row["document_id"].as_str() == Some(id)) {
-            return Err(invalid("SolidCraft did not create a new document"));
+            return Err(failure(BoxStep::CreateDocument.name(), None, "SolidCraft did not create a new document", Disposition::WriteOutcomeUnknown));
         }
-        let step = Instant::now();
-        let blank = self.execute("inspect.measure", json!({}), Some(id), self.timeout)?;
-        let blank_ms = step.elapsed().as_secs_f64() * 1000.0;
+        let clock = Instant::now();
+        let blank = self.box_call(BoxStep::MeasureEmpty, json!({}), Some(id), stopped, model_timeout)?;
+        let blank_ms = clock.elapsed().as_secs_f64() * 1000.0;
         if blank["body_count"].as_u64() != Some(0) || blank["bodies"].as_array().is_none_or(|b| !b.is_empty()) {
-            return Err(invalid("New document is not empty"));
+            return Err(failure(BoxStep::MeasureEmpty.name(), Some(id), "New document is not empty", Disposition::VerificationFailed));
         }
-        let step = Instant::now();
-        self.execute("solid.box", json!({"length": 20, "width": 30, "height": 40}), Some(id), model_timeout)?;
-        let box_ms = step.elapsed().as_secs_f64() * 1000.0;
-        let step = Instant::now();
-        let measurement = self.execute("inspect.measure", json!({}), Some(id), self.timeout)?;
-        let measure_ms = step.elapsed().as_secs_f64() * 1000.0;
+        let clock = Instant::now();
+        self.box_call(BoxStep::CreateBox, json!({"length": 20, "width": 30, "height": 40}),
+                      Some(id), stopped, model_timeout)?;
+        let box_ms = clock.elapsed().as_secs_f64() * 1000.0;
+        let clock = Instant::now();
+        let measurement = self.box_call(BoxStep::MeasureBox, json!({}), Some(id), stopped, model_timeout)?;
+        let measure_ms = clock.elapsed().as_secs_f64() * 1000.0;
         if !is_expected_box(&measurement) {
-            return Err(invalid("Box measurement does not match 20 x 30 x 40 mm"));
+            return Err(failure(BoxStep::MeasureBox.name(), Some(id), "Box measurement does not match 20 x 30 x 40 mm", Disposition::VerificationFailed));
         }
-        self.execute("document.activate", json!({"document_id": id}), None, model_timeout)?;
-        let after = self.documents()?;
-        let after_rows = after["documents"].as_array().ok_or_else(|| invalid("Missing document list"))?;
+        self.box_call(BoxStep::Activate, json!({"document_id": id}), Some(id), stopped, model_timeout)?;
+        let after = self.box_call(BoxStep::ListAfter, json!({}), Some(id), stopped, model_timeout)?;
+        let after_rows = after["documents"].as_array().ok_or_else(||
+            failure(BoxStep::ListAfter.name(), Some(id), "Missing document list", Disposition::VerificationFailed))?;
         if after["active_document_id"].as_str() != Some(id)
             || after["start_page"] != false
             || after_rows.len() != rows.len() + 1
             || !rows.iter().all(|row| after_rows.iter().any(|next| next["document_id"] == row["document_id"]))
-            || !after_rows.iter().any(|row| row["document_id"].as_str() == Some(id) && row["path"].is_null()) {
-            return Err(invalid("New box is not active in a separate unsaved tab"));
+            || !after_rows.iter().any(|row| row["document_id"].as_str() == Some(id)
+                && row.get("path").is_some_and(Value::is_null)) {
+            return Err(failure(BoxStep::ListAfter.name(), Some(id), "New box is not active in a separate unsaved tab", Disposition::VerificationFailed));
         }
-        Ok(json!({"document_id": id, "measurement": measurement,
-            "new_ms": new_ms, "blank_ms": blank_ms, "box_ms": box_ms,
-            "measure_ms": measure_ms, "total_ms": started.elapsed().as_secs_f64() * 1000.0}))
+        let body = &measurement["bodies"][0];
+        let dimensions_mm = std::array::from_fn(|i|
+            body["bbox"]["max"][i].as_f64().unwrap() - body["bbox"]["min"][i].as_f64().unwrap());
+        let volume_mm3 = body["volume_mm3"].as_f64().unwrap();
+        Ok(BoxResult { document_id: id.into(), dimensions_mm, volume_mm3, measurement,
+            new_ms, blank_ms, box_ms, measure_ms, total_ms: started.elapsed().as_secs_f64() * 1000.0 })
     }
 
-    fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> io::Result<Value> {
+    fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
         // A failed exchange closes the socket. Never resend a request automatically.
-        let mut stream = self.stream.take().ok_or_else(|| invalid("Connection closed"))?;
+        let mut stream = self.stream.take().ok_or_else(|| ExchangeFailure::before(invalid("Connection closed")))?;
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = id.checked_add(1).ok_or_else(|| ExchangeFailure::before(invalid("Request ID exhausted")))?;
         let mut request = json!({"id": id, "method": method, "params": params});
-        if let Some(token) = self.token.take() {
-            request["token"] = json!(token);
+        if !self.authenticated {
+            request["token"] = json!(self.token);
         }
         let deadline = Instant::now() + timeout;
-        stream.get_ref().set_write_timeout(Some(timeout))?;
-        let mut line = serde_json::to_vec(&request).map_err(|_| invalid("Invalid request"))?;
+        stream.get_ref().set_write_timeout(Some(timeout)).map_err(ExchangeFailure::before)?;
+        let mut line = serde_json::to_vec(&request).map_err(|_| ExchangeFailure::before(invalid("Invalid request")))?;
         line.push(b'\n');
-        stream.get_mut().write_all(&line)?;
+        stream.get_mut().write_all(&line).map_err(ExchangeFailure::after)?;
 
         let mut reply = Vec::new();
         loop {
             let remaining = deadline.checked_duration_since(Instant::now())
                 .filter(|duration| !duration.is_zero())
-                .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Control reply timed out"))?;
-            stream.get_ref().set_read_timeout(Some(remaining))?;
-            let buffer = stream.fill_buf()?;
+                .ok_or_else(|| ExchangeFailure::after(io::Error::new(io::ErrorKind::TimedOut, "Control reply timed out")))?;
+            stream.get_ref().set_read_timeout(Some(remaining)).map_err(ExchangeFailure::after)?;
+            let buffer = stream.fill_buf().map_err(ExchangeFailure::after)?;
             if buffer.is_empty() {
-                return Err(invalid("Control connection ended before reply"));
+                return Err(ExchangeFailure::after(invalid("Control connection ended before reply")));
             }
             let end = buffer.iter().position(|byte| *byte == b'\n');
             let count = end.map_or(buffer.len(), |index| index + 1);
             if reply.len() + count > MAX_REPLY {
-                return Err(invalid("Control reply exceeds 1 MiB"));
+                return Err(ExchangeFailure::after(invalid("Control reply exceeds 1 MiB")));
             }
             reply.extend_from_slice(&buffer[..count]);
             stream.consume(count);
@@ -140,19 +319,29 @@ impl Connection {
             }
         }
         let response: Value = serde_json::from_slice(&reply)
-            .map_err(|_| invalid("Malformed control reply"))?;
+            .map_err(|_| ExchangeFailure::after(invalid("Malformed control reply")))?;
         // Authentication refusal can omit the request ID.
-        if response["ok"] == false && response["error"].as_str()
+        if !self.authenticated && response["ok"] == false && response["error"].as_str()
             .is_some_and(|error| error.starts_with("unauthorized")) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Control authentication refused"));
+            return Err(ExchangeFailure::refusal(io::Error::new(io::ErrorKind::PermissionDenied, "Control authentication refused")));
         }
         if response["id"].as_u64() != Some(id) {
-            return Err(invalid("Unexpected control reply ID"));
+            return Err(ExchangeFailure::after(invalid("Unexpected control reply ID")));
+        }
+        if response["ok"] == false {
+            let reason = if self.authenticated {
+                let text = response["error"].as_str().unwrap_or("No error reason supplied");
+                format!("SolidCraft refused the request: {}", safe_text(text, &self.token))
+            } else {
+                "SolidCraft refused the request".into()
+            };
+            return Err(ExchangeFailure::refusal(invalid(&reason)));
         }
         if response["ok"] != true {
-            return Err(invalid("SolidCraft refused the request"));
+            return Err(ExchangeFailure::after(invalid("Invalid control reply status")));
         }
-        let result = response.get("result").cloned().ok_or_else(|| invalid("Missing control result"))?;
+        let result = response.get("result").cloned().ok_or_else(|| ExchangeFailure::after(invalid("Missing control result")))?;
+        self.authenticated = true;
         self.stream = Some(stream);
         Ok(result)
     }
@@ -298,4 +487,226 @@ mod tests {
         assert!(client.revision().is_err());
         worker.join().unwrap();
     }
+    // Exercise the real protocol without installing SolidCraft. The stub returns
+    // fixed replies; the independent desktop fixture still proves actual geometry.
+    #[test]
+    fn box_sequence_reuses_authenticated_socket_and_targets_new_document() {
+        let measure = json!({"body_count": 1, "bodies": [{
+            "closed": true, "volume_mm3": 24000,
+            "bbox": {"min": [0,0,0], "max": [20,30,40]}
+        }]});
+        let expected_measurement = measure.clone();
+        let (port, worker) = server(move |mut stream| {
+            assert_eq!(request(&mut stream), json!({
+                "id": 1, "method": "document.revision", "params": {}, "token": TOKEN
+            }));
+            writeln!(stream.get_mut(), "{}", json!({
+                "id": 1, "ok": true, "result": {"document_id": "original", "revision": 7}
+            })).unwrap();
+            let original = json!({"document_id": "original", "path": null});
+            let steps = [
+                (json!({"command": "document.list", "params": {}}),
+                 json!({"documents": [original.clone()]})),
+                (json!({"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}),
+                 json!({"document_id": "new-tab"})),
+                (json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}),
+                 json!({"body_count": 0, "bodies": []})),
+                (json!({"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40}, "document": "new-tab"}),
+                 json!({})),
+                (json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}),
+                 measure),
+                (json!({"command": "document.activate", "params": {"document_id": "new-tab"}}),
+                 json!({})),
+                (json!({"command": "document.list", "params": {}}),
+                 json!({"documents": [original, {"document_id": "new-tab", "path": null, "active": true}],
+                        "active_document_id": "new-tab", "start_page": false})),
+            ];
+            for (index, (params, result)) in steps.into_iter().enumerate() {
+                let id = index + 2;
+                assert_eq!(request(&mut stream), json!({
+                    "id": id, "method": "engine.execute", "params": params
+                }));
+                writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": true, "result": result})).unwrap();
+            }
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        assert_eq!(client.revision().unwrap()["revision"], 7);
+        let result = client.first_box(|| false).unwrap().cli_result(0.0);
+        assert_eq!(result["document_id"], "new-tab");
+        assert_eq!(result["measurement"], expected_measurement);
+        for key in ["new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
+            assert!(result[key].as_f64().is_some_and(|value| value >= 0.0));
+        }
+        drop(client);
+        worker.join().unwrap();
+    }
+
+    fn reply(stream: &mut BufReader<TcpStream>, id: u64, result: Value) {
+        writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": true, "result": result})).unwrap();
+    }
+
+    fn assert_eof(stream: &mut BufReader<TcpStream>) {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(), 0, "unexpected retry or later command");
+    }
+
+    fn box_before(stream: &mut BufReader<TcpStream>) {
+        assert_eq!(request(stream), json!({
+            "id": 1, "method": "document.revision", "params": {}, "token": TOKEN
+        }));
+        reply(stream, 1, json!({"document_id": "original", "revision": 7}));
+        assert_eq!(request(stream), json!({
+            "id": 2, "method": "engine.execute", "params": {"command": "document.list", "params": {}}
+        }));
+        reply(stream, 2, json!({"documents": [{"document_id": "original"}]}));
+        assert_eq!(request(stream), json!({
+            "id": 3, "method": "engine.execute",
+            "params": {"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}
+        }));
+    }
+
+    fn box_write(stream: &mut BufReader<TcpStream>) {
+        box_before(stream);
+        reply(stream, 3, json!({"document_id": "new-tab"}));
+        assert_eq!(request(stream), json!({"id": 4, "method": "engine.execute",
+            "params": {"command": "inspect.measure", "params": {}, "document": "new-tab"}}));
+        reply(stream, 4, json!({"body_count": 0, "bodies": []}));
+        assert_eq!(request(stream), json!({"id": 5, "method": "engine.execute",
+            "params": {"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
+                       "document": "new-tab"}}));
+    }
+
+    fn authenticated(port: u16) -> Connection {
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        client.revision().unwrap();
+        client
+    }
+
+    #[test]
+    fn box_refusal_preserves_safe_reason_and_known_document() {
+        let (port, worker) = server(|mut stream| {
+            box_write(&mut stream);
+            let reason = format!("Kernel refused: {}\n{}", TOKEN.to_uppercase(), "x".repeat(300));
+            writeln!(stream.get_mut(), "{}", json!({"id": 5, "ok": false, "error": reason})).unwrap();
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box(|| false).unwrap_err();
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::Refused);
+        assert!(error.reason.contains("Kernel refused: [redacted]"));
+        assert!(!error.to_string().to_ascii_lowercase().contains(TOKEN));
+        assert!(!error.reason.contains('\n'));
+        assert!(error.reason.chars().count() <= 280);
+        assert!(client.revision().is_err());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn invalid_new_document_id_is_uncertain_and_never_targets_original() {
+        for invalid_id in ["", "original", TOKEN] {
+            let (port, worker) = server(move |mut stream| {
+                box_before(&mut stream);
+                reply(&mut stream, 3, json!({"document_id": invalid_id}));
+                assert_eof(&mut stream);
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "file.new");
+            assert!(error.document_id.is_none());
+            assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+            assert!(error.to_string().contains("uncertain"));
+            assert!(!error.to_string().contains(TOKEN));
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn box_lost_or_invalid_write_reply_is_uncertain() {
+        for invalid_reply in [None, Some(json!({"id": 6, "ok": false})),
+                              Some(json!({"id": 5, "ok": true})),
+                              Some(json!({"id": 5, "ok": "invalid"}))] {
+            let (port, worker) = server(move |mut stream| {
+                box_write(&mut stream);
+                if let Some(reply) = invalid_reply {
+                    writeln!(stream.get_mut(), "{reply}").unwrap();
+                    assert_eof(&mut stream);
+                }
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "solid.box");
+            assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+            assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+            assert!(client.revision().is_err());
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn box_write_timeout_never_retries() {
+        let (port, worker) = server(|mut stream| {
+            box_write(&mut stream);
+            thread::sleep(Duration::from_millis(300));
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box_with_timeout(|| false, Duration::from_millis(100)).unwrap_err();
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn box_shutdown_stops_before_next_exchange() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let (port, worker) = server(move |mut stream| {
+            box_write(&mut stream);
+            server_stop.store(true, Ordering::Release);
+            reply(&mut stream, 5, json!({}));
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box(|| stop.load(Ordering::Acquire)).unwrap_err();
+        assert_eq!(error.step, "inspect.measure (box)");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::NotSent);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn read_failure_and_geometry_failure_are_distinct() {
+        for bad_geometry in [false, true] {
+            let (port, worker) = server(move |mut stream| {
+                box_write(&mut stream);
+                reply(&mut stream, 5, json!({}));
+                assert_eq!(request(&mut stream)["params"]["command"], "inspect.measure");
+                if bad_geometry {
+                    reply(&mut stream, 6, json!({"body_count": 0, "bodies": []}));
+                } else {
+                    writeln!(stream.get_mut(), "not JSON").unwrap();
+                }
+                assert_eof(&mut stream);
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "inspect.measure (box)");
+            assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+            assert_eq!(error.disposition, if bad_geometry { Disposition::VerificationFailed } else { Disposition::ReadFailed });
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn diagnostic_redaction_removes_controls_before_matching_secret() {
+        let mixed = format!("{}\n{}", &TOKEN[..16], TOKEN[16..].to_uppercase());
+        assert_eq!(safe_text(&mixed, TOKEN), "[redacted]");
+    }
+
 }
