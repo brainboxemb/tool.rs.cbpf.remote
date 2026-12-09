@@ -40,6 +40,12 @@ Write a report after every work session. A report records results, not intended 
 
 | [I017-01](I017-01.md) | Actual unsaved editor run passed both OS and merged; DEV pending |
 
+| [I019-01](I019-01.md) | Dependency-only image experiment, compact image qualified |
+| [I019a-01](I019a-01.md) | Source tooling and scoped CI merged; DEV both OS green |
+| [I019b-01](I019b-01.md) | Prepared Linux ordinary PR and DEV passed, build/test ~4 s |
+
+| [I019c-01](I019c-01.md) | Independent image maintenance proof and PR green; DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
