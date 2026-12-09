@@ -15,6 +15,7 @@ from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui
+from cbpf_remote_verification.runtime import runtime
 
 
 def write_json(name, value):
@@ -63,7 +64,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -126,6 +127,7 @@ def main():
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
+        "runtime": lambda: runtime(settings["runtime"], args.ci),
         "gui": lambda: gui(settings["gui"], binary, args.ci),
         "control": lambda: control(settings["control"], binary, args.ci),
         "performance": lambda: performance(settings["performance"]),

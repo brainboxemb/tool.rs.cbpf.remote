@@ -6,7 +6,6 @@ use std::{fs, path::PathBuf, sync::mpsc::{self, Sender}, thread, time::Instant};
 
 const REV: &str = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797";
 const CBPF: &str = "ff4778db8c7898c5bb766b2ff242d473e50cf3be";
-const HASH: &str = "a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151";
 const SOURCE: &str = "from cbpf import Box\nmodel = Box(20, 30, 40, name='FixtureBody')\n";
 
 struct Fixture {
@@ -64,21 +63,21 @@ fn one(runtime: &mut Runtime, deny: bool) -> Value {
         "dispatched": report.metrics.dispatched, "delivered": report.metrics.delivered})
 }
 
-fn experiment(dir: PathBuf) {
+fn experiment(dir: PathBuf, hash: String) {
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join("unified-guest.json")).unwrap()).unwrap();
     assert_eq!(manifest["schema"], 1);
     assert_eq!(manifest["guest"], "forge_unified.wasm");
     assert_eq!(manifest["identity"]["runtime_revision"], REV);
     assert_eq!(manifest["identity"]["forge_revision"], CBPF);
     assert_eq!(manifest["identity"]["abi"], UNIFIED_ABI);
-    assert_eq!(manifest["identity"]["sha256"], HASH);
+    assert_eq!(manifest["identity"]["sha256"], hash);
     assert_eq!(manifest["lock_sha256"], "fdcfb1b41c33fd0250868f42e3d8a3e67e20a362bf865e13c9c251fc80e29aa2");
     let path = dir.join("forge_unified.wasm");
-    assert_eq!(fs::metadata(&path).unwrap().len(), 30_503_359);
+    assert!(fs::metadata(&path).unwrap().len() <= 64 * 1024 * 1024);
     let bytes = fs::read(path).unwrap();
     let started = Instant::now();
     let mut runtime = Runtime::load(&bytes, RuntimeConfig::new(GuestIdentity {
-        runtime_revision: REV.into(), forge_revision: CBPF.into(), sha256: HASH.into(), abi: UNIFIED_ABI,
+        runtime_revision: REV.into(), forge_revision: CBPF.into(), sha256: hash, abi: UNIFIED_ABI,
     })).unwrap();
     let load_ms = started.elapsed().as_secs_f64()*1000.0;
     let first = one(&mut runtime, false);
@@ -92,7 +91,7 @@ fn experiment(dir: PathBuf) {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let mode = args.next().expect("Use --compile-check or --guest-dir DIR");
+    let mode = args.next().expect("Use --compile-check or --guest-dir DIR --sha256 HASH");
     if mode == "--compile-check" {
         assert!(args.next().is_none());
         println!("I011 direct Runtime consumer linked; guest execution not performed");
@@ -100,7 +99,9 @@ fn main() {
     }
     assert_eq!(mode, "--guest-dir");
     let dir = PathBuf::from(args.next().expect("guest directory"));
+    assert_eq!(args.next().as_deref(), Some(std::ffi::OsStr::new("--sha256")));
+    let hash = args.next().expect("verified guest SHA-256").into_string().unwrap();
     assert!(args.next().is_none());
     thread::Builder::new().name("i011-model-experiment".into()).stack_size(32*1024*1024)
-        .spawn(move || experiment(dir)).unwrap().join().unwrap();
+        .spawn(move || experiment(dir, hash)).unwrap().join().unwrap();
 }

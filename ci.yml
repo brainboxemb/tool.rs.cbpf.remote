@@ -11,7 +11,7 @@ platforms: [linux, windows]
 runners:
   linux: {os: ubuntu-latest, binary: target/debug/cbpf-remote}
   windows: {os: windows-latest, binary: target/debug/cbpf-remote.exe}
-tasks: [build, test, gui, control, performance]
+tasks: [build, test, runtime, gui, control, performance]
 policy:
   local_default: [build, test]
   unknown: [build, test, gui, control]
@@ -27,6 +27,9 @@ policy:
     - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
       tasks: [build, test, gui, control, performance]
       platforms: [linux, windows]
+      module_tests: true
+    - paths: [src/model_runtime.rs, src/model_runtime/**, examples/runtime_consumer.rs, modules/verification/src/cbpf_remote_verification/runtime.py, modules/build/src/cbpf_remote_build/runtime_input.py]
+      tasks: [build, test, runtime]
       module_tests: true
     - paths: [src/**, tests/**]
       tasks: [build, test]
@@ -47,6 +50,17 @@ actions:
   test:
     command: [cargo, test, --locked]
     excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
+  runtime:
+    command: [cargo, build, --locked, --features, model-runtime, --example, runtime_consumer]
+    repository: brainboxemb/lib.rs.cad.forge.runtime
+    revision: dbab968bc8585b8cf6a42dfb6933fabbd8b1f797
+    cbpf_revision: ff4778db8c7898c5bb766b2ff242d473e50cf3be
+    abi: 4
+    artifact: 16091939004
+    archive_sha256: 200ff96468e0bf6de3a127e27f5e35c890bdca645cb93da15c17d0939a823a0c
+    guest_sha256: a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151
+    upstream_lock_sha256: fdcfb1b41c33fd0250868f42e3d8a3e67e20a362bf865e13c9c251fc80e29aa2
+    candidate_lock_sha256: 506465ade74fd9d1ddb65d9ca93e57ec0480cdd48eda59aa14a1e911c1efca50
   gui:
     linux:
       packages: [libxkbcommon-x11-0]
