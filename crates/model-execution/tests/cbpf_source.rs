@@ -1,6 +1,6 @@
 //! Explicit source-only compatibility test against the pinned CBPF checkout.
 
-use cbpf_remote_model_execution::{FailureKind, RunResult, run_fixture};
+use cbpf_remote_model_execution::{FailureKind, RunResult, run_callback_fixture, run_fixture};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -98,5 +98,72 @@ fn loads_actual_cbpf_model() {
         "invalid_source": format!("{:?}", error.kind),
         "reference_equal": true,
         "cache_controlled": false
+    }));
+}
+
+
+#[test]
+#[ignore = "requires the explicit qualified CBPF source checkout"]
+fn executes_actual_cbpf_native_command() {
+    let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").expect("CBPF source checkout"));
+    let python = PathBuf::from(std::env::var_os("CBPF_TEST_PYTHON").expect("CPython path"));
+    let example = root.join("examples/absolute_box");
+    let source = std::fs::read_to_string(example.join("model.py")).unwrap();
+    let fixture_data: Value = serde_json::from_slice(
+        &std::fs::read(example.join("connector-fixture.json")).unwrap(),
+    ).unwrap();
+    let native = fixture_data.as_array().unwrap().iter().find(|row|
+        row["request"]["params"]["name"] == "execute").unwrap();
+    let request = &native["request"]["params"]["arguments"];
+    let response: Value = serde_json::from_str(
+        native["response"]["result"]["content"][0]["text"].as_str().unwrap(),
+    ).unwrap();
+    let fixture = format!(
+        "cbpf_source = {}\nmodel_filename = {}\nmodel_source = {}\n{}",
+        json!(root.to_str().unwrap()), json!("absolute_box/model.py"),
+        json!(source), include_str!("fixtures/execute_model.py"),
+    );
+    let mut calls = 0;
+    let mut callback_ms = Vec::new();
+    let result = run_callback_fixture(&python, &fixture, TIMEOUT, |command, params, _| {
+        let started = std::time::Instant::now();
+        calls += 1;
+        if calls != 1 || request["command"].as_str() != Some(command)
+            || !equal_ir(params, &request["params"]) {
+            return Err(format!("unexpected native request: {command} {params}"));
+        }
+        callback_ms.push(started.elapsed().as_secs_f64() * 1000.0);
+        Ok(response.clone())
+    }).unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(result.value["backend"], "solidcraft");
+    assert_eq!(result.value["bodies"], response["created_bodies"]);
+    assert_eq!(result.value["bodies"], json!(["FixtureBody"]));
+
+    let mut refused = 0;
+    let error = run_callback_fixture(&python, &fixture, TIMEOUT, |_, _, _| {
+        refused += 1;
+        Err("synthetic native refusal".into())
+    }).unwrap_err();
+    assert_eq!(refused, 1);
+    assert_eq!(error.kind, FailureKind::CallbackRejected);
+    let recovery = run_callback_fixture(&python, &fixture, TIMEOUT,
+        |command, params, _| {
+            if request["command"].as_str() == Some(command) && equal_ir(params, &request["params"]) {
+                Ok(response.clone())
+            } else {
+                Err("unexpected recovery request".into())
+            }
+        }).unwrap();
+    assert_eq!(recovery.value["bodies"], json!(["FixtureBody"]));
+    println!("I016_CALLBACK_EVIDENCE {}", json!({
+        "result": result.value,
+        "total_ms": result.elapsed.as_secs_f64() * 1000.0,
+        "handler_ms": callback_ms,
+        "native_request": request,
+        "native_response": response,
+        "refused": refused,
+        "recovery_ms": recovery.elapsed.as_secs_f64() * 1000.0,
+        "synthetic": true
     }));
 }

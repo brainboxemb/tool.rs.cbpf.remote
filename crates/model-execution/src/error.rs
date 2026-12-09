@@ -19,6 +19,8 @@ pub enum FailureKind {
     Syntax,
     Runtime,
     InvalidResult,
+    Protocol,
+    CallbackRejected,
     UnexpectedExit,
 }
 

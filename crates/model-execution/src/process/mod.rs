@@ -22,7 +22,7 @@ pub struct RunResult {
 }
 
 // A concurrent exit can race with kill. Always reap a successfully stopped child.
-fn stop_child(child: &mut Child) -> io::Result<ExitStatus> {
+pub(crate) fn stop_child(child: &mut Child) -> io::Result<ExitStatus> {
     match child.kill() {
         Ok(()) => child.wait(),
         Err(error) => match child.try_wait()? {
