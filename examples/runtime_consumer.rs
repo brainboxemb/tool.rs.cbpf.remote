@@ -90,7 +90,20 @@ fn experiment(dir: PathBuf, hash: String) {
     let first = one(&mut runtime, false, 20.0);
     let repeated: Vec<Value> = (0..3).map(|_| one(&mut runtime, false)).collect();
     let denial = one(&mut runtime, true, 20.0);
-    let recovery = one(&mut runtime, false);
+    let changed = one(&mut runtime, false, 25.0);
+    let (sender, receiver) = mpsc::channel();
+    let invalid = runtime.run(RunRequest { source:"model = (", correlation_id:Some("invalid-source") },
+        Fixture { next:0, deny:false, length:20.0, seen:sender }, NoEvents);
+    assert!(!invalid.completed());
+    assert_eq!(invalid.metrics.delivered,0);
+    assert!(receiver.try_iter().next().is_none());
+    let (sender, receiver) = mpsc::channel();
+    let unsupported = runtime.run(RunRequest { source:"from cbpf import Cylinder\nmodel = Cylinder(r=10, h=20, name='Unsupported')\n", correlation_id:Some("unsupported-model") },
+        Fixture { next:0, deny:false, length:20.0, seen:sender }, NoEvents);
+    assert_eq!(unsupported.status,RunStatus::Denied,"{unsupported:?}");
+    assert_eq!(unsupported.metrics.delivered,0);
+    assert_eq!(receiver.try_iter().collect::<Vec<_>>(),["solid.cylinder"]);
+    let recovery = one(&mut runtime, false, 20.0);
     println!("I011_RUNTIME_REFERENCE {}", json!({"load_ms": load_ms, "first": first,
         "repeated": repeated, "denial": denial, "recovery": recovery,
         "changed":changed, "invalid":invalid.status.as_str(), "unsupported":unsupported.status.as_str(),
