@@ -4,7 +4,7 @@
 
 Develop Remote without waiting for unrelated builds. Use one build environment locally and on GitHub Actions. Run the tests needed for the change; keep deliberate performance experiments separate.
 
-Status: I005 design, implementation in I006. See [build instructions](../build.md) for executable commands.
+Status: I005 design, implementation in I006, module and platform alignment in I008. See [build instructions](../build.md) for executable commands.
 
 ## 1. Files and responsibilities
 
@@ -16,12 +16,14 @@ Status: I005 design, implementation in I006. See [build instructions](../build.m
 | docs/dhf/reports/ | Actual results, timing, failures and remaining work |
 | ci.yml | Permanent tasks, execution order, platform settings and selection policy |
 | build.yml | Exact branch, modules and tasks for current work |
-| modules/ci/ci.yml | Module identity and owned paths |
-| modules/ci/src/buildctl/ | Resolve the plan and execute it locally or in CI |
-| modules/ci/tests/ | Verify the build module |
+| modules/build/ | Cargo and measured commands; package cbpf_remote_build |
+| modules/verification/ | Product, GUI and desktop checks; package cbpf_remote_verification |
+| modules/ci/ | Task/platform selection and execution; package cbpf_remote_ci |
+| modules/*/ci.yml | Module identity and task ownership |
+| modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
 
-Use the existing Python module and Cargo workspace. No standalone scripts, new framework or duplicated build logic.
+Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
 ### Existing repositories
 
@@ -45,7 +47,7 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 
 Run selected tasks in this order. Build once. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
-CI module tests run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
+Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
 ## 3. Selection
 
@@ -54,11 +56,12 @@ The change document defines required checks. A matching build.yml requests the t
 ```yaml
 schema: 1
 branch: issue/123-cad-command
-modules: [ci]
+modules: [ci, build, verification]
 tasks: [build, test, control]
+platforms: [linux]
 ```
 
-The root ci.yml defines minimum checks using an explicit path-to-task map. Shared and unclassified product paths require both desktop checks. Use the union for mixed changes. Missing reliable path evidence means full product checks, not a documentation-only assumption.
+The root ci.yml defines minimum checks using an explicit path-to-task map. Known Rust source and tests use build/test, including existing TCP stub tests. The GUI entrypoint also selects gui. Unknown paths or unavailable change evidence retain the conservative full product scope. Use the union for mixed changes. Missing reliable path evidence means full product checks, not a documentation-only assumption.
 
 | Change or event | Required tasks |
 | --- | --- |
@@ -66,27 +69,34 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Share
 | build.yml only | Resolver tests and selection validation |
 | Ordinary product code | build, test |
 | GUI code | build, test, gui |
-| CAD communication | build, test, control |
-| Shared entry point, unknown product impact | build, test, gui, control |
+| CAD communication | build, test (TCP stubs) |
+| Shared GUI entry point | build, test, gui |
+| Unknown product impact | build, test, gui, control |
 | Build tooling, dependencies or CI policy | build, test, gui, control, performance |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
 | PR to main / main product push | All five tasks |
 | Explicit full run | All five tasks |
 
-A matching build.yml may add tasks but cannot remove required checks. A stale selection is ignored and recorded. Unknown tasks, duplicates, unsupported schema or missing prerequisites fail validation. Documentation-only combined with build.yml must still validate selection; an explicit request to run product tasks is honored on temporary branches. On DEV/main do not use a previous issue branch's selection. Do not rely on labels or commit messages to determine scope.
+A matching build.yml may add tasks and platforms but cannot remove required checks. A stale selection is ignored and recorded. Unknown tasks, duplicates, unsupported schema or missing prerequisites fail validation. Documentation-only combined with build.yml must still validate selection; an explicit request to run product tasks is honored on temporary branches. On DEV/main do not use a previous issue branch's selection. Do not rely on labels or commit messages to determine scope.
+
+### Platforms and stub tests
+
+Linux is the ordinary development platform. The existing Rust mock TCP servers verify the real protocol, authentication, request sequence, threading and error paths without downloading SolidCraft. Select control explicitly when geometry evidence is required. No stub result constitutes CAD geometry acceptance.
+
+Windows-specific source, tooling/dependency changes, unknown change evidence, stable promotion and manual full runs add Windows. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
 
 ## 4. Local and hosted execution
 
 From the repository root:
 
 ```sh
-python -m pip install ./modules/ci
-python -m buildctl
-python -m buildctl --tasks build,test
-python -m buildctl --full
+python -m pip install ./modules/build ./modules/verification ./modules/ci
+python -m cbpf_remote_ci
+python -m cbpf_remote_ci --tasks build,test
+python -m cbpf_remote_ci --full
 ```
 
-Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; --ci prepares hosted-only graphics and desktop prerequisites. Hosted CI validates required scope itself and does not accept a local override as evidence.
+Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
 The workflow invokes the same resolver and task functions. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
@@ -120,8 +130,8 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | Local build,test selection | Same task functions as CI |
 | Stale branch selection | Ignored; correct permanent or local default recorded |
 | Invalid selection | Error before product commands |
-| GUI-only or CAD-only change | Correct related desktop task |
-| Shared/unknown or mixed paths | Union or safe full product scope |
+| GUI-only or CAD-only change | GUI smoke or stub tests respectively, real CAD only when explicitly selected |
+| Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
 | Build configuration change | All required tasks and performance |
 | Stable promotion | All five tasks |
@@ -129,7 +139,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | Failed performance rebuild | Source restored; failure recorded |
 | Next PR starts while DEV CI runs | Separate branch and result tracking; neither cancels the other |
 
-Add resolver and execution tests for these cases. Verify hosted Linux and Windows on an actual implementation PR. Record before/after timing and required task results. No claim that this design has already changed CI.
+I006 and I008 reports record implementation evidence. Platform selection and module ownership are additionally tested in I008. Verify both platforms for the tooling migration, and demonstrate a focused Linux-only run and a documentation-only event.
 
 ## 8. Out of scope
 

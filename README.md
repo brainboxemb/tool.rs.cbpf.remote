@@ -10,8 +10,8 @@ cargo run --locked
 cargo test --locked
 ```
 
-The application opens a window titled CBPF Remote with Hello, world! and a Close button. The command-line check is `cargo run --locked -- --hello`. The current GUI uses egui with Glow (OpenGL). No CAD, Python or WASM execution is included yet.
+The application opens a CBPF Remote window with SolidCraft connection settings and Connect, Check and Disconnect actions. The command-line check is `cargo run --locked -- --hello`. The current GUI uses egui with Glow (OpenGL). The CLI can create a fixed test box in a running SolidCraft desktop. Python and WASM execution are not included yet.
 
-CI builds and tests the actual executable on Linux and Windows and uploads development binaries and measured timings.
+CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
 
 See [development instructions](AGENTS.md), [plan](docs/plan.md), [build instructions](docs/build.md) and [design history](docs/dhf/README.md).

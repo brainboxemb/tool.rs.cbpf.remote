@@ -24,29 +24,33 @@ The development executable uses OpenGL 2.0 or later. Linux X11 requires libxkbco
 From the repository root with Python 3.12:
 
 ```sh
-python -m pip install ./modules/ci
+python -m pip install ./modules/build ./modules/verification ./modules/ci
+python -m unittest discover -s modules/build/tests
+python -m unittest discover -s modules/verification/tests
 python -m unittest discover -s modules/ci/tests
-python -m buildctl
-python -m buildctl --tasks build,test
-python -m buildctl --full
+python -m cbpf_remote_ci
+python -m cbpf_remote_ci --tasks build,test
+python -m cbpf_remote_ci --full
+python -m cbpf_remote_ci --plan
 ```
 
-The root ci.yml defines permanent branch roles, module roots, build tasks and settings. The module owns its metadata in modules/ci/ci.yml. A root build.yml selects work for an exact temporary branch:
+The root ci.yml defines permanent branch roles, module roots, build tasks and settings. Each of build, verification and ci owns its metadata in modules/<name>/ci.yml. A root build.yml selects work for an exact temporary branch:
 
 ```yaml
 schema: 1
 branch: issue/123-example
-modules: [ci]
+modules: [ci, build, verification]
 tasks: [build, test]
+platforms: [linux]
 ```
 
-The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,gui,control. A matching temporary-branch build.yml can add tasks. DEV ignores stale selections; release checks run all five tasks. Documentation-only changes record a plan without product commands. Module tests run for code, tooling and selection changes. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
+The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,gui,control on both platforms. Known source changes normally use Linux and run Rust tests including the existing TCP stub tests. A matching temporary-branch build.yml can add tasks and platforms. Explicitly add control for real SolidCraft geometry verification and windows for cross-platform checks. DEV ignores stale selections; release checks run all five tasks. Documentation-only changes record a plan without product commands. All three module test suites run for code, tooling and selection changes. The lightweight Linux planning job starts only selected platform runners; documentation-only events finish on the planner. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
 
 See build-evidence/build-plan.json, task-results.json and timings.txt for scope, reasons, task results and command times. The module records failed, skipped and blocked tasks. Ordinary development can still use Cargo directly. An existing target directory is not a cold build. Do not edit the benchmarked source concurrently with a performance run.
 
 ## SolidCraft connection check
 
-`cbpf-remote --solidcraft-check PORT TOKEN_FILE` reads the existing desktop document state directly over TCP. It does not start SolidCraft or use MCP. The control task downloads the checksum-pinned SolidCraft 0.57.0 desktop package in CI, starts an isolated test window, and checks the actual binary. Local full checks require SOLIDCRAFT_DESKTOP pointing to the desktop executable. For focused development use a matching build.yml with tasks: [build, test]. Report desktop setup and request times separately from Cargo.
+`cbpf-remote --solidcraft-check PORT TOKEN_FILE` reads the existing desktop document state directly over TCP. It does not start SolidCraft or use MCP. The control task downloads the checksum-pinned SolidCraft 0.57.0 desktop package in CI, starts an isolated test window, and checks the actual binary. Local full checks require SOLIDCRAFT_DESKTOP pointing to the desktop executable. For focused development use a matching build.yml with tasks: [build, test] and platforms: [linux]. This includes Rust mock TCP server tests without desktop installation. Report desktop setup and request times separately from Cargo.
 
 ## First CAD model
 
