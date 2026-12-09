@@ -56,6 +56,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I023-01](I023-01.md) | Linux debug proof passed; locked cross-platform CI and stronger tests pending |
 
+| [I023-02](I023-02.md) | Embedded worker and relocated real CAD on Linux; Windows standalone proof passed; full PR acceptance pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
