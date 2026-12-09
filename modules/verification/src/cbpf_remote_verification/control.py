@@ -15,6 +15,7 @@ import urllib.request
 import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
+from . import portable
 
 
 class ReferenceRefused(ValueError):
@@ -180,7 +181,8 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
 
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
-                    cbpf_source: Path, original: str, before: dict) -> None:
+                    cbpf_source: Path, original: str, before: dict,
+                    packaged: bool = False) -> None:
     """Run an unsaved editor change through the actual window and CAD worker."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -188,7 +190,8 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
 
-    path = cbpf_source / "examples" / "absolute_box" / "model.py"
+    path = (binary.parent / "examples/absolute_box.py" if packaged else
+            cbpf_source / "examples" / "absolute_box" / "model.py")
     saved = path.read_bytes()
     assert b"Box(60," in saved
     inventory = execute("document.list", {})
@@ -196,9 +199,14 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(port), str(token_file),
             sys.executable, str(cbpf_source), str(path)]
+    env = dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1")
+    if packaged:
+        args = [str(binary), "--portable-model-smoke"]
+        env = dict(portable.isolated_environment(), LIBGL_ALWAYS_SOFTWARE="1",
+                   SOLIDCRAFT_CONTROL_DIR=str(token_file.parent))
     try:
-        result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
-                          env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
+        result = measured("Actual portable GUI model" if packaged else "Actual GUI model command",
+                          args, capture_output=True, timeout=60, env=env)
     except subprocess.CalledProcessError as error:
         (EVIDENCE / "gui-model-out.txt").write_bytes(
             re.sub(re.escape(token.encode()), b"[redacted]", error.stdout or b"", flags=re.I))
@@ -238,7 +246,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     observed.update(independent_measurement=geometry, source_file_unchanged=True,
                     previous_documents_preserved=True, new_tab_active=True)
     (EVIDENCE / "gui-model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-    print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+    print("I022_PORTABLE_EVIDENCE" if packaged else "I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
 
 
 def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None) -> None:
@@ -327,7 +335,25 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                     check_model(port, token, binary, token_file, cbpf_source, original, before, original_geometry)
                     observed["model_check_completed"] = True
                     if gui_binary is not None:
-                        check_gui_model(port, token, gui_binary, token_file, cbpf_source, original, before)
+                        if os.name == "nt" and os.getenv("GITHUB_ACTIONS") == "true":
+                            staging = root / "preview"
+                            manifest = portable.assemble(staging, binary, cbpf_source)
+                            relocated = root / "relocated preview"
+                            portable.relocate(staging, relocated, root / "preview.zip")
+                            portable.verify_runtime(relocated)
+                            # Test driver only; do not include it in the shipped preview.
+                            driver = gui_binary.parent / "opengl32.dll"
+                            test_driver = relocated / driver.name
+                            if driver.is_file():
+                                shutil.copy2(driver, test_driver)
+                            check_gui_model(port, token, relocated / binary.name, token_file,
+                                            cbpf_source, original, before, packaged=True)
+                            if driver.is_file():
+                                test_driver.unlink()
+                            assert portable.inventory(relocated) == manifest["files"]
+                            observed["portable_preview_verified"] = True
+                        else:
+                            check_gui_model(port, token, gui_binary, token_file, cbpf_source, original, before)
                         observed["gui_model_check_completed"] = True
                 finally:
                     if host.poll() is None:
@@ -351,6 +377,13 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
             observed["closed_desktop_refused"] = True
             (EVIDENCE / "control-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(observed), flush=True)
+            if observed.get("portable_preview_verified"):
+                # Only expose the package after every existing control assertion passed.
+                output = Path("portable-preview")
+                if output.exists():
+                    shutil.rmtree(output)
+                shutil.copytree(relocated, output)
+                print("Verified portable Windows preview:", len(manifest["files"]), "files", flush=True)
         except Exception:
             retain_desktop_failure(root / "desktop.log")
             raise

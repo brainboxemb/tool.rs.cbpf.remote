@@ -15,6 +15,7 @@ pub(super) struct View {
     pub(super) box_result: Option<BoxResult>,
     pub(super) model_result: Option<ModelResult>,
     pub(super) editor: Editor,
+    pub(super) manual_connection: bool,
     settings_open: bool,
     close_prompt: bool,
     close_approved: bool,
@@ -32,8 +33,19 @@ impl View {
         Ok(Config { port, token_file: PathBuf::from(&self.token_file) })
     }
 
+    pub(super) fn configure_bundled_runtime(&mut self) {
+        if let Ok(root) = super::portable::root() {
+            if let Some((python, cbpf)) = super::portable::runtime_at(&root) {
+                self.editor.python = python.to_string_lossy().into_owned();
+                self.editor.cbpf_source = cbpf.to_string_lossy().into_owned();
+            }
+        }
+    }
+
     pub(super) fn connect(&mut self, client: &mut Client) {
-        match self.config() {
+        let config = if self.manual_connection { self.config().map_err(str::to_owned) }
+            else { super::portable::discover() };
+        match config {
             Ok(config) => {
                 self.snapshot = None;
                 self.box_result = None;
@@ -184,7 +196,7 @@ impl View {
                 ui.separator();
                 let state = client.state();
                 if ui.add_enabled(matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
-                    if self.config().is_ok() { self.connect(client); } else { self.settings_open = true; }
+                    self.connect(client);
                 }
                 if ui.add_enabled(matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
                     self.submit(client, Command::Disconnect);
@@ -213,10 +225,23 @@ impl View {
                 .open(&mut open).collapsible(false).show(&ctx, |ui| {
                     self.draw_connection(ui, client);
                     ui.separator();
-                    ui.label("CPython executable");
-                    ui.text_edit_singleline(&mut self.editor.python);
-                    ui.label("CBPF checkout");
-                    ui.text_edit_singleline(&mut self.editor.cbpf_source);
+                    ui.heading("Model runtime");
+                    let bundled = super::portable::root().ok()
+                        .and_then(|root| super::portable::runtime_at(&root));
+                    if bundled.as_ref().is_some_and(|(python, cbpf)| {
+                        python.to_string_lossy() == self.editor.python && cbpf.to_string_lossy() == self.editor.cbpf_source
+                    }) {
+                        ui.label("Included CPython and CBPF — ready");
+                    } else {
+                        ui.label("Use the complete portable preview, or configure a local runtime below.");
+                    }
+                    ui.collapsing("Advanced runtime override", |ui| {
+                        ui.label("CPython executable");
+                        ui.text_edit_singleline(&mut self.editor.python);
+                        ui.label("CBPF source");
+                        ui.text_edit_singleline(&mut self.editor.cbpf_source);
+                        if ui.button("Use included runtime").clicked() { self.configure_bundled_runtime(); }
+                    });
                     ui.label("Trusted local source — not a sandbox");
                 });
             self.settings_open = open;
@@ -261,11 +286,17 @@ impl View {
         ui.heading("SolidCraft connection");
         let state = client.state();
         let editable = matches!(state, State::Disconnected | State::Failed);
+        ui.label("Connect to your running SolidCraft desktop.");
         ui.add_enabled_ui(editable, |ui| {
-            ui.label("Control port");
-            ui.text_edit_singleline(&mut self.port);
-            ui.label("Token-file path");
-            ui.text_edit_singleline(&mut self.token_file);
+            ui.checkbox(&mut self.manual_connection, "Manual connection (advanced)");
+            if self.manual_connection {
+                ui.label("Control port");
+                ui.text_edit_singleline(&mut self.port);
+                ui.label("Token-file path");
+                ui.text_edit_singleline(&mut self.token_file);
+            } else {
+                ui.label("Automatic local session discovery");
+            }
         });
         ui.horizontal(|ui| {
             if ui.add_enabled(editable, egui::Button::new("Connect")).clicked() {

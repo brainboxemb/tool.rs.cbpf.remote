@@ -10,6 +10,10 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argument = std::env::args().nth(1);
+    if argument.as_deref() == Some("--portable-model-smoke") {
+        if std::env::args().nth(2).is_some() { return Err("Unexpected portable smoke argument".into()); }
+        return run_gui(gui::Mode::PortableModelSmoke);
+    }
     if argument.as_deref() == Some("--hello") {
         println!("Hello, world!");
         return Ok(());

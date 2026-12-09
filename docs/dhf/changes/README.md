@@ -56,3 +56,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I020 — Lean prepared build image](0020-lean-image.md)
 
 [I021 — Desktop workbench corrections](0021-workbench.md)
+
+[I022 — Self-contained Windows preview](0022-portable-preview.md)

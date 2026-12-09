@@ -1,6 +1,7 @@
 //! Native window and UI event loop. No CAD or Python execution in a frame.
 
 mod editor;
+mod portable;
 mod smoke;
 mod view;
 #[cfg(windows)]
@@ -16,6 +17,7 @@ use std::time::Duration;
 
 pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let mut view = View::default();
+    view.configure_bundled_runtime();
     let completed = Rc::new(Cell::new(false));
     let mut smoke = smoke::Smoke::prepare(mode, &mut view, Rc::clone(&completed))?;
     let checking = smoke.is_some();

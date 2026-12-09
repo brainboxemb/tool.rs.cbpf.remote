@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 pub enum Mode {
     Normal,
     ConnectionSmoke,
+    PortableModelSmoke,
     ModelSmoke { config: Config, input: ModelInput },
 }
 
@@ -32,11 +33,13 @@ impl Smoke {
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
+                view.manual_connection = true;
                 view.port = "1".into();
                 view.token_file = std::env::temp_dir().to_string_lossy().into_owned();
                 Kind::Connection
             }
             Mode::ModelSmoke { config, input } => {
+                view.manual_connection = true;
                 view.port = config.port.to_string();
                 view.token_file = config.token_file.to_string_lossy().into_owned();
                 view.editor.python = input.python.to_string_lossy().into_owned();
@@ -44,12 +47,15 @@ impl Smoke {
                 let ModelSource::File(path) = input.source else {
                     return Err("Model smoke requires the reference file".into());
                 };
-                view.editor.open_path(&path.to_string_lossy())?;
-                // This edit is deliberately never saved. The real verifier checks
-                // the source file still contains the original 60 mm dimension.
-                let edited = view.editor.text.replacen("Box(60,", "Box(45,", 1);
-                if edited == view.editor.text { return Err("Unexpected model smoke fixture".into()); }
-                view.editor.text = edited;
+                prepare_model(view, &path)?;
+                Kind::Model
+            }
+            Mode::PortableModelSmoke => {
+                let root = super::portable::root()?;
+                if super::portable::runtime_at(&root).is_none() {
+                    return Err("Missing included runtime".into());
+                }
+                prepare_model(view, &root.join("examples/absolute_box.py"))?;
                 Kind::Model
             }
         };
@@ -119,4 +125,12 @@ impl Smoke {
             }
         }
     }
+}
+
+fn prepare_model(view: &mut View, path: &std::path::Path) -> Result<(), String> {
+    view.editor.open_path(&path.to_string_lossy())?;
+    let edited = view.editor.text.replacen("Box(60,", "Box(45,", 1);
+    if edited == view.editor.text { return Err("Unexpected model smoke fixture".into()); }
+    view.editor.text = edited;
+    Ok(())
 }

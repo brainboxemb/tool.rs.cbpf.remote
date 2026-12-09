@@ -103,6 +103,12 @@ jobs:
             build-evidence/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && hashFiles('portable-preview/manifest.json') != ''
+        with:
+          name: CBPF-Remote-Windows-x64-preview
+          path: portable-preview/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: failed-checks-${{ matrix.os }}
