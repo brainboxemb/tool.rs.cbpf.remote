@@ -50,3 +50,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I019a — Source tooling](0019a-source-ci.md)
 
 [I019b — Prepared ordinary CI](0019b-prepared-ci.md)
+
+[I019c — Independent image maintenance](0019c-image-maintenance.md)
