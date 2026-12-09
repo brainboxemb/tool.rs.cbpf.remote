@@ -17,7 +17,7 @@ from cbpf_remote_verification.package import verify_package
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
-from cbpf_remote_verification.gui import gui
+from cbpf_remote_verification.gui import gui, prepare_gui
 
 
 def write_json(name, value):
@@ -65,7 +65,7 @@ def main():
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json",
+                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json",
                  "desktop-error.log"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -141,12 +141,19 @@ def main():
     # Acquire the pinned source lazily and once for both independent checks.
     resources = ExitStack()
     checkout = None
+    prepared_gui = None
 
     def get_source():
         nonlocal checkout
         if checkout is None:
             checkout = resources.enter_context(source_checkout(settings["cbpf-source"]))
         return checkout
+
+    def get_gui():
+        nonlocal prepared_gui
+        if prepared_gui is None:
+            prepared_gui = resources.enter_context(prepare_gui(settings["gui"], binary, args.ci))
+        return prepared_gui
 
     def verify_cbpf_source():
         record_rustc()
@@ -158,8 +165,9 @@ def main():
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
-        "gui": lambda: gui(settings["gui"], binary, args.ci),
-        "control": lambda: control(settings["control"], binary, args.ci, get_source()),
+        "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
+        "control": lambda: control(settings["control"], binary, args.ci, get_source(),
+                                   get_gui() if "gui" in tasks else None),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():

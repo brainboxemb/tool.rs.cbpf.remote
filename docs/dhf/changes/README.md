@@ -42,3 +42,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I016a — Real native callback](0016-native-callback.md)
 
 [I016b — Trusted real model run](0016b-real-model.md)
+
+[I017 — Trusted desktop editor](0017-editor.md)

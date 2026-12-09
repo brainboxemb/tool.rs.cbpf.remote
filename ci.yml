@@ -60,6 +60,9 @@ policy:
     - paths: [src/gui.rs, src/gui/**, src/main.rs]
       tasks: [build, test, gui]
       module_tests: true
+    - paths: [src/gui/mod.rs, src/gui/view.rs, src/gui/editor/**, src/gui/smoke.rs, src/main.rs]
+      tasks: [build, test, gui, control]
+      module_tests: true
     - paths: [src/windows.rs, src/windows/**, src/**/windows.rs, src/**/windows/**, tests/windows/**]
       tasks: [build, test, gui]
       platforms: [linux, windows]

@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/42-i016b-real-model
+branch: issue/45-i017-editor
 modules: [ci, build, verification]
-tasks: [build, test, transport, execution, cbpf-source, gui, control, performance]
+tasks: [build, test, gui, control]
 platforms: [linux, windows]

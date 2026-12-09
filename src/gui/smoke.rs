@@ -15,6 +15,7 @@ pub enum Mode {
     ModelSmoke { config: Config, input: ModelInput },
 }
 
+#[derive(Clone, Copy)]
 enum Kind { Connection, Model }
 
 pub(super) struct Smoke {

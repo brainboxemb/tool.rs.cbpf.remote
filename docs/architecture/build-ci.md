@@ -43,12 +43,12 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 | test | cargo test --locked; dependency policy and CLI smoke | build |
 | transport | cargo test --locked -p cbpf-remote-control; independent graph check | None |
 | execution | cargo test --locked -p cbpf-remote-model-execution; independent graph check | None |
-| cbpf-source | pinned CBPF source and explicit ModelIR integration test | None |
+| cbpf-source | pinned CBPF source, ModelIR and actual callback integration tests | None |
 | gui | Start and close Remote window | build |
-| control | Start one SolidCraft desktop; I003 connection and I004 geometry checks | build |
+| control | Start one SolidCraft desktop; connection, direct box and actual CBPF CLI geometry checks; real editor check when gui also selected | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
 
-Run selected tasks in this order. Build the application once if selected. The transport, execution and cbpf-source tasks are independent and can run without the application build. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
+Run selected tasks in this order. Build the application once if selected. The transport, execution and cbpf-source tasks are independent and can run without the application build. Reuse the target directory; acquire pinned CBPF source and GUI driver preparation once when both relevant checks are selected. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
 Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
@@ -73,12 +73,13 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Known
 | Ordinary product code | build, test |
 | Transport production source | build, test, transport |
 | Transport test source | transport |
-| Standalone execution production source | execution, cbpf-source (Linux; manifest or Windows-specific changes add Windows) |
+| Standalone execution production source | build, test, execution, cbpf-source (Linux; manifest or Windows-specific changes add Windows) |
 | Arithmetic fixture tests | execution |
 | Actual CBPF source test | execution, cbpf-source |
-| GUI code | build, test, gui |
+| GUI production/editor code | build, test, gui, control |
+| GUI tests | build, test, gui |
 | CAD communication | build, test (TCP stubs) |
-| Shared GUI entry point | build, test, gui |
+| Shared GUI entry point | build, test, gui, control |
 | Unknown product impact | build, test, transport, execution, cbpf-source, gui, control |
 | Build tooling, dependencies or CI policy | build, test, transport, execution, cbpf-source, gui, control, performance |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
@@ -104,7 +105,7 @@ python -m cbpf_remote_ci --tasks build,test
 python -m cbpf_remote_ci --full
 ```
 
-Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
+Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test,transport. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
 The workflow invokes the same resolver and task functions. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
@@ -128,7 +129,7 @@ Reports never trigger product qualification by themselves. A report-only commit 
 
 Record checkout SHA, base/event, selected tasks, selection reason, platform, toolchain, dependency versions, task result and elapsed time. Record skipped and blocked checks explicitly. Use existing build-evidence directory and upload available logs on failure. Include the executable only if built. Retain the independent CAD measurement for control runs.
 
-A benchmark report includes initial target/cache state, cold or existing-target build, warm build, source-edit and restored-source build, setup, tests, upload and job time where measured. Compare like with like. No invented measurements or performance pass claim without a defined limit. Aim for a warm development build within five minutes.
+A benchmark report includes initial target/cache state, cold or existing-target build, warm build, source-edit and restored-source build, setup, tests, upload and job time where measured. Compare like with like. No invented measurements or performance pass claim without a defined limit. Prioritize incremental build, library reuse and ordinary feedback; cold build is a reference.
 
 ## 7. Implementation acceptance for I006
 
