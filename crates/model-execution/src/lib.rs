@@ -40,7 +40,8 @@ try:
     result = namespace["result"]
     if not isinstance(result, dict):
         raise TypeError("fixture result must be an object")
-    print(json.dumps(result, allow_nan=False))
+    # Wire framing is UTF-8 bytes with one LF on every platform.
+    sys.stdout.buffer.write((json.dumps(result, allow_nan=False) + '\n').encode('utf-8'))
 except (KeyError, TypeError, ValueError):
     traceback.print_exc()
     sys.exit(4)
