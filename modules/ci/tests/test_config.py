@@ -197,12 +197,12 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["src/model_run/document.rs"])["tasks"], ["build", "test", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/src/callback/frame.rs"])["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/cbpf_source.rs"])["tasks"], ["execution", "cbpf-source"])
-        for path in ("crates/model-execution/src/embedded/mod.rs",
-                     "crates/model-execution/src/bin/model_worker.rs",
-                     "crates/model-execution/tests/cbpf_source.rs"):
-            result = self.hosted([path])
-            self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
-            self.assertEqual(result["platforms"], ["linux", "windows"])
+        result = self.hosted(["crates/model-execution/src/embedded/mod.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
+        result = self.hosted(["crates/model-execution/tests/cbpf_source.rs"])
+        self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
         self.assertEqual(resolve(self.root, self.config, explicit=["cbpf-source"])["tasks"], ["cbpf-source"])
         self.assertEqual(self.hosted(["crates/model-execution/Cargo.toml"])["platforms"],
                          ["linux", "windows"])

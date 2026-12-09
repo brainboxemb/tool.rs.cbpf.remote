@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory
 from cbpf_remote_verification.product import test
-from cbpf_remote_verification.execution import execution, cbpf_source, source_checkout
+from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import verify_package
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
@@ -136,13 +136,7 @@ def main():
 
     def compile_product():
         record_rustc()
-        source = Path("vendor/cbpf").resolve()
-        expected = settings["cbpf-source"]["revision"]
-        actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
-        if actual != expected or not (source / "src/cbpf/__init__.py").is_file():
-            raise ValueError("Initialize the exact pinned CBPF submodule before building")
-        if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
-            raise ValueError("Pinned CBPF source is modified")
+        get_source()
         build(settings["build"], "performance" in tasks)
 
     def verify_transport():
@@ -153,16 +147,19 @@ def main():
         record_rustc()
         execution(settings["execution"], args.ci)
 
-    # Acquire the pinned source lazily and once for both independent checks.
+    # The pinned Git submodule is the same source used by the linked product and reference tests.
     resources = ExitStack()
-    checkout = None
     prepared_gui = None
 
     def get_source():
-        nonlocal checkout
-        if checkout is None:
-            checkout = resources.enter_context(source_checkout(settings["cbpf-source"]))
-        return checkout
+        source = Path("vendor/cbpf").resolve()
+        expected = settings["cbpf-source"]["revision"]
+        actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        if actual != expected or not (source / "src/cbpf/__init__.py").is_file():
+            raise ValueError("Initialize the exact pinned CBPF submodule before building or testing")
+        if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+            raise ValueError("Pinned CBPF source is modified")
+        return source
 
     def get_gui():
         nonlocal prepared_gui
@@ -183,7 +180,7 @@ def main():
         "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
         "control": lambda: control(settings["control"], binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   rustpython_revision=settings["cbpf-source"]["worker"]["rustpython_revision"]),
+                                   rustpython_revision=settings["cbpf-source"]["rustpython_revision"]),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():

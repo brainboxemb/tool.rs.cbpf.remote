@@ -10,7 +10,7 @@ Use the current workbench and the qualified I024 tab and I025 source-transfer ca
 
 Proposed implementation for this candidate: link RustPython into the application, using the upstream frozen standard-library and frozen-module support for CBPF. Pin the source as a build-only Git submodule. Do not copy library files into the product folder or modify CBPF. Use the same executable in an internal model-execution mode, retaining the already tested bounded process supervision and CAD ownership. This retains a way to terminate a stuck Python run without asking the user to manage a separate worker program. The mechanism is a candidate, not an accepted implementation until tested.
 
-Keep CPython only in reference tests. No separate product worker, resource directory, fallback or runtime installation. Use the existing native dialogs, automatic connection and editor state. The first base application supports new Box, Sphere and Cylinder; other operations must report unsupported rather than pretend to work.
+Keep CPython only in reference tests. No separate product worker, resource directory, fallback or runtime installation. Use the existing native dialogs, automatic connection and editor state. Remove the old worker executable target and its package builder from the product path. Move its actual model parity, failure and timeout tests to the application executable; do not compile a second RustPython executable just for qualification. The first base application supports new Box, Sphere and Cylinder; other operations must report unsupported rather than pretend to work.
 
 ## 3. Acceptance criteria
 

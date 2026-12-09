@@ -95,19 +95,6 @@ pub fn run_callback_fixture(
     supervise(command, source, false, timeout, handler)
 }
 
-/// Use the bundled Rust executable, not an installed Python interpreter.
-pub fn run_worker_fixture(
-    worker: &Path,
-    stdlib: &Path,
-    source: &str,
-    timeout: Duration,
-    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
-) -> Result<RunResult, Failure> {
-    let mut command = python_command(worker);
-    command.arg("--callback-stdin").arg(stdlib);
-    supervise(command, source, true, timeout, handler)
-}
-
 /// Start the same application executable in its private model-execution mode.
 /// Retain the existing framed input and bounded direct-child supervision.
 pub fn run_self_fixture(

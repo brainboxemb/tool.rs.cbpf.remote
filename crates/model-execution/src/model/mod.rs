@@ -1,7 +1,7 @@
 //! Source-first trusted CBPF model adapter; no native transport or document ownership.
 
 use crate::error::{Failure, FailureKind, failure};
-use crate::{RunResult, run_callback_fixture, run_worker_fixture, run_self_fixture};
+use crate::{RunResult, run_callback_fixture, run_self_fixture};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -25,25 +25,6 @@ pub fn run_model(
     let start = Instant::now();
     let fixture = model_fixture(Some(cbpf_source), filename, source, start)?;
     run_callback_fixture(python, &fixture, timeout.saturating_sub(start.elapsed()), handler)
-}
-
-/// Candidate embedded-worker execution. The same CBPF adapter and native
-/// authorization callback are used; no duplicate model translation.
-pub fn run_embedded_model(
-    worker: &Path,
-    stdlib: &Path,
-    cbpf_source: &Path,
-    filename: &str,
-    source: &str,
-    timeout: Duration,
-    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
-) -> Result<RunResult, Failure> {
-    let start = Instant::now();
-    if source.len() > MODEL_SOURCE_LIMIT {
-        return Err(failure(FailureKind::InvalidInput, "model source exceeds byte limit", start));
-    }
-    let fixture = model_fixture(Some(cbpf_source), filename, source, start)?;
-    run_worker_fixture(worker, stdlib, &fixture, timeout.saturating_sub(start.elapsed()), handler)
 }
 
 /// Execute the actual application with frozen CBPF, without a companion runtime.

@@ -1,6 +1,7 @@
 """Product tests, dependency checks and CLI smoke."""
 
 from pathlib import Path
+import os
 import re
 import subprocess
 
@@ -12,7 +13,7 @@ def package_names(tree: str) -> set[str]:
 
 
 def test(settings: dict, binary: Path, ci: bool) -> None:
-    measured("Tests", settings["command"])
+    measured("Tests", settings["command"], env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())))
     tree = subprocess.check_output(
         ["cargo", "tree", "--locked", "--prefix", "none", "--format", "{p}",
          "--edges", "normal,build"], text=True, encoding="utf-8"
