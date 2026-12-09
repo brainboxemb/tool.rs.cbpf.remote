@@ -7,6 +7,7 @@
     "Cargo.toml": "e1acad336e32dea3fef6fa61e4aae385dcb076b4",
     "Cargo.lock": "f01bd8c1a644d090ae3a9c6811a2f4cadcf5285e",
     "crates/control/Cargo.toml": "aa367bdf78e73e6ae0072f88e85567649aeac13d",
-    "crates/model-execution/Cargo.toml": "bd3d23a65ced6434f4c88f60670cdd1dffc58e76"
+    "crates/model-execution/Cargo.toml": "bd3d23a65ced6434f4c88f60670cdd1dffc58e76",
+    "rust-toolchain.toml": "0b8307a21c93e4335499c49321071e6c9353150e"
   }
 }
