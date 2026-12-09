@@ -32,6 +32,14 @@ Write a report after every work session. A report records results, not intended 
 
 | [I013-01](I013-01.md) | Runtime recovery merged, DEV both platforms passed; independent experiment design merged |
 
+| [I013-02](I013-02.md) | Independent execution fixture integrated; exact byte limit follow-up |
+| [I015-01](I015-01.md) | Independent transport merged; Windows framing corrected |
+| [I014-01](I014-01.md) | Actual CBPF source loading merged; both OS passed |
+| [I016-01](I016-01.md) | Actual native callback with synthetic handler merged |
+| [I016-02](I016-02.md) | Actual CBPF source creates verified native geometry; DEV both OS passed |
+
+| [I017-01](I017-01.md) | Actual unsaved editor run passed both OS and merged; DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
