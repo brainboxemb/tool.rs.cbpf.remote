@@ -1,3 +1,4 @@
+mod cli;
 mod connection;
 mod gui;
 mod verification;
@@ -19,13 +20,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Unexpected control argument".into());
         }
         if argument.as_deref() == Some("--solidcraft-check") {
-            let result = connection::check_once(connection::Config {
+            let result = cli::check_once(connection::Config {
                 port, token_file: PathBuf::from(path),
             })?;
             println!("{result}");
             return Ok(());
         }
-        match connection::box_once(connection::Config {
+        match cli::box_once(connection::Config {
             port, token_file: PathBuf::from(path),
         }) {
             Ok(result) => println!("{result}"),

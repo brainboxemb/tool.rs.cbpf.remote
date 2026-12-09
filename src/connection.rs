@@ -38,13 +38,13 @@ pub enum Command {
 
 #[derive(Debug)]
 pub struct Snapshot {
-    before: Value,
-    documents: Value,
+    pub(crate) before: Value,
+    pub(crate) documents: Value,
     after: Value,
-    connect_ms: Option<f64>,
-    revision_ms: f64,
-    documents_ms: f64,
-    final_revision_ms: f64,
+    pub(crate) connect_ms: Option<f64>,
+    pub(crate) revision_ms: f64,
+    pub(crate) documents_ms: f64,
+    pub(crate) final_revision_ms: f64,
 }
 
 impl Snapshot {
@@ -64,16 +64,7 @@ impl Snapshot {
         self.before == self.after
     }
 
-    fn cli_result(&self) -> Value {
-        json!({
-            "revision": self.before,
-            "documents": self.documents,
-            "connect_ms": self.connect_ms,
-            "revision_ms": self.revision_ms,
-            "documents_ms": self.documents_ms,
-            "final_revision_ms": self.final_revision_ms
-        })
-    }
+
 }
 
 #[derive(Debug)]
@@ -381,72 +372,6 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
     // Dropping connection closes the socket on this worker thread.
 }
 
-fn command_result(client: &mut Client, command: Command) -> io::Result<Outcome> {
-    client.submit(command)?;
-    match client.wait(Duration::from_secs(10))?.outcome {
-        Outcome::Failed(error) => Err(io::Error::other(error)),
-        Outcome::BoxFailed(error) => Err(io::Error::other(error)),
-        outcome => Ok(outcome),
-    }
-}
-
-/// The existing read-only CLI uses the same service as the GUI.
-pub fn check_once(config: Config) -> io::Result<Value> {
-    let (mut client, worker) = Worker::start()?;
-    let result = (|| {
-        let Outcome::Connected(state) = command_result(&mut client, Command::Connect(config))? else {
-            return Err(io::Error::other("Unexpected connect result"));
-        };
-        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
-            return Err(io::Error::other("Unexpected disconnect result"));
-        }
-        if !state.stable() {
-            return Err(io::Error::other("Document state changed or invalid control response"));
-        }
-        Ok(state.cli_result())
-    })();
-    let stopped = worker.shutdown();
-    result.and_then(|value| {
-        stopped?;
-        Ok(value)
-    })
-}
-
-// Keep the fixed verification CLI contract at this adapter boundary.
-fn box_cli_result(result: &BoxResult, connect_ms: f64) -> Value {
-    let t = &result.timings;
-    json!({"document_id": result.document_id, "measurement": result.measurement(),
-        "new_ms": t.new_ms, "blank_ms": t.blank_ms, "box_ms": t.box_ms,
-        "measure_ms": t.measure_ms, "total_ms": t.total_ms, "connect_ms": connect_ms})
-}
-
-/// Execute the fixed CAD operation through the same authenticated worker as the GUI.
-pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
-    let (mut client, worker) = Worker::start()?;
-    let result = (|| -> Result<Value, Box<dyn std::error::Error>> {
-        let Outcome::Connected(state) = command_result(&mut client, Command::Connect(config))? else {
-            return Err("Unexpected connect result".into());
-        };
-        let connect_ms = state.connect_ms.ok_or("Missing connection timing")?;
-        client.submit(Command::CreateBox)?;
-        let result = match client.wait(Duration::from_secs(45))?.outcome {
-            Outcome::BoxCreated(result) => result,
-            Outcome::BoxFailed(error) => return Err(Box::new(error)),
-            Outcome::Failed(error) => return Err(error.into()),
-            _ => return Err("Unexpected CAD result".into()),
-        };
-        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
-            return Err("Unexpected disconnect result".into());
-        }
-        Ok(box_cli_result(&result, connect_ms))
-    })();
-    let stopped = worker.shutdown();
-    result.and_then(|value| {
-        stopped?;
-        Ok(value)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,7 +675,7 @@ mod tests {
             eof(&mut stream);
         });
         let file = TokenFile::new();
-        let result = check_once(file.config(port)).unwrap();
+        let result = crate::cli::check_once(file.config(port)).unwrap();
         assert_eq!(result["revision"], revision(7));
         assert_eq!(result["documents"]["active_document_id"], "test-doc");
         for key in ["connect_ms", "revision_ms", "documents_ms", "final_revision_ms"] {
@@ -868,7 +793,7 @@ mod tests {
             eof(&mut stream);
         });
         let file = TokenFile::new();
-        let result = box_once(file.config(port)).unwrap();
+        let result = crate::cli::box_once(file.config(port)).unwrap();
         assert_eq!(result["document_id"], "new-tab");
         assert_eq!(result["measurement"]["bodies"][0]["volume_mm3"], 24000);
         for key in ["connect_ms", "new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
