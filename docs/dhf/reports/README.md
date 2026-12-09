@@ -22,6 +22,7 @@ Write a report after every work session. A report records results, not intended 
 | [I007-02](I007-02.md) | DEV verification passed |
 | [I008-01](I008-01.md) | Tooling migration PR and merge |
 | [I008-02](I008-02.md) | DEV, docs-only and focused verification passed |
+| [I009-01](I009-01.md) | GUI CAD worker and diagnostics; final PR and DEV passed |
 
 ## Report format
 
