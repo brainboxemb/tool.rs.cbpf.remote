@@ -53,12 +53,8 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:candidate-$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          time -p docker build -f containers/build/Dockerfile -t "$IMAGE" .
-          docker image inspect "$IMAGE" --format 'Image bytes: {{.Size}}'
-          time -p docker push "$IMAGE"
-          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_publish
           docker logout ghcr.io
   qualify:
     needs: publish
@@ -79,12 +75,21 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
           time -p docker pull "$IMAGE"
           docker logout ghcr.io
       - name: Qualify actual mounted source offline
         run: |
           mkdir -p build-evidence
-          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" -w /work "$IMAGE" python -m cbpf_remote_build.image_check
+          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" -w /work "$IMAGE" sh -ec '
+            python -m cbpf_remote_build.image_inventory
+            python -m unittest discover -s modules/ci/tests
+            python -m unittest discover -s modules/build/tests
+            python -m unittest discover -s modules/verification/tests
+            python -m cbpf_remote_build.image_check
+            cargo test --locked --offline -p cbpf-remote-control
+            CBPF_TEST_PYTHON=/usr/local/bin/python3 cargo test --locked --offline -p cbpf-remote-model-execution
+          '
       - name: Record reviewed candidate input pin
         env:
           PYTHONPATH: modules/ci/src
