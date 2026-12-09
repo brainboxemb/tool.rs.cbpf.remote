@@ -1,4 +1,6 @@
 import hashlib
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,8 @@ from cbpf_remote_build.test_package import windows_test_package
 
 class PackageTests(unittest.TestCase):
     def setUp(self):
+        # Do not publish fixture timings as real build measurements.
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         previous = Path.cwd()

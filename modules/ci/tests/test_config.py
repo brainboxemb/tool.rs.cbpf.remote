@@ -1,4 +1,6 @@
 import subprocess
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -249,6 +251,11 @@ class EventTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
+    def setUp(self):
+        # Deliberate negative tests are not product failures or real timings.
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+
     tasks = ["build", "test", "gui", "control", "performance"]
 
     def test_docs_only_runs_nothing(self):
