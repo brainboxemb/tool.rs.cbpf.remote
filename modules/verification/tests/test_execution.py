@@ -74,6 +74,25 @@ class ExecutionTests(unittest.TestCase):
             checkout.assert_not_called()
             self.assertEqual(verify.call_args.kwargs["env"]["CBPF_TEST_SOURCE"], str(self.evidence))
 
+    def test_embedded_source_uses_locked_feature_and_separate_test_profile(self):
+        command = ["cargo", "test", "--locked", "-p", "fixture", "--features",
+                   "embedded-python", "--test", "cbpf_source", "rustpython_actual_",
+                   "--", "--ignored"]
+        settings = {**self.settings, "embedded_command": command}
+        with patch("cbpf_remote_verification.execution.measured") as measure, \
+                patch("cbpf_remote_verification.execution.verify_package") as reference:
+            cbpf_source(settings, False, self.evidence)
+        reference.assert_called_once()
+        self.assertEqual(measure.call_count, 2)
+        self.assertEqual(measure.call_args_list[0].args[1], command[:command.index("--")] + ["--no-run"])
+        self.assertEqual(measure.call_args_list[1].args[1], command)
+        for call in measure.call_args_list:
+            env = call.kwargs["env"]
+            self.assertEqual(env["CBPF_TEST_SOURCE"], str(self.evidence))
+            self.assertEqual(env["CARGO_PROFILE_TEST_OPT_LEVEL"], "1")
+            self.assertEqual(env["CARGO_PROFILE_TEST_DEBUG"], "0")
+            self.assertNotIn("CBPF_TEST_PYTHON", env)
+
 
 if __name__ == "__main__":
     unittest.main()
