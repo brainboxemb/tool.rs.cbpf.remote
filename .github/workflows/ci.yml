@@ -1,4 +1,4 @@
-# Temporary image qualification, not an ordinary product build.
+# Temporary registry transfer experiment. Not the ordinary product workflow.
 name: CI
 on:
   pull_request:
@@ -6,29 +6,63 @@ on:
 permissions:
   contents: read
 jobs:
-  build-image-experiment:
-    if: github.head_ref == 'issue/48-i019-prepared-environment'
+  publish-build-experiment:
+    if: github.head_ref == 'issue/48-i019-prepared-environment' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 20
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Construct dependency-only Remote build image once
+      - name: Build and publish immutable experimental dependency image
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          time -p docker build -f containers/build/Dockerfile -t remote-build-experiment .
-          docker image inspect remote-build-experiment --format 'Image bytes: {{.Size}}'
-      - name: Build and test real mounted application
+          set -eu
+          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:i019-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time -p docker build -f containers/build/Dockerfile -t "$IMAGE" .
+          docker image inspect "$IMAGE" --format 'Image bytes: {{.Size}}'
+          time -p docker push "$IMAGE"
+          REFERENCE="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          echo "image=$REFERENCE" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+  consume-build-experiment:
+    needs: publish-build-experiment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 10
+    env:
+      IMAGE: ${{ needs.publish-build-experiment.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fresh runner pull, by digest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work remote-build-experiment sh -ec '
-            command -v solidcraft && exit 1
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+      - name: Actual build and tests without SolidCraft or network
+        run: |
+          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work:ro" -w /work "$IMAGE" sh -ec '
+            if command -v solidcraft; then exit 1; fi
             rustc --version
             cargo --version
-            python --version
             python -m unittest discover -s modules/ci/tests
             python -m unittest discover -s modules/build/tests
             python -m unittest discover -s modules/verification/tests
-            python -c "import subprocess,time,json; start=time.monotonic(); p=subprocess.run([\"cargo\",\"build\",\"--locked\",\"--message-format=json\"],stdout=subprocess.PIPE,text=True,check=True); rows=[json.loads(line) for line in p.stdout.splitlines()]; artifacts=[r for r in rows if r.get(\"reason\")==\"compiler-artifact\"]; print(\"PREPARED_BUILD_SECONDS\",time.monotonic()-start,\"FRESH\",sum(r[\"fresh\"] for r in artifacts),\"REBUILT\",[r[\"package_id\"] for r in artifacts if not r[\"fresh\"]])"
-            python -c "import subprocess,time; start=time.monotonic(); subprocess.run([\"cargo\",\"test\",\"--locked\"],check=True); print(\"PREPARED_TEST_SECONDS\",time.monotonic()-start)"
+            python -c "import subprocess,time,json; start=time.monotonic(); p=subprocess.run([\"cargo\",\"build\",\"--locked\",\"--offline\",\"--message-format=json\"],stdout=subprocess.PIPE,text=True,check=True); rows=[json.loads(line) for line in p.stdout.splitlines()]; artifacts=[r for r in rows if r.get(\"reason\")==\"compiler-artifact\"]; rebuilt=[r[\"package_id\"] for r in artifacts if not r[\"fresh\"]]; print(\"PREPARED_BUILD_SECONDS\",time.monotonic()-start,\"FRESH\",sum(r[\"fresh\"] for r in artifacts),\"REBUILT\",rebuilt); assert rebuilt and all(x.startswith(\"path+file:///work\") for x in rebuilt)"
+            python -c "import subprocess,time; start=time.monotonic(); subprocess.run([\"cargo\",\"test\",\"--locked\",\"--offline\"],check=True); print(\"PREPARED_TEST_SECONDS\",time.monotonic()-start)"
             /opt/remote-target/debug/cbpf-remote --hello
           '

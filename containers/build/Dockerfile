@@ -1,5 +1,5 @@
 # Remote build environment: no SolidCraft, desktop fixture or product sources.
-FROM rust:1.99.1-bookworm AS rust
+FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS rust
 FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
 
 ENV RUSTUP_HOME=/usr/local/rustup \
@@ -21,6 +21,7 @@ RUN apt-get update \
 
 # Use the same path for the real workspace. Only manifest/lock inputs enter
 # this layer. The dummy local targets are removed before the image is usable.
+LABEL org.opencontainers.image.source="https://github.com/brainboxemb/tool.rs.cbpf.remote"
 WORKDIR /work
 COPY Cargo.toml Cargo.lock ./
 COPY crates/control/Cargo.toml crates/control/Cargo.toml
