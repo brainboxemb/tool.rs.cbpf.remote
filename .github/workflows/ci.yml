@@ -15,28 +15,54 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      binding: ${{ steps.plan.outputs.binding }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CI module
+        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
+      - name: Resolve verification scope
+        id: plan
+        run: python -m cbpf_remote_ci --ci --plan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-plan
+          path: build-evidence/
+          if-no-files-found: warn
   build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            binary: target/debug/cbpf-remote
-          - os: windows-latest
-            binary: target/debug/cbpf-remote.exe
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install CI module
-        run: python -m pip install ./modules/ci
+      - name: Install build modules
+        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
       - name: Build and verify
-        run: python -m buildctl --ci
+        env:
+          CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
+        run: python -m cbpf_remote_ci --ci
       - uses: actions/upload-artifact@v4
         with:
           name: cbpf-remote-${{ matrix.os }}

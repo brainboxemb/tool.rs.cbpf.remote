@@ -2,3 +2,4 @@ schema: 1
 id: build
 kind: python
 impact: full
+tasks: [build, performance]

@@ -6,13 +6,19 @@ branches:
 roots:
   modules: modules
   output: build-evidence
-modules: [ci]
+modules: [ci, build, verification]
+platforms: [linux, windows]
+runners:
+  linux: {os: ubuntu-latest, binary: target/debug/cbpf-remote}
+  windows: {os: windows-latest, binary: target/debug/cbpf-remote.exe}
 tasks: [build, test, gui, control, performance]
 policy:
   local_default: [build, test]
   unknown: [build, test, gui, control]
+  default_platforms: [linux]
+  unknown_platforms: [linux, windows]
   paths:
-    - paths: [docs/**, AGENTS.md]
+    - paths: [docs/**, AGENTS.md, README.md]
       tasks: []
       module_tests: false
     - paths: [build.yml]
@@ -20,15 +26,17 @@ policy:
       module_tests: true
     - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
       tasks: [build, test, gui, control, performance]
+      platforms: [linux, windows]
       module_tests: true
-    - paths: [src/solidcraft.rs, src/solidcraft/**, src/connection.rs, src/connection/**]
-      tasks: [build, test, control]
+    - paths: [src/**, tests/**]
+      tasks: [build, test]
       module_tests: true
-    - paths: [src/gui.rs, src/gui/**]
+    - paths: [src/gui.rs, src/gui/**, src/main.rs]
       tasks: [build, test, gui]
       module_tests: true
-    - paths: [tests/**]
-      tasks: [build, test]
+    - paths: [src/windows.rs, src/windows/**, src/**/windows.rs, src/**/windows/**, tests/windows/**]
+      tasks: [build, test, gui]
+      platforms: [linux, windows]
       module_tests: true
 actions:
   build:

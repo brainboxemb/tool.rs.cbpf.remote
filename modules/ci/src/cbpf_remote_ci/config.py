@@ -1,16 +1,22 @@
-"""Read permanent settings and resolve the required tasks."""
+"""Read permanent settings and resolve tasks and runner platforms."""
 
 from fnmatch import fnmatchcase
 from pathlib import Path
 import yaml
 
 
-def validate_tasks(chosen, tasks, *, allow_empty=False):
+def validate_list(chosen, allowed, label, *, allow_empty=False):
     if (not isinstance(chosen, list) or (not chosen and not allow_empty)
-            or any(not isinstance(task, str) or task not in tasks for task in chosen)
-            or len(set(chosen)) != len(chosen)
-            or (chosen and "build" not in chosen)):
-        raise ValueError("Invalid task selection; build is required before product checks")
+            or any(not isinstance(item, str) or item not in allowed for item in chosen)
+            or len(set(chosen)) != len(chosen)):
+        raise ValueError(f"Invalid {label} selection")
+    return chosen
+
+
+def validate_tasks(chosen, tasks, *, allow_empty=False):
+    validate_list(chosen, tasks, "task", allow_empty=allow_empty)
+    if chosen and "build" not in chosen:
+        raise ValueError("Build is required before product checks")
     return chosen
 
 
@@ -19,18 +25,30 @@ def read_config(root: Path) -> dict:
     if config["schema"] != 1:
         raise ValueError("Unsupported CI schema")
     modules, tasks = config["modules"], config["tasks"]
-    if modules != ["ci"] or tasks != ["build", "test", "gui", "control", "performance"]:
+    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "gui", "control", "performance"]:
         raise ValueError("Unsupported project module or task configuration")
-    owner = yaml.safe_load(
-        (root / config["roots"]["modules"] / "ci" / "ci.yml").read_text(encoding="utf-8")
-    )
-    if owner.get("schema") != 1 or owner.get("id") != "ci" or owner.get("kind") != "python":
-        raise ValueError("Invalid CI module metadata")
+    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "gui", "control"]}
+    for module in modules:
+        owner = yaml.safe_load(
+            (root / config["roots"]["modules"] / module / "ci.yml").read_text(encoding="utf-8")
+        )
+        if (owner.get("schema") != 1 or owner.get("id") != module or owner.get("kind") != "python"
+                or owner.get("tasks") != owners[module]):
+            raise ValueError(f"Invalid {module} module metadata or task ownership")
+    platforms = config["platforms"]
+    if platforms != ["linux", "windows"] or set(config["runners"]) != set(platforms):
+        raise ValueError("Invalid platform configuration")
+    for runner in config["runners"].values():
+        if set(runner) != {"os", "binary"} or not all(isinstance(v, str) and v for v in runner.values()):
+            raise ValueError("Invalid runner configuration")
     policy = config["policy"]
     for key in ("local_default", "unknown"):
         validate_tasks(policy[key], tasks)
+    for key in ("default_platforms", "unknown_platforms"):
+        validate_list(policy[key], platforms, "platform")
     for rule in policy["paths"]:
         validate_tasks(rule["tasks"], tasks, allow_empty=True)
+        validate_list(rule.get("platforms", []), platforms, "platform", allow_empty=True)
         if (not isinstance(rule["paths"], list) or not rule["paths"]
                 or any(not isinstance(path, str) or not path for path in rule["paths"])
                 or not isinstance(rule["module_tests"], bool)):
@@ -51,29 +69,34 @@ def branch_selection(root, config, branch):
         raise ValueError("Invalid build.yml")
     if selection.get("branch") != branch:
         return None, "stale build.yml ignored"
-    if selection.get("schema") != 1 or set(selection) != {"schema", "branch", "modules", "tasks"}:
+    if selection.get("schema") != 1 or set(selection) != {"schema", "branch", "modules", "tasks", "platforms"}:
         raise ValueError("Invalid matching build.yml")
     if selection["modules"] != config["modules"]:
         raise ValueError("Unknown module selection")
-    return validate_tasks(selection["tasks"], config["tasks"], allow_empty=True), "matching build.yml"
+    validate_tasks(selection["tasks"], config["tasks"], allow_empty=True)
+    validate_list(selection["platforms"], config["platforms"], "platform")
+    return selection, "matching build.yml"
 
 
-def required_tasks(config, paths):
+def required_scope(config, paths):
     policy = config["policy"]
     if paths is None:
-        return set(policy["unknown"]), True, "changed paths unavailable; safe product scope"
+        return set(policy["unknown"]), set(policy["unknown_platforms"]), True, "changed paths unavailable; safe product scope"
     required = set()
+    platforms = set(policy["default_platforms"])
     module_tests = False
     for path in paths:
         matches = [rule for rule in policy["paths"]
                    if any(fnmatchcase(path, pattern) for pattern in rule["paths"])]
         if not matches:
             required.update(policy["unknown"])
+            platforms.update(policy["unknown_platforms"])
             module_tests = True
         for rule in matches:
             required.update(rule["tasks"])
+            platforms.update(rule.get("platforms", []))
             module_tests |= rule["module_tests"]
-    return required, module_tests, "changed-path policy"
+    return required, platforms, module_tests, "changed-path policy"
 
 
 def resolve(root, config, branch="", target="", *, hosted=False, event="",
@@ -83,14 +106,15 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
     if hosted:
         if explicit is not None or full:
             raise ValueError("Local task override is not CI acceptance evidence")
-        required, module_tests, reason = required_tasks(config, paths)
+        required, platforms, module_tests, reason = required_scope(config, paths)
         if event == "workflow_dispatch" or target == config["branches"]["stable"]:
-            required, module_tests, reason = set(tasks), True, "full or stable promotion"
+            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "full or stable promotion"
         elif branch == config["branches"]["stable"] and (required or paths is None):
-            required, module_tests, reason = set(tasks), True, "stable product push"
+            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "stable product push"
         if chosen is not None:
-            required.update(chosen)
-            module_tests |= bool(chosen)
+            required.update(chosen["tasks"])
+            platforms.update(chosen["platforms"])
+            module_tests |= bool(chosen["tasks"])
     else:
         reason = "local development"
         if full:
@@ -98,12 +122,21 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         elif explicit is not None:
             required = set(validate_tasks(explicit, tasks))
         elif chosen is not None:
-            required = set(chosen)
+            required = set(chosen["tasks"])
         else:
             required = set(config["policy"]["local_default"])
+        # Local execution uses the current host, never launches other platforms.
+        platforms = set()
         module_tests = False
     return {
         "tasks": [task for task in tasks if task in required],
+        "platforms": [p for p in config["platforms"] if p in platforms],
         "module_tests": module_tests,
         "reason": reason + "; " + selection_reason,
     }
+
+
+def matrix(config, resolved):
+    if not resolved["tasks"] and not resolved["module_tests"]:
+        return []
+    return [{"platform": name, **config["runners"][name]} for name in resolved["platforms"]]

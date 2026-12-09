@@ -2,4 +2,5 @@ schema: 1
 id: ci
 kind: python
 impact: full
+tasks: []
 watch: [.github/workflows/ci.yml, ci.yml, build.yml]

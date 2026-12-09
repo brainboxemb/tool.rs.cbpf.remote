@@ -11,7 +11,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_verification.product import test
-from .config import read_config, resolve
+from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui
@@ -52,6 +52,7 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--plan", action="store_true", help="Resolve scope without product commands")
     parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tasks", help="Comma-separated local tasks")
@@ -94,6 +95,26 @@ def main():
     write_json("build-plan.json", plan)
     print(json.dumps(plan), flush=True)
     print("Selected actions:", ", ".join(tasks) or "none", flush=True)
+    print("Selected platforms:", ", ".join(resolved["platforms"]) or "local host", flush=True)
+    # Bind the runner's recomputed selection to the planner output. Host-specific
+    # information (Python version, cache, platform) intentionally is not compared.
+    binding = {key: plan[key] for key in (
+        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules"
+    )}
+    if args.plan:
+        runners = matrix(config, resolved)
+        if output := os.getenv("GITHUB_OUTPUT"):
+            with Path(output).open("a", encoding="utf-8") as stream:
+                stream.write("matrix=" + json.dumps(runners, separators=(",", ":")) + "\n")
+                stream.write("binding=" + json.dumps(binding, separators=(",", ":")) + "\n")
+        if not tasks and not resolved["module_tests"]:
+            execute([], config["tasks"], {}, on_result=lambda value: write_json("task-results.json", value))
+        return
+    if args.ci:
+        expected = os.getenv("CBPF_CI_PLAN")
+        host = "windows" if os.name == "nt" else "linux"
+        if expected is None or json.loads(expected) != binding or host not in resolved["platforms"]:
+            raise ValueError("Runner scope does not match the hosted plan")
     binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
     settings = config["actions"]
 
@@ -109,8 +130,16 @@ def main():
         "control": lambda: control(settings["control"], binary, args.ci),
         "performance": lambda: performance(settings["performance"]),
     }
-    unit = lambda: measured("CI module tests", [sys.executable, "-m", "unittest",
-                                                "discover", "-s", "modules/ci/tests"])
+    def unit():
+        failed = []
+        for module in config["modules"]:
+            try:
+                measured(f"{module} module tests", [sys.executable, "-m", "unittest",
+                         "discover", "-s", f"modules/{module}/tests"])
+            except Exception:
+                failed.append(module)
+        if failed:
+            raise RuntimeError("Module tests failed: " + ", ".join(failed))
     results = execute(tasks, config["tasks"], runners,
                       module_tests=unit if resolved["module_tests"] else None,
                       on_result=lambda value: write_json("task-results.json", value))
