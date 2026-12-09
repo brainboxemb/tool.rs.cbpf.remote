@@ -15,6 +15,7 @@ pub(super) struct View {
     pub(super) box_result: Option<BoxResult>,
     pub(super) model_result: Option<ModelResult>,
     pub(super) editor: Editor,
+    pub(super) manual_connection: bool,
     settings_open: bool,
     close_prompt: bool,
     close_approved: bool,
@@ -33,7 +34,9 @@ impl View {
     }
 
     pub(super) fn connect(&mut self, client: &mut Client) {
-        match self.config() {
+        let config = if self.manual_connection { self.config().map_err(str::to_owned) }
+            else { crate::connection::discover() };
+        match config {
             Ok(config) => {
                 self.snapshot = None;
                 self.box_result = None;
@@ -184,7 +187,7 @@ impl View {
                 ui.separator();
                 let state = client.state();
                 if ui.add_enabled(matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
-                    if self.config().is_ok() { self.connect(client); } else { self.settings_open = true; }
+                    self.connect(client);
                 }
                 if ui.add_enabled(matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
                     self.submit(client, Command::Disconnect);
@@ -262,10 +265,15 @@ impl View {
         let state = client.state();
         let editable = matches!(state, State::Disconnected | State::Failed);
         ui.add_enabled_ui(editable, |ui| {
-            ui.label("Control port");
-            ui.text_edit_singleline(&mut self.port);
-            ui.label("Token-file path");
-            ui.text_edit_singleline(&mut self.token_file);
+            ui.checkbox(&mut self.manual_connection, "Manual connection (advanced)");
+            if self.manual_connection {
+                ui.label("Control port");
+                ui.text_edit_singleline(&mut self.port);
+                ui.label("Token-file path");
+                ui.text_edit_singleline(&mut self.token_file);
+            } else {
+                ui.label("Automatic local session discovery");
+            }
         });
         ui.horizontal(|ui| {
             if ui.add_enabled(editable, egui::Button::new("Connect")).clicked() {

@@ -247,14 +247,15 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        control_dir = root / "control"
-        control_dir.mkdir()
+        control_dir = (root / "data/SolidCraft/control" if os.name == "nt" else root / "control")
+        control_dir.mkdir(parents=True)
         token_file = control_dir / f"{port}.token"
         env = dict(os.environ, SOLIDCRAFT_CONTROL_DIR=str(control_dir),
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_CACHE_HOME=str(root / "cache"), WINIT_UNIX_BACKEND="x11")
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
         if os.name == "nt":
+            env.pop("SOLIDCRAFT_CONTROL_DIR", None)
             env["APPDATA"] = str(root / "config")
             env["LOCALAPPDATA"] = str(root / "data")
         started = time.monotonic()
@@ -302,6 +303,21 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         row["document_id"] == before["document_id"] for row in inventory["documents"]
                     ):
                         raise AssertionError("Active document missing from inventory")
+                    discovered = measured("Automatic local session discovery",
+                                          [str(binary), "--solidcraft-discover-check"],
+                                          capture_output=True, timeout=15, env=env)
+                    automatic = json.loads(discovered.stdout)
+                    assert automatic["revision"] == before
+                    assert automatic["documents"] == inventory
+                    assert read_revision(port, token) == before
+                    assert reference_call(port, token, "engine.execute", {
+                        "command": "inspect.measure", "params": {}, "document": original
+                    }) == original_geometry
+                    observed["automatic_discovery_verified"] = True
+                    print("I022A_DISCOVERY_EVIDENCE", json.dumps({
+                        "automatic": True, "document_preserved": True,
+                        "standard_windows_path": os.name == "nt"
+                    }), flush=True)
                     # Wrong token must be refused by the actual desktop.
                     wrong = root / "wrong.token"
                     wrong.write_text(("0" if token[0] != "0" else "1") + token[1:], encoding="utf-8")
