@@ -1,13 +1,11 @@
 //! Model execution thread. It never owns a CAD connection or GUI state.
-mod box_request;
-pub use box_request::BoxSpec;
+use crate::MAX_SOURCE_BYTES;
 use forge_runtime::{CallContext, CommandHandler, CommandRequest, GuestIdentity, HandlerError,
                     NoEvents, RunRequest, Runtime, RuntimeConfig, UNIFIED_ABI};
 use serde_json::Value;
 use std::{fs, io, path::{Path, PathBuf}, sync::mpsc::{self, Receiver, SyncSender, TrySendError},
           thread::{self, JoinHandle}, time::{Duration, Instant}};
 
-pub const FIXED_SOURCE: &str = "from cbpf import Box\nmodel = Box(20, 30, 40, name='FixtureBody')\n";
 const REV: &str = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797";
 const CBPF: &str = "ff4778db8c7898c5bb766b2ff242d473e50cf3be";
 const HASH: &str = "a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151";
@@ -19,7 +17,7 @@ pub struct Callback {
     pub params: Value,
     pub run_id: String,
     pub deadline: Instant,
-    pub reply: SyncSender<Result<Value, HandlerError>>,
+    pub reply: SyncSender<Result<Value, String>>,
 }
 
 pub enum Message {
@@ -57,7 +55,7 @@ impl CommandHandler for Forwarder {
         result.recv_timeout(context.remaining()).map_err(|error| match error {
             mpsc::RecvTimeoutError::Timeout => HandlerError::Timeout,
             mpsc::RecvTimeoutError::Disconnected => HandlerError::Failed("CAD owner stopped".into()),
-        })?
+        })?.map_err(HandlerError::Failed)
     }
 }
 
@@ -133,7 +131,7 @@ impl Worker {
     }
 
     pub fn submit(&self, directory: PathBuf, source: String) -> io::Result<Receiver<Message>> {
-        if source.len() > crate::editor::MAX_SOURCE_BYTES || source.trim().is_empty() || source.contains('\0') {
+        if source.len() > MAX_SOURCE_BYTES || source.trim().is_empty() || source.contains('\0') {
             return Err(io::Error::other("Invalid or oversized model source"));
         }
         let (messages, result) = mpsc::sync_channel(1);
@@ -153,37 +151,10 @@ impl Drop for Worker {
     }
 }
 
-/// Validate the complete guest request before the CAD owner creates a document.
-pub fn permitted(index: usize, command: &str, params: &Value) -> bool {
-    match (index, command) {
-        (0, "solid.box") => BoxSpec::from_request(params).is_some(),
-        (1, "inspect.measure") => params.as_object().is_some_and(|v| v.is_empty()),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn only_fixed_box_then_empty_measure_is_permitted() {
-        let valid = json!({"operation":"new","body_name":"FixtureBody","length":20,"width":30,
-                           "height":40,"corner":[-10,-15,-20]});
-        assert!(permitted(0,"solid.box",&valid));
-        assert!(permitted(1,"inspect.measure",&json!({})));
-        assert!(!permitted(1,"solid.box",&valid));
-        assert!(!permitted(0,"inspect.measure",&json!({})));
-        for (key,value) in [("document",json!("original")),("targets",json!(["original"])),
-            ("operation",json!("cut")),("corner",json!([0,0,0])),("length",json!(0))] {
-            let mut invalid = valid.clone();
-            invalid[key] = value;
-            assert!(!permitted(0,"solid.box",&invalid), "{key}");
-        }
-        assert!(!permitted(0,"file.new",&json!({})));
-        assert!(!permitted(1,"inspect.measure",&json!({"document":"original"})));
-    }
 
     #[test]
     fn callback_receives_reply_and_checks_deadline() {

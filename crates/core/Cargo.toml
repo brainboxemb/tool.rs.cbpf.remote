@@ -1,0 +1,13 @@
+[package]
+name = "cbpf-remote-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+cbpf-remote-control.workspace = true
+cbpf-remote-model-execution.workspace = true
+
+[features]
+model-runtime = ["cbpf-remote-model-execution/model-runtime"]

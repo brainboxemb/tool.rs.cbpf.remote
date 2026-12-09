@@ -1,7 +1,9 @@
 //! GUI configuration and presentation. No transport operations in a frame.
 
-use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
+use cbpf_remote_core::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use eframe::egui;
+#[cfg(any(test, feature = "model-runtime"))]
+pub mod editor;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -314,14 +316,14 @@ mod tests {
     }
     #[test]
     fn create_box_unavailable_without_connection_and_failure_displayed() {
-        let (mut client, worker) = crate::connection::Worker::start().unwrap();
+        let (mut client, worker) = cbpf_remote_core::connection::Worker::start().unwrap();
         let mut view = View::default();
         view.create_box(&mut client);
         assert!(!client.pending());
         assert_eq!(client.state(), State::Disconnected);
-        view.apply(Event { id: 1, outcome: Outcome::BoxFailed(crate::connection::BoxFailure {
+        view.apply(Event { id: 1, outcome: Outcome::BoxFailed(cbpf_remote_core::connection::BoxFailure {
             step: "solid.box", document_id: Some("new-tab".into()),
-            reason: "Kernel refused".into(), disposition: crate::solidcraft::Disposition::Refused,
+            reason: "Kernel refused".into(), disposition: cbpf_remote_core::Disposition::Refused,
         }) });
         assert!(view.message.contains("solid.box"));
         assert!(view.message.contains("new-tab"));
@@ -333,7 +335,7 @@ mod tests {
     #[cfg(feature = "model-runtime")]
     #[test]
     fn editor_run_requires_connection_and_new_confirms_dirty_source() {
-        let (mut client, worker) = crate::connection::Worker::start().unwrap();
+        let (mut client, worker) = cbpf_remote_core::connection::Worker::start().unwrap();
         let mut view = View::default();
         view.run_model(&mut client);
         assert!(!client.pending());

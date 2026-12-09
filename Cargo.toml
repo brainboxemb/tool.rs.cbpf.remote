@@ -1,33 +1,23 @@
-[package]
-name = "cbpf-remote"
+[workspace]
+resolver = "3"
+members = ["apps/remote", "crates/control", "crates/model-execution", "crates/core", "crates/ui"]
+default-members = ["apps/remote"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dependencies]
-eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-
+[workspace.dependencies]
 serde_json = "=1.0.154"
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+forge_runtime = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797", default-features = false, features = ["execution"] }
+cbpf-remote-control = { path = "crates/control" }
+cbpf-remote-model-execution = { path = "crates/model-execution" }
+cbpf-remote-core = { path = "crates/core" }
+cbpf-remote-ui = { path = "crates/ui" }
 
-[workspace]
-resolver = "3"
-
-[features]
-model-runtime = ["dep:forge_runtime"]
-
-[dependencies.forge_runtime]
-package = "forge-wasmtime-probe"
-git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git"
-rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797"
-default-features = false
-features = ["execution"]
-optional = true
-
-[[example]]
-name = "runtime_consumer"
-required-features = ["model-runtime"]
-
-# Match the upstream Runtime host optimization principle. Ordinary debug is unchanged.
+# Retain the measured profile during the crate migration.
 [profile.model]
 inherits = "dev"
 opt-level = 2

@@ -1,11 +1,7 @@
-mod connection;
-mod gui;
-mod solidcraft;
+use cbpf_remote_core::connection;
+use cbpf_remote_ui as gui;
 #[cfg(feature = "model-runtime")]
-mod model_runtime;
-#[cfg(any(test, feature = "model-runtime"))]
-mod editor;
-
+use cbpf_remote_ui::editor;
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             sources
         } else {
-            vec![model_runtime::FIXED_SOURCE.into()]
+            vec![cbpf_remote_core::FIXED_SOURCE.into()]
         };
         if args.next().is_some() { return Err("Unexpected model argument".into()); }
         match connection::model_runs(connection::Config { port, token_file }, directory, sources) {

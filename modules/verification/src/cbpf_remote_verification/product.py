@@ -29,7 +29,7 @@ def test(settings: dict, binary: Path, ci: bool) -> None:
                for prefix in settings["excluded_packages"]):
             raise ValueError(f"Unexpected active dependency: {name}")
     if ci:
-        subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "src/main.rs"], check=True)
+        subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "Cargo.toml", "apps", "crates"], check=True)
     result = measured("CLI smoke", [str(binary), "--hello"], capture_output=True, timeout=30)
     if result.stdout not in (b"Hello, world!\n", b"Hello, world!\r\n") or result.stderr:
         raise ValueError("Unexpected CLI output")

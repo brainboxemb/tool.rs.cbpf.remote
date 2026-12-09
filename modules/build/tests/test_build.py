@@ -30,8 +30,8 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             try:
                 os.chdir(directory)
-                source = Path("src/gui.rs")
-                source.parent.mkdir()
+                source = Path("crates/ui/src/lib.rs")
+                source.parent.mkdir(parents=True)
                 original = b"fn main() {}\n"
                 source.write_bytes(original)
                 with patch("cbpf_remote_build.build.measured", side_effect=[None, ValueError("rebuild failed")]):

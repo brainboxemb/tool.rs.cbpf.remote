@@ -6,8 +6,8 @@ use std::{
     path::{Path, PathBuf}, sync::atomic::{AtomicU64, Ordering},
 };
 
-pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
-pub const EXAMPLE: &str = include_str!("../examples/model.py");
+pub use cbpf_remote_core::MAX_SOURCE_BYTES;
+pub const EXAMPLE: &str = include_str!("../../../examples/model.py");
 static TEMP_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug)]

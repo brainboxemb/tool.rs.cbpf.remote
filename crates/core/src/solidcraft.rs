@@ -1,17 +1,10 @@
-//! Connection to the SolidCraft desktop control channel.
+//! CAD command sequences and authorization. Transport belongs to the control crate.
 
+use cbpf_remote_control::Connection as Transport;
 use serde_json::{Value, json};
 use std::fmt;
-use std::io::{self, BufRead, BufReader, Write};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
+use std::io;
 use std::time::{Duration, Instant};
-
-const TIMEOUT: Duration = Duration::from_secs(2);
-const MAX_REPLY: usize = 1024 * 1024;
-
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Disposition {
@@ -64,42 +57,6 @@ impl BoxResult {
     }
 }
 
-#[derive(Debug)]
-struct ExchangeFailure {
-    error: io::Error,
-    sent: bool,
-    refused: bool,
-}
-
-impl ExchangeFailure {
-    fn before(error: io::Error) -> Self {
-        Self { error, sent: false, refused: false }
-    }
-    fn after(error: io::Error) -> Self {
-        Self { error, sent: true, refused: false }
-    }
-    fn refusal(error: io::Error) -> Self {
-        Self { error, sent: true, refused: true }
-    }
-}
-
-fn safe_text(text: &str, token: &str) -> String {
-    // ASCII hexadecimal tokens are compared case-insensitively without
-    // changing the byte offsets of non-ASCII text.
-    let text: String = text.chars().filter(|c| !c.is_control()).collect();
-    let lower = text.to_ascii_lowercase();
-    let secret = token.to_ascii_lowercase();
-    let mut result = String::new();
-    let mut from = 0;
-    for (offset, _) in lower.match_indices(&secret) {
-        result.push_str(&text[from..offset]);
-        result.push_str("[redacted]");
-        from = offset + secret.len();
-    }
-    result.push_str(&text[from..]);
-    result.chars().take(240).collect()
-}
-
 fn failure(step: &'static str, id: Option<&str>, reason: impl Into<String>,
            disposition: Disposition) -> BoxFailure {
     BoxFailure { step, document_id: id.map(str::to_owned), reason: reason.into(), disposition }
@@ -143,61 +100,17 @@ impl BoxStep {
 }
 
 pub struct Connection {
-    stream: Option<BufReader<TcpStream>>,
-    token: String,
-    authenticated: bool,
-    next_id: u64,
-    timeout: Duration,
+    transport: Transport,
 }
 
 impl Connection {
     pub fn connect(port: u16, token: String) -> io::Result<Self> {
-        Self::connect_with_timeout(port, token, TIMEOUT)
+        Ok(Self { transport: Transport::connect(port, token)? })
     }
 
-    fn connect_with_timeout(port: u16, token: String, timeout: Duration) -> io::Result<Self> {
-        if port == 0 || token.len() < 32 || token.len() > 128
-            || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(invalid("Invalid control port or token"));
-        }
-        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        let socket = TcpStream::connect_timeout(&address.into(), timeout)?;
-        socket.set_nodelay(true)?;
-        Ok(Self {
-            stream: Some(BufReader::new(socket)),
-            token,
-            authenticated: false,
-            next_id: 1,
-            timeout,
-        })
-    }
+    pub fn revision(&mut self) -> io::Result<Value> { self.transport.revision() }
 
-    pub fn revision(&mut self) -> io::Result<Value> {
-        self.call("document.revision", json!({}))
-    }
-
-    pub fn documents(&mut self) -> io::Result<Value> {
-        self.call("engine.execute", json!({"command": "document.list", "params": {}}))
-    }
-
-    fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
-        self.exchange(method, params, self.timeout).map_err(|error| error.error)
-    }
-
-    #[cfg(test)]
-    fn execute(&mut self, command: &str, params: Value, document: Option<&str>,
-               timeout: Duration) -> io::Result<Value> {
-        self.execute_request(command, params, document, timeout).map_err(|error| error.error)
-    }
-
-    fn execute_request(&mut self, command: &str, params: Value, document: Option<&str>,
-                       timeout: Duration) -> Result<Value, ExchangeFailure> {
-        let mut request = json!({"command": command, "params": params});
-        if let Some(id) = document {
-            request["document"] = json!(id);
-        }
-        self.exchange("engine.execute", request, timeout)
-    }
+    pub fn documents(&mut self) -> io::Result<Value> { self.transport.documents() }
 
     fn box_call(&mut self, step: BoxStep, params: Value, id: Option<&str>,
                 stopped: &impl Fn() -> bool, model_timeout: Duration) -> Result<Value, BoxFailure> {
@@ -205,8 +118,8 @@ impl Connection {
             return Err(failure(step.name(), id, "Worker stopping", Disposition::NotSent));
         }
         let target = if step.targeted() { id } else { None };
-        let timeout = if step.writes() { model_timeout } else { self.timeout };
-        self.execute_request(step.command(), params, target, timeout).map_err(|error| {
+        let timeout = if step.writes() { model_timeout } else { self.transport.read_timeout() };
+        self.transport.execute_request(step.command(), params, target, timeout).map_err(|error| {
             let disposition = if !error.sent { Disposition::NotSent }
                 else if error.refused { Disposition::Refused }
                 else if step.writes() { Disposition::WriteOutcomeUnknown }
@@ -222,9 +135,9 @@ impl Connection {
         if stopped() || remaining.is_zero() {
             return Err(failure(step.name(), id, "Worker stopped or callback deadline reached", Disposition::NotSent));
         }
-        let limit = if step.writes() { Duration::from_secs(10) } else { self.timeout };
+        let limit = if step.writes() { Duration::from_secs(10) } else { self.transport.read_timeout() };
         let target = if step.targeted() { id } else { None };
-        self.execute_request(step.command(), params, target, remaining.min(limit)).map_err(|error| {
+        self.transport.execute_request(step.command(), params, target, remaining.min(limit)).map_err(|error| {
             let disposition = if !error.sent { Disposition::NotSent }
                 else if error.refused { Disposition::Refused }
                 else if step.writes() { Disposition::WriteOutcomeUnknown }
@@ -237,7 +150,7 @@ impl Connection {
     pub fn run_model(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf, source: String,
                        stopped: impl Fn() -> bool) -> Result<Value, BoxFailure> {
         let result = self.model_sequence(worker, directory, source, &stopped);
-        if result.is_err() { self.stream.take(); }
+        if result.is_err() { self.transport.close(); }
         result
     }
 
@@ -253,8 +166,8 @@ impl Connection {
     #[cfg(feature = "model-runtime")]
     fn model_messages(&mut self, receiver: std::sync::mpsc::Receiver<crate::model_runtime::Message>,
                       clock: Instant, stopped: &impl Fn() -> bool) -> Result<Value, BoxFailure> {
-        use crate::model_runtime::{BoxSpec, Message, permitted};
-        use forge_runtime::HandlerError;
+        use crate::model_runtime::Message;
+        use crate::model_request::{BoxSpec, permitted};
         use std::sync::mpsc::RecvTimeoutError;
         let mut document: Option<String> = None;
         let mut before = Vec::new();
@@ -276,7 +189,7 @@ impl Connection {
                 Ok(Message::Finished(result)) => {
                     if let Some(error) = first_error { return Err(error); }
                     break result.map_err(|reason| failure("CBPF execution", document.as_deref(),
-                        safe_text(&reason, &self.token), Disposition::VerificationFailed))?;
+                        self.transport.safe_reason(&reason), Disposition::VerificationFailed))?;
                 }
                 Ok(Message::Callback(call)) => {
                     let result = (|| {
@@ -300,9 +213,7 @@ impl Connection {
                                 .clone();
                             let created = self.model_call(BoxStep::CreateDocument, json!({"name":"CBPF Model","new_tab":true}),
                                 None, call.deadline, stopped)?;
-                            let id = created["document_id"].as_str().filter(|id| !id.is_empty() && id.len() <= 240
-                                && !id.chars().any(char::is_control)
-                                && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase())
+                            let id = created["document_id"].as_str().filter(|id| self.transport.valid_document_id(id)
                                 && !before.iter().any(|row| row["document_id"].as_str() == Some(id)))
                                 .ok_or_else(|| failure(BoxStep::CreateDocument.name(), None,
                                     "Invalid or existing document ID", Disposition::WriteOutcomeUnknown))?;
@@ -334,7 +245,7 @@ impl Connection {
                         Err(error) => {
                             let reason = error.to_string();
                             first_error.get_or_insert(error);
-                            let _ = call.reply.send(Err(HandlerError::Failed(reason)));
+                            let _ = call.reply.send(Err(reason));
                         }
                     }
                 }
@@ -373,7 +284,7 @@ impl Connection {
                               model_timeout: Duration) -> Result<BoxResult, BoxFailure> {
         let result = self.box_sequence(&stopped, model_timeout);
         if result.is_err() {
-            self.stream.take();
+            self.transport.close();
         }
         result
     }
@@ -389,9 +300,7 @@ impl Connection {
         let created = self.box_call(BoxStep::CreateDocument, json!({"name": "CBPF Box", "new_tab": true}),
                                     None, stopped, model_timeout)?;
         let new_ms = clock.elapsed().as_secs_f64() * 1000.0;
-        let id = created["document_id"].as_str().filter(|id| !id.is_empty() && id.len() <= 240
-            && !id.chars().any(char::is_control)
-            && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase()))
+        let id = created["document_id"].as_str().filter(|id| self.transport.valid_document_id(id))
             .ok_or_else(|| failure(BoxStep::CreateDocument.name(), None, "Invalid new document ID", Disposition::WriteOutcomeUnknown))?;
         if rows.iter().any(|row| row["document_id"].as_str() == Some(id)) {
             return Err(failure(BoxStep::CreateDocument.name(), None, "SolidCraft did not create a new document", Disposition::WriteOutcomeUnknown));
@@ -432,69 +341,6 @@ impl Connection {
             new_ms, blank_ms, box_ms, measure_ms, total_ms: started.elapsed().as_secs_f64() * 1000.0 })
     }
 
-    fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
-        // A failed exchange closes the socket. Never resend a request automatically.
-        let mut stream = self.stream.take().ok_or_else(|| ExchangeFailure::before(invalid("Connection closed")))?;
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).ok_or_else(|| ExchangeFailure::before(invalid("Request ID exhausted")))?;
-        let mut request = json!({"id": id, "method": method, "params": params});
-        if !self.authenticated {
-            request["token"] = json!(self.token);
-        }
-        let deadline = Instant::now() + timeout;
-        stream.get_ref().set_write_timeout(Some(timeout)).map_err(ExchangeFailure::before)?;
-        let mut line = serde_json::to_vec(&request).map_err(|_| ExchangeFailure::before(invalid("Invalid request")))?;
-        line.push(b'\n');
-        stream.get_mut().write_all(&line).map_err(ExchangeFailure::after)?;
-
-        let mut reply = Vec::new();
-        loop {
-            let remaining = deadline.checked_duration_since(Instant::now())
-                .filter(|duration| !duration.is_zero())
-                .ok_or_else(|| ExchangeFailure::after(io::Error::new(io::ErrorKind::TimedOut, "Control reply timed out")))?;
-            stream.get_ref().set_read_timeout(Some(remaining)).map_err(ExchangeFailure::after)?;
-            let buffer = stream.fill_buf().map_err(ExchangeFailure::after)?;
-            if buffer.is_empty() {
-                return Err(ExchangeFailure::after(invalid("Control connection ended before reply")));
-            }
-            let end = buffer.iter().position(|byte| *byte == b'\n');
-            let count = end.map_or(buffer.len(), |index| index + 1);
-            if reply.len() + count > MAX_REPLY {
-                return Err(ExchangeFailure::after(invalid("Control reply exceeds 1 MiB")));
-            }
-            reply.extend_from_slice(&buffer[..count]);
-            stream.consume(count);
-            if end.is_some() {
-                break;
-            }
-        }
-        let response: Value = serde_json::from_slice(&reply)
-            .map_err(|_| ExchangeFailure::after(invalid("Malformed control reply")))?;
-        // Authentication refusal can omit the request ID.
-        if !self.authenticated && response["ok"] == false && response["error"].as_str()
-            .is_some_and(|error| error.starts_with("unauthorized")) {
-            return Err(ExchangeFailure::refusal(io::Error::new(io::ErrorKind::PermissionDenied, "Control authentication refused")));
-        }
-        if response["id"].as_u64() != Some(id) {
-            return Err(ExchangeFailure::after(invalid("Unexpected control reply ID")));
-        }
-        if response["ok"] == false {
-            let reason = if self.authenticated {
-                let text = response["error"].as_str().unwrap_or("No error reason supplied");
-                format!("SolidCraft refused the request: {}", safe_text(text, &self.token))
-            } else {
-                "SolidCraft refused the request".into()
-            };
-            return Err(ExchangeFailure::refusal(invalid(&reason)));
-        }
-        if response["ok"] != true {
-            return Err(ExchangeFailure::after(invalid("Invalid control reply status")));
-        }
-        let result = response.get("result").cloned().ok_or_else(|| ExchangeFailure::after(invalid("Missing control result")))?;
-        self.authenticated = true;
-        self.stream = Some(stream);
-        Ok(result)
-    }
 }
 
 fn is_expected_box(measurement: &Value) -> bool {
@@ -519,7 +365,9 @@ fn is_box_at(measurement: &Value, min: [f64;3], max: [f64;3]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+    const TIMEOUT: Duration = Duration::from_secs(2);
     use std::thread;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
@@ -543,66 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn reuses_authenticated_connection() {
-        let (port, worker) = server(|mut stream| {
-            let first = request(&mut stream);
-            assert_eq!(first, json!({"id": 1, "method": "document.revision", "params": {}, "token": TOKEN}));
-            writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": true, "result": {"revision": 7}})).unwrap();
-            let second = request(&mut stream);
-            assert_eq!(second, json!({"id": 2, "method": "engine.execute", "params": {"command": "document.list", "params": {}}}));
-            writeln!(stream.get_mut(), "{}", json!({"id": 2, "ok": true, "result": {"documents": []}})).unwrap();
-        });
-        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        assert_eq!(client.revision().unwrap()["revision"], 7);
-        assert_eq!(client.documents().unwrap()["documents"], json!([]));
-        worker.join().unwrap();
-    }
-
-    fn fails(reply: Vec<u8>, expected: &str) {
-        let (port, worker) = server(move |mut stream| {
-            request(&mut stream);
-            let _ = stream.get_mut().write_all(&reply);
-        });
-        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        let error = client.revision().unwrap_err().to_string();
-        assert!(error.contains(expected), "{error}");
-        assert!(!error.contains(TOKEN));
-        assert_eq!(client.revision().unwrap_err().to_string(), "Connection closed");
-        worker.join().unwrap();
-    }
-
-    #[test]
-    fn rejects_authentication_without_leaking_token() {
-        fails(format!("{{\"ok\":false,\"error\":\"unauthorized: {TOKEN}\"}}\n").into_bytes(),
-              "authentication refused");
-    }
-
-    #[test]
-    fn rejects_wrong_id() {
-        fails(b"{\"id\":2,\"ok\":true,\"result\":{}}\n".to_vec(), "reply ID");
-    }
-
-    #[test]
-    fn rejects_malformed_reply() {
-        fails(b"not JSON\n".to_vec(), "Malformed");
-    }
-
-    #[test]
-    fn rejects_tool_error() {
-        fails(b"{\"id\":1,\"ok\":false,\"error\":\"failed\"}\n".to_vec(), "refused");
-    }
-
-    #[test]
-    fn rejects_oversized_reply() {
-        fails(vec![b'x'; MAX_REPLY + 1], "exceeds");
-    }
-
-    #[test]
-    fn rejects_disconnect() {
-        fails(Vec::new(), "ended before reply");
-    }
-
-    #[test]
     fn box_measurement_requires_closed_body_and_all_dimensions() {
         let mut measure = json!({"body_count": 1, "bodies": [{"closed": true, "volume_mm3": 24000,
             "bbox": {"min": [0,0,0], "max": [20,30,40]}}]});
@@ -611,36 +399,6 @@ mod tests {
         assert!(!is_expected_box(&measure));
     }
 
-    #[test]
-    fn failed_targeted_write_is_not_retried() {
-        let (port, worker) = server(|mut stream| {
-            let first = request(&mut stream);
-            assert_eq!(first, json!({"id": 1, "method": "engine.execute", "token": TOKEN,
-                "params": {"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
-                    "document": "new-tab"}}));
-            writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": false, "error": "failed"})).unwrap();
-            let mut line = String::new();
-            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
-        });
-        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-        assert!(client.execute("solid.box", json!({"length": 20, "width": 30, "height": 40}),
-            Some("new-tab"), TIMEOUT).is_err());
-        assert!(client.revision().is_err());
-        worker.join().unwrap();
-    }
-
-    #[test]
-    fn times_out() {
-        let (port, worker) = server(|mut stream| {
-            request(&mut stream);
-            thread::sleep(Duration::from_millis(300));
-        });
-        let mut client = Connection::connect_with_timeout(port, TOKEN.into(), Duration::from_millis(100)).unwrap();
-        let error = client.revision().unwrap_err();
-        assert!(matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock));
-        assert!(client.revision().is_err());
-        worker.join().unwrap();
-    }
     // Exercise the real protocol without installing SolidCraft. The stub returns
     // fixed replies; the independent desktop fixture still proves actual geometry.
     #[test]
@@ -857,12 +615,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn diagnostic_redaction_removes_controls_before_matching_secret() {
-        let mixed = format!("{}\n{}", &TOKEN[..16], TOKEN[16..].to_uppercase());
-        assert_eq!(safe_text(&mixed, TOKEN), "[redacted]");
-    }
-
     #[cfg(feature = "model-runtime")]
     fn centered_parameters() -> Value {
         json!({"operation":"new","body_name":"FixtureBody","length":20,"width":30,
@@ -872,7 +624,7 @@ mod tests {
     #[cfg(feature = "model-runtime")]
     fn simulated_callback(sender: &std::sync::mpsc::SyncSender<crate::model_runtime::Message>,
                           command: &str, params: Value, deadline: Instant)
-        -> Result<Value, forge_runtime::HandlerError> {
+        -> Result<Value, String> {
         use crate::model_runtime::{Callback, Message};
         let (reply, result) = std::sync::mpsc::sync_channel(1);
         sender.send(Message::Callback(Callback { command: command.into(), params, run_id:"fixture-run".into(),

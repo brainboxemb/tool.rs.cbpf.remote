@@ -51,6 +51,15 @@ impl BoxSpec {
     }
 }
 
+/// Validate the complete guest request before the CAD owner creates a document.
+pub fn permitted(index: usize, command: &str, params: &Value) -> bool {
+    match (index, command) {
+        (0, "solid.box") => BoxSpec::from_request(params).is_some(),
+        (1, "inspect.measure") => params.as_object().is_some_and(|v| v.is_empty()),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,4 +117,23 @@ mod tests {
         wrong["body_count"] = json!(2);
         assert!(!spec.matches_measurement(&wrong));
     }
+    #[test]
+    fn only_fixed_box_then_empty_measure_is_permitted() {
+        let valid = json!({"operation":"new","body_name":"FixtureBody","length":20,"width":30,
+                           "height":40,"corner":[-10,-15,-20]});
+        assert!(permitted(0,"solid.box",&valid));
+        assert!(permitted(1,"inspect.measure",&json!({})));
+        assert!(!permitted(1,"solid.box",&valid));
+        assert!(!permitted(0,"inspect.measure",&json!({})));
+        for (key,value) in [("document",json!("original")),("targets",json!(["original"])),
+            ("operation",json!("cut")),("corner",json!([0,0,0])),("length",json!(0))] {
+            let mut invalid = valid.clone();
+            invalid[key] = value;
+            assert!(!permitted(0,"solid.box",&invalid), "{key}");
+        }
+        assert!(!permitted(0,"file.new",&json!({})));
+        assert!(!permitted(1,"inspect.measure",&json!({"document":"original"})));
+    }
+
+
 }
