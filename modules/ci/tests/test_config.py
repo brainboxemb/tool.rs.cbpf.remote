@@ -159,7 +159,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(matrix(self.config, ordinary)[0]["binary"], "target/debug/cbpf-remote")
         runtime = self.hosted(["src/gui.rs"])
         self.assertEqual(runtime["configuration"], "runtime")
-        self.assertEqual(matrix(self.config, runtime)[0]["binary"], "target/model/cbpf-remote")
+        self.assertEqual(matrix(self.config, runtime)[0]["binary"], "target/debug/cbpf-remote")
         self.assertEqual(matrix(self.config, runtime)[0]["configuration"], "runtime")
 
     def test_ui_build_configuration_without_guest_execution(self):

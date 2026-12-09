@@ -10,7 +10,7 @@ The I012 development checkpoint supports one centered Box, source-file editing a
 cargo build --locked -p cbpf-remote
 cargo test --locked -p cbpf-remote-control
 cargo test --locked --workspace
-cargo build --locked --profile model -p cbpf-remote --features cbpf-remote/model-runtime
+cargo build --locked -p cbpf-remote --features cbpf-remote/model-runtime
 ```
 
 The feature-enabled application requires the exact qualified guest and manifest; see [build instructions](docs/build.md). The feature-off application supports the fixed TCP test box without the engine.

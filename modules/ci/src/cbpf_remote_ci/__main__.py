@@ -174,7 +174,7 @@ def main():
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
     if os.name == "nt" and {"runtime", "gui", "control"}.issubset(tasks):
-        windows_test_package(head, settings["runtime"], binary)
+        windows_test_package(head, settings["runtime"], binary, selected["profile"])
 
 
 if __name__ == "__main__":

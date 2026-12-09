@@ -30,8 +30,8 @@ Write a report after every work session. A report records results, not intended 
 | [I011-03](I011-03.md) | Actual CBPF geometry on both platforms; merged, DEV pending |
 | [I011-04](I011-04.md) | Final DEV acceptance passed on both platforms |
 | [I012-01](I012-01.md) | Minimal editor focused verification passed; final test package pending |
-
 | [I012-02](I012-02.md) | Dated review correction and automated acceptance evidence |
+| [I012a-01](I012a-01.md) | Single build and independent crates; first cache run |
 
 ## Report format
 

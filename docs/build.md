@@ -9,10 +9,10 @@ Use the repository Rust toolchain, one workspace and its committed Cargo.lock. R
 | Feature-off application | `cargo build --locked -p cbpf-remote` |
 | Communication only | `cargo test --locked -p cbpf-remote-control` |
 | Feature-off workspace tests | `cargo test --locked --workspace` |
-| Editor application with Runtime | `cargo build --locked --profile model -p cbpf-remote --features cbpf-remote/model-runtime` |
-| Runtime-enabled workspace tests | `cargo test --locked --workspace --profile model --features cbpf-remote/model-runtime` |
+| Editor application with Runtime | `cargo build --locked -p cbpf-remote --features cbpf-remote/model-runtime` |
+| Runtime-enabled workspace tests | `cargo test --locked --workspace --features cbpf-remote/model-runtime` |
 
-The Runtime-enabled executable is in target/model; the feature-off executable is in target/debug. Windows appends .exe. The model profile currently uses opt-level 2, no debug information. Profile optimization is still being evaluated in I012a.
+Both configurations use target/debug; build the desired feature selection before running. Windows appends .exe. The candidate dev profile optimizes dependencies at level 2 without debug information; local crates use level 0 and line tables. I012a measures this candidate before acceptance.
 
 The [application crate diagram](architecture/application-crates.md) defines dependency boundaries.
 

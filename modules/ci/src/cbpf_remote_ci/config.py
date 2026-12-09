@@ -45,7 +45,7 @@ def read_config(root: Path) -> dict:
     if set(configurations) != {"ordinary", "runtime"}:
         raise ValueError("Invalid application build configurations")
     for name, settings in configurations.items():
-        if settings["profile"] != ("debug" if name == "ordinary" else "model"):
+        if settings["profile"] != "debug":
             raise ValueError("Invalid application profile")
         if settings["command"][:3] != ["cargo", "build", "--locked"] or settings["test_command"][:3] != ["cargo", "test", "--locked"]:
             raise ValueError("Invalid application build or test command")

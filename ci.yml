@@ -62,10 +62,10 @@ actions:
         tree_args: [-p, cbpf-remote]
         excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
       runtime:
-        profile: model
-        command: [cargo, build, --locked, --profile, model, -p, cbpf-remote, --features, cbpf-remote/model-runtime]
-        reference_command: [cargo, build, --locked, --profile, model, -p, cbpf-remote, -p, cbpf-remote-model-execution, --features, 'cbpf-remote/model-runtime,cbpf-remote-model-execution/model-runtime', --bin, cbpf-remote, --example, runtime_consumer]
-        test_command: [cargo, test, --locked, --workspace, --profile, model, --features, cbpf-remote/model-runtime]
+        profile: debug
+        command: [cargo, build, --locked, -p, cbpf-remote, --features, cbpf-remote/model-runtime]
+        reference_command: [cargo, build, --locked, -p, cbpf-remote, -p, cbpf-remote-model-execution, --features, 'cbpf-remote/model-runtime,cbpf-remote-model-execution/model-runtime', --bin, cbpf-remote, --example, runtime_consumer]
+        test_command: [cargo, test, --locked, --workspace, --features, cbpf-remote/model-runtime]
         tree_args: [-p, cbpf-remote, --features, cbpf-remote/model-runtime]
         excluded_packages: [wgpu, rustpython]
   runtime:

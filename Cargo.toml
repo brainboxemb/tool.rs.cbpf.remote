@@ -17,8 +17,12 @@ cbpf-remote-model-execution = { path = "crates/model-execution" }
 cbpf-remote-core = { path = "crates/core" }
 cbpf-remote-ui = { path = "crates/ui" }
 
-# Retain the measured profile during the crate migration.
-[profile.model]
-inherits = "dev"
+# Optimize external dependencies, not every application edit.
+# I012a candidate: compare measured initialization and build time before acceptance.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
 opt-level = 2
-debug = 0
+debug = false

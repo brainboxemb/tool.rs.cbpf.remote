@@ -16,7 +16,7 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def windows_test_package(checkout, settings, product):
+def windows_test_package(checkout, settings, product, profile):
     started = time.monotonic()
     evidence = json.loads((EVIDENCE / "runtime-check.json").read_text(encoding="utf-8"))
     geometry = json.loads((EVIDENCE / "runtime-cad-check.json").read_text(encoding="utf-8"))
@@ -42,7 +42,7 @@ def windows_test_package(checkout, settings, product):
             raise ValueError("Packaged executable did not start")
         provenance = {"checkout": checkout, "runtime_revision": settings["revision"],
                       "cbpf_revision": settings["cbpf_revision"], "guest_sha256": settings["guest_sha256"],
-                      "solidcraft": "0.57.0", "profile": "model", "manual_test": "pending"}
+                      "solidcraft": "0.57.0", "profile": profile, "manual_test": "pending"}
         (root / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
         paths = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS.txt").write_text("".join(

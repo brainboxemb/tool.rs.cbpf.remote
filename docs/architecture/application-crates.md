@@ -36,7 +36,7 @@ cargo test --locked --workspace
 Test the Runtime-enabled workspace:
 
 ```sh
-cargo test --locked --workspace --profile model --features cbpf-remote/model-runtime
+cargo test --locked --workspace --features cbpf-remote/model-runtime
 ```
 
 The root CI settings select a single application build. For source-only changes, Cargo metadata selects the changed crates and their reverse dependencies. GUI-only changes test UI and app, not the independent communication/Runtime unit tests. Shared configuration, unknown paths and full runs select every crate. The GUI product still includes Runtime, but its guest execution check and reference example build are not selected for a GUI-only change. Standard Cargo dependency invalidation and linking still apply. A change to UI should not compile unchanged control or model-execution with an existing matching target. Measure this rather than assuming it.
