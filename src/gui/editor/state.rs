@@ -76,7 +76,12 @@ impl Editor {
     pub(in crate::gui) fn text(&self) -> &str { &self.current().text }
     pub(in crate::gui) fn set_text(&mut self, text: String) { self.current_mut().text = text; }
     pub(in crate::gui) fn dirty(&self) -> bool { self.current().dirty() }
-    pub(in crate::gui) fn any_dirty(&self) -> bool { self.tabs.iter().any(Tab::dirty) }
+    pub(in crate::gui) fn dirty_count(&self) -> usize { self.tabs.iter().filter(|tab| tab.dirty()).count() }
+    pub(in crate::gui) fn any_dirty(&self) -> bool { self.dirty_count() != 0 }
+    pub(in crate::gui) fn tab_count(&self) -> usize { self.tabs.len() }
+    pub(in crate::gui) fn contains_dirty_source(&self, text: &str) -> bool {
+        self.tabs.iter().any(|tab| tab.dirty() && tab.text == text)
+    }
 
     fn allocate(&mut self) -> Result<u64, String> {
         let id = self.next_id;

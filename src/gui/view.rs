@@ -49,9 +49,12 @@ impl View {
     }
 
     pub(super) fn submit(&mut self, client: &mut Client, command: Command) {
-        self.run_source = None;
         self.message = match client.submit(command) {
-            Ok(_) => String::new(),
+            Ok(_) => {
+                self.run_source = None;
+                self.model_result = None;
+                String::new()
+            }
             Err(error) => error.to_string(),
         };
     }
@@ -155,10 +158,14 @@ impl View {
         self.editor.notice = self.editor.close_active().err().unwrap_or_default();
     }
 
-    fn can_edit(&self, client: &Client) -> bool {
+    fn modal_open(&self) -> bool {
         #[cfg(not(windows))]
-        if self.path_prompt.is_some() { return false; }
-        !self.close_prompt && !self.settings_open && !client.pending()
+        if self.path_prompt.is_some() { return true; }
+        self.close_prompt || self.settings_open
+    }
+
+    fn can_edit(&self, client: &Client) -> bool {
+        !self.modal_open() && !client.pending()
     }
 
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
@@ -171,9 +178,9 @@ impl View {
 
         if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
 
         egui::Panel::top("workbench-toolbar").resizable(false).show(root, |ui| {
@@ -192,7 +199,7 @@ impl View {
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Tools", |ui| {
-                    if ui.button("Connection settings…").clicked() {
+                    if ui.add_enabled(!self.modal_open(), egui::Button::new("Connection settings…")).clicked() {
                         self.settings_open = true; ui.close();
                     }
                 });
@@ -207,17 +214,17 @@ impl View {
                 });
                 ui.separator();
                 let state = client.state();
-                if ui.add_enabled(matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
+                if ui.add_enabled(!self.modal_open() && matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
                     self.connect(client);
                 }
-                if ui.add_enabled(matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
+                if ui.add_enabled(!self.modal_open() && matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
                     self.submit(client, Command::Disconnect);
                 }
                 if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
                     egui::Button::new("Run")).clicked() {
                     self.run_model(client);
                 }
-                if ui.button("Settings…").clicked() { self.settings_open = true; }
+                if ui.add_enabled(!self.modal_open(), egui::Button::new("Settings…")).clicked() { self.settings_open = true; }
             });
         });
 
@@ -235,7 +242,7 @@ impl View {
             let mut open = true;
             egui::Window::new("Connection settings").id(egui::Id::new("remote-settings"))
                 .open(&mut open).collapsible(false).show(&ctx, |ui| {
-                    self.draw_connection(ui, client);
+                    ui.add_enabled_ui(!self.close_prompt, |ui| self.draw_connection(ui, client));
                     ui.separator();
                     ui.label("Bundled RustPython and CBPF");
                     ui.label("Trusted local source — not a sandbox");
@@ -251,7 +258,8 @@ impl View {
                 .show(&ctx, |ui| {
                     ui.label("Enter the full Python filename");
                     ui.text_edit_singleline(&mut path);
-                    accepted = ui.add_enabled(!path.trim().is_empty(), egui::Button::new(if save { "Save" } else { "Open" })).clicked();
+                    accepted = ui.add_enabled(!self.close_prompt && !client.pending() && !path.trim().is_empty(),
+                        egui::Button::new(if save { "Save" } else { "Open" })).clicked();
                 });
             if accepted {
                 if save && PathBuf::from(&path).exists() && path != self.editor.path() {

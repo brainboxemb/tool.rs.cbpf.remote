@@ -99,8 +99,10 @@ impl Smoke {
                     2 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
-                        if !view.editor.dirty() {
-                            eprintln!("GUI model smoke lost unsaved source");
+                        if !view.editor.dirty() || view.editor.tab_count() != 2
+                            || view.editor.dirty_count() != 2
+                            || !view.editor.contains_dirty_source("# unsaved first tab") {
+                            eprintln!("GUI model smoke lost independent unsaved source tabs");
                         } else {
                             println!("{}", json!({
                                 "document_id": result.document_id,
@@ -109,7 +111,10 @@ impl Smoke {
                                 "native_calls": result.native_calls,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
                                 "total_ms": result.elapsed.as_secs_f64() * 1000.0,
-                                "unsaved_source": true
+                                "unsaved_source": true,
+                                "source_tabs": view.editor.tab_count(),
+                                "dirty_source_tabs": view.editor.dirty_count(),
+                                "background_source_preserved": true
                             }));
                             self.completed.set(true);
                         }
