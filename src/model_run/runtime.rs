@@ -21,7 +21,7 @@ impl ModelRuntime {
         let worker = runtime.join(if cfg!(windows) { "cbpf-model-worker.exe" } else { "cbpf-model-worker" });
         let stdlib = runtime.join("Lib");
         let cbpf = runtime.join("cbpf");
-        for required in [&worker, &stdlib.join("encodings/__init__.py"), &cbpf.join("src/cbpf/__init__.py")] {
+        for required in [&worker, &stdlib.join("encodings").join("__init__.py"), &cbpf.join("src").join("cbpf").join("__init__.py")] {
             if !required.is_file() {
                 return Err(format!("Incomplete CBPF Remote package: missing {}. Extract the complete archive.",
                     required.display()));
@@ -48,8 +48,8 @@ mod tests {
         let root = Directory(std::env::temp_dir().join(format!("CBPF relocated test {} {stamp}", std::process::id())));
         let runtime = root.0.join("runtime");
         let worker = runtime.join(if cfg!(windows) { "cbpf-model-worker.exe" } else { "cbpf-model-worker" });
-        let encodings = runtime.join("Lib/encodings/__init__.py");
-        let library = runtime.join("cbpf/src/cbpf/__init__.py");
+        let encodings = runtime.join("Lib").join("encodings").join("__init__.py");
+        let library = runtime.join("cbpf").join("src").join("cbpf").join("__init__.py");
         for (index, required) in [&worker, &encodings, &library].iter().enumerate() {
             let error = ModelRuntime::at(&root.0).err().unwrap();
             assert!(error.contains("Incomplete CBPF Remote package"));
