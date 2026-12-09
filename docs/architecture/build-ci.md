@@ -23,7 +23,7 @@ Status: I005 design, implementation in I006, module and platform alignment in I0
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
 
-Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
+Use three project-specific Python packages and one Cargo workspace. See [application crates](application-crates.md) for enforced Rust package boundaries. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
 ### Existing repositories
 

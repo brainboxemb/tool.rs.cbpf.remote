@@ -12,6 +12,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_build.test_package import windows_test_package
+from cbpf_remote_build.workspace import check as check_workspace
 from cbpf_remote_verification.product import test
 from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
@@ -67,7 +68,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip", "workspace-dependencies.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -125,6 +126,7 @@ def main():
     settings = config["actions"]
 
     def compile_product():
+        check_workspace()
         build(selected, "performance" in tasks)
         plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         write_json("build-plan.json", plan)
