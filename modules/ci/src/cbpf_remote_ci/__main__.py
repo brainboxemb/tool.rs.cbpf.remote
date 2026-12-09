@@ -68,7 +68,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip", "workspace-dependencies.json", "rebuild-check.json"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip", "workspace-dependencies.json", "rebuild-check.json", "application-build.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -85,6 +85,8 @@ def main():
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
         "platform": platform.platform(), "python": platform.python_version(),
+        "cargo_cache_hit": os.getenv("CBPF_CARGO_CACHE_HIT") or None,
+        "cargo_incremental": os.getenv("CARGO_INCREMENTAL") or "profile default",
     }
     try:
         config = read_config(Path.cwd())

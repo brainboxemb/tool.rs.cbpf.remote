@@ -154,4 +154,5 @@ def matrix(config, resolved):
     profile = config["actions"]["build"]["configurations"][resolved["configuration"]]["profile"]
     return [{"platform": name, **config["runners"][name],
              "binary": config["runners"][name]["binary"].replace("target/debug/", f"target/{profile}/"),
-             "configuration": resolved["configuration"]} for name in resolved["platforms"]]
+             "configuration": resolved["configuration"], "profile": profile,
+             "has_build": "build" in resolved["tasks"]} for name in resolved["platforms"]]

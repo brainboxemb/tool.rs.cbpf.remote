@@ -35,10 +35,28 @@ def measured(label, command, **kwargs):
 
 def build(settings: dict, benchmark: bool = False) -> None:
     warm_target = Path("target", settings.get("profile", "debug"), "deps").exists()
-    command = [*settings["command"], "--timings"] if benchmark else settings["command"]
-    measured("Application build (existing target)" if warm_target else "Application build (empty target)", command)
-    if benchmark:
-        shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
+    label = "Application build (existing target)" if warm_target else "Application build (empty target)"
+    if not benchmark:
+        measured(label, settings["command"])
+        return
+    command = [*settings["command"], "--timings", "--verbose", "--color", "never"]
+    observation = cargo_observation(label, command)
+    (EVIDENCE / "application-build.json").write_text(
+        json.dumps(observation, indent=2) + "\n", encoding="utf-8")
+    shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
+
+
+def cargo_observation(label, command):
+    started = time.monotonic()
+    try:
+        result = measured(label, command, capture_output=True, text=True, timeout=900)
+    except subprocess.CalledProcessError as error:
+        print(error.stderr or "", flush=True)
+        raise
+    compiled = re.findall(r"^\s*Compiling (\S+) v", result.stderr, re.MULTILINE)
+    fresh = re.findall(r"^\s*Fresh (\S+) v", result.stderr, re.MULTILINE)
+    print(f"{label}: compiled {compiled}; fresh packages {len(fresh)}", flush=True)
+    return {"seconds": time.monotonic() - started, "compiled": compiled, "fresh": fresh}
 
 
 def performance(settings: dict) -> None:
@@ -46,19 +64,9 @@ def performance(settings: dict) -> None:
     observations = {}
 
     def rebuild(label):
-        started = time.monotonic()
-        try:
-            result = measured(label, command, capture_output=True, text=True, timeout=900)
-        except subprocess.CalledProcessError as error:
-            print(error.stderr or "", flush=True)
-            raise
-        compiled = re.findall(r"^\s*Compiling (\S+) v", result.stderr, re.MULTILINE)
-        fresh = re.findall(r"^\s*Fresh (\S+) v", result.stderr, re.MULTILINE)
-        observations[label] = {"seconds": time.monotonic() - started,
-                               "compiled": compiled, "fresh": fresh}
+        observations[label] = cargo_observation(label, command)
         (EVIDENCE / "rebuild-check.json").write_text(
             json.dumps(observations, indent=2) + "\n", encoding="utf-8")
-        print(f"{label}: compiled {compiled}; fresh packages {len(fresh)}", flush=True)
 
     rebuild("Warm unchanged build")
     source = Path(settings.get("benchmark_source", "crates/ui/src/lib.rs"))

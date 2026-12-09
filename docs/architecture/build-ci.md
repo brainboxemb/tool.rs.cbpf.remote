@@ -147,3 +147,7 @@ I006 and I008 reports record implementation evidence. Platform selection and mod
 ## 8. Out of scope
 
 Product features, release packaging, new dependency or cache architecture, automatic rollback, catalog or library migration.
+
+## Cargo cache
+
+The hosted build uses Swatinem/rust-cache for selected product builds, keyed by configuration/profile and the action's standard compiler/OS/manifest key. Failed jobs do not save. Report exact cache hit and actual rebuilt packages, not just target presence. Workspace crate reuse is measured because checkout timestamps may invalidate cached local outputs. No cache is restored for documentation-only planning.
