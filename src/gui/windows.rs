@@ -5,7 +5,7 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
     OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::GetActiveWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 pub(super) fn choose_model(save: bool, current: &str) -> Result<Option<String>, String> {
     let filter: Vec<u16> = "Python source (*.py)\0*.py\0All files (*.*)\0*.*\0\0"

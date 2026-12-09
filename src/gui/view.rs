@@ -244,8 +244,9 @@ impl View {
                     if client.pending() {
                         ui.label("A CAD operation is running. Wait for it to finish before closing.");
                     } else {
-                        ui.label("There are unsaved source changes.");
-                        if ui.button("Discard and close").clicked() {
+                        let dirty = self.editor.dirty();
+                        ui.label(if dirty { "There are unsaved source changes." } else { "The CAD operation has finished." });
+                        if ui.button(if dirty { "Discard and close" } else { "Close" }).clicked() {
                             self.close_approved = true;
                             self.close_prompt = false;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
