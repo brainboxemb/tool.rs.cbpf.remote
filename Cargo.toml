@@ -26,3 +26,9 @@ optional = true
 [[example]]
 name = "runtime_consumer"
 required-features = ["model-runtime"]
+
+# Match the upstream Runtime host optimization principle. Ordinary debug is unchanged.
+[profile.model]
+inherits = "dev"
+opt-level = 2
+debug = 0

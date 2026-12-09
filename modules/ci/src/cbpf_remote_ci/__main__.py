@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import subprocess
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -65,8 +66,9 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
+    shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as stream:
@@ -125,12 +127,17 @@ def main():
         plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         write_json("build-plan.json", plan)
 
+    def desktop_check():
+        if "runtime" in tasks and not (EVIDENCE / "runtime-check.json").is_file():
+            raise ValueError("Runtime verification failed; model CAD check cannot run")
+        control(settings["control"], binary, args.ci, "runtime" in tasks)
+
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
         "runtime": lambda: runtime(settings["runtime"], args.ci, artifact_token),
         "gui": lambda: gui(settings["gui"], binary, args.ci),
-        "control": lambda: control(settings["control"], binary, args.ci),
+        "control": desktop_check,
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():

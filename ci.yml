@@ -54,7 +54,8 @@ actions:
     command: [cargo, test, --locked]
     excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
   runtime:
-    command: [cargo, build, --locked, --features, model-runtime, --example, runtime_consumer]
+    command: [cargo, build, --locked, --profile, model, --features, model-runtime, --bin, cbpf-remote, --example, runtime_consumer]
+    test_command: [cargo, test, --locked, --profile, model, --features, model-runtime, --bin, cbpf-remote]
     repository: brainboxemb/lib.rs.cad.forge.runtime
     revision: dbab968bc8585b8cf6a42dfb6933fabbd8b1f797
     cbpf_revision: ff4778db8c7898c5bb766b2ff242d473e50cf3be

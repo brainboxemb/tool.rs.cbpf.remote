@@ -14,7 +14,8 @@ def runtime(settings, ci, token=None):
     lock = digest((root / "Cargo.lock").read_bytes())
     # Compile before acquiring the guest so a consumer compile error is cheap.
     measured("Runtime consumer build", settings["command"], timeout=900)
-    binary = root / "target/debug/examples" / ("runtime_consumer.exe" if os.name == "nt" else "runtime_consumer")
+    measured("Runtime product tests", settings["test_command"], timeout=900)
+    binary = root / "target/model/examples" / ("runtime_consumer.exe" if os.name == "nt" else "runtime_consumer")
     with tempfile.TemporaryDirectory(prefix="cbpf-runtime-input-") as directory:
         guest = acquire(Path(directory), settings, ci, token)
         print(f"Runtime guest: {guest.origin}, SHA-256 {guest.sha256}", flush=True)
@@ -33,5 +34,8 @@ def runtime(settings, ci, token=None):
                         consumer_binary_bytes=binary.stat().st_size, cargo_lock_sha256=lock)
         (EVIDENCE / "runtime-check.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
         retain(guest, EVIDENCE / "runtime-guest")
+        product = root / "target/model" / ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")
+        evidence["model_product_binary_bytes"] = product.stat().st_size
+        (EVIDENCE / "runtime-check.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     if digest((root / "Cargo.lock").read_bytes()) != lock:
         raise ValueError("Runtime consumer changed the committed lock")

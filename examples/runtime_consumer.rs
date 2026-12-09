@@ -28,11 +28,13 @@ impl CommandHandler for Fixture {
                 && request.params["width"].as_f64() == Some(30.0)
                 && request.params["height"].as_f64() == Some(40.0)
                 && request.params["body_name"] == "FixtureBody"
-                && request.params["operation"] == "new" => json!({
+                && request.params["operation"] == "new"
+                && request.params["corner"].as_array().is_some_and(|p| p.len() == 3
+                    && p.iter().zip([-10.0,-15.0,-20.0]).all(|(v,n)| v.as_f64() == Some(n))) => json!({
                     "created_bodies": ["FixtureBody"], "changed_bodies": [],
                     "removed_bodies": [], "bodies": ["FixtureBody"]
                 }),
-            (1, "inspect.measure") if request.params.is_object() => json!({
+            (1, "inspect.measure") if request.params.as_object().is_some_and(|p| p.is_empty()) => json!({
                 "body_count": 1, "bodies": [{"name": "FixtureBody", "closed": true,
                     "volume_mm3": 24000.0, "bbox": {"min": [-10,-15,-20], "max": [10,15,20]}}]
             }),
