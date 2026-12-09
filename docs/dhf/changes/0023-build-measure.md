@@ -1,0 +1,3 @@
+# I023 independent build measurement experiment
+
+Goal: prove the worker profile remains unchanged after a GUI-only source edit. Same fresh Linux runner, exact candidate checkout and lock, separate ordinary and worker profiles. Build worker and app once cold; measure unchanged worker, GUI-only source edit, restored app, then unchanged worker again. Inspect actual Cargo fresh flags and worker SHA256; require only the app package rebuilt for GUI edit and no RustPython artifacts in ordinary app graph. No SolidCraft, CBPF source checkout, packaging, new dependency or cache. Temporary workflow and branch only; not merged or product qualification. Report compile times separately from runner setup/upload.
