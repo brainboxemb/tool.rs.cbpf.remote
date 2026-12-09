@@ -229,13 +229,31 @@ fn rustpython_actual_callback_parity() {
         "from cbpf import Box\nmodel = Box(", budget, |_,_,_| panic!("Invalid source called native handler"))
         .unwrap_err();
     assert_eq!(invalid.kind, FailureKind::Runtime);
-    // A genuine Python infinite loop must be stopped, not leave the UI waiting.
-    let timed = run_worker_fixture(worker, stdlib, "while True: pass", Duration::from_secs(2),
-        |_,_,_| panic!("Unexpected callback")).unwrap_err();
+    // Require evidence that the worker reached the loop, not merely that VM startup timed out.
+    let mut started = false;
+    let timed = run_worker_fixture(worker, stdlib,
+        "call('started', '{}')\nwhile True: pass", budget,
+        |command, params, _| {
+            assert_eq!(command, "started");
+            assert_eq!(params, &json!({}));
+            assert!(!started);
+            started = true;
+            Ok(json!({}))
+        }).unwrap_err();
+    assert!(started, "Worker never reached the infinite-loop fixture");
     assert_eq!(timed.kind, FailureKind::Timeout);
+    let recovered_model = run_embedded_model(worker, stdlib, &root,
+        "absolute_box/model.py", &source, budget, |name, params, _| {
+            if request["command"].as_str() == Some(name) && equal_ir(params, &request["params"]) {
+                Ok(response.clone())
+            } else {
+                Err("Unexpected recovery request".into())
+            }
+        }).unwrap();
+    assert_eq!(recovered_model.value["bodies"], response["created_bodies"]);
     let recovered = run_worker_fixture(worker, stdlib, "result = {'ok': True}", budget,
         |_,_,_| panic!("Unexpected callback")).unwrap();
     assert_eq!(recovered.value, json!({"ok":true}));
     println!("I023_WORKER_PARITY {}", json!({"actual_cbpf":true,"callback_timings_ms":timings,
-        "refused":true,"invalid_source":true,"timeout":true,"recovery":true}));
+        "refused":true,"invalid_source":true,"loop_started":started,"timeout":true,"model_recovery":true,"recovery":true}));
 }
