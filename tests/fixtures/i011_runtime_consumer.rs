@@ -1,0 +1,106 @@
+//! Fixed I011 consumer experiment; no arbitrary source and no real CAD transport.
+use forge_runtime::{CallContext, CommandHandler, CommandRequest, GuestIdentity, HandlerError,
+                    NoEvents, RunRequest, RunStatus, Runtime, RuntimeConfig, UNIFIED_ABI};
+use serde_json::{Value, json};
+use std::{fs, path::PathBuf, sync::mpsc::{self, Sender}, thread, time::Instant};
+
+const REV: &str = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797";
+const CBPF: &str = "ff4778db8c7898c5bb766b2ff242d473e50cf3be";
+const HASH: &str = "a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151";
+const SOURCE: &str = "from cbpf import Box\nmodel = Box(20, 30, 40, name='FixtureBody')\n";
+
+struct Fixture {
+    next: usize,
+    deny: bool,
+    seen: Sender<String>,
+}
+
+impl CommandHandler for Fixture {
+    fn call(&mut self, request: CommandRequest, context: CallContext) -> Result<Value, HandlerError> {
+        if context.remaining().is_zero() {
+            return Err(HandlerError::Timeout);
+        }
+        let _ = self.seen.send(request.command.clone());
+        if self.deny {
+            return Err(HandlerError::Denied("Fixture deliberately denies CAD".into()));
+        }
+        let result = match (self.next, request.command.as_str()) {
+            (0, "solid.box") if request.params["length"].as_f64() == Some(20.0)
+                && request.params["width"].as_f64() == Some(30.0)
+                && request.params["height"].as_f64() == Some(40.0)
+                && request.params["body_name"] == "FixtureBody"
+                && request.params["operation"] == "new" => json!({
+                    "created_bodies": ["FixtureBody"], "changed_bodies": [],
+                    "removed_bodies": [], "bodies": ["FixtureBody"]
+                }),
+            (1, "inspect.measure") if request.params.is_object() => json!({
+                "body_count": 1, "bodies": [{"name": "FixtureBody", "closed": true,
+                    "volume_mm3": 24000.0, "bbox": {"min": [-10,-15,-20], "max": [10,15,20]}}]
+            }),
+            _ => return Err(HandlerError::Denied("Unexpected fixture command or parameters".into())),
+        };
+        self.next += 1;
+        Ok(result)
+    }
+}
+
+fn one(runtime: &mut Runtime, deny: bool) -> Value {
+    let (sender, receiver) = mpsc::channel();
+    let report = runtime.run(RunRequest { source: SOURCE, correlation_id: Some("i011-fixed-box") },
+        Fixture { next: 0, deny, seen: sender }, NoEvents);
+    let commands: Vec<String> = receiver.try_iter().collect();
+    if deny {
+        assert_eq!(report.status, RunStatus::Denied, "{report:?}");
+        assert_eq!(commands, ["solid.box"]);
+        assert_eq!(report.metrics.delivered, 0);
+    } else {
+        assert!(report.completed(), "{report:?}");
+        assert_eq!(commands, ["solid.box", "inspect.measure"]);
+        assert_eq!(report.metrics.delivered, 2);
+        assert_eq!(report.guest.as_ref().unwrap()["volumes_mm3"][0].as_f64(), Some(24000.0));
+    }
+    json!({"status": report.status.as_str(), "commands": commands,
+        "duration_ms": report.duration.as_secs_f64()*1000.0,
+        "dispatched": report.metrics.dispatched, "delivered": report.metrics.delivered})
+}
+
+fn experiment(dir: PathBuf) {
+    let manifest: Value = serde_json::from_slice(&fs::read(dir.join("unified-guest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["schema"], 1);
+    assert_eq!(manifest["guest"], "forge_unified.wasm");
+    assert_eq!(manifest["identity"]["runtime_revision"], REV);
+    assert_eq!(manifest["identity"]["forge_revision"], CBPF);
+    assert_eq!(manifest["identity"]["abi"], UNIFIED_ABI);
+    assert_eq!(manifest["identity"]["sha256"], HASH);
+    assert_eq!(manifest["lock_sha256"], "fdcfb1b41c33fd0250868f42e3d8a3e67e20a362bf865e13c9c251fc80e29aa2");
+    let path = dir.join("forge_unified.wasm");
+    assert_eq!(fs::metadata(&path).unwrap().len(), 30_503_359);
+    let bytes = fs::read(path).unwrap();
+    let started = Instant::now();
+    let mut runtime = Runtime::load(&bytes, RuntimeConfig::new(GuestIdentity {
+        runtime_revision: REV.into(), forge_revision: CBPF.into(), sha256: HASH.into(), abi: UNIFIED_ABI,
+    })).unwrap();
+    let load_ms = started.elapsed().as_secs_f64()*1000.0;
+    let first = one(&mut runtime, false);
+    let repeated: Vec<Value> = (0..3).map(|_| one(&mut runtime, false)).collect();
+    let denial = one(&mut runtime, true);
+    let recovery = one(&mut runtime, false);
+    println!("I011_RUNTIME_REFERENCE {}", json!({"load_ms": load_ms, "first": first,
+        "repeated": repeated, "denial": denial, "recovery": recovery,
+        "guest_bytes": bytes.len(), "geometry": "synthetic fixture only"}));
+}
+
+fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next().expect("Use --compile-check or --guest-dir DIR");
+    if mode == "--compile-check" {
+        assert!(args.next().is_none());
+        println!("I011 direct Runtime consumer linked; guest execution not performed");
+        return;
+    }
+    assert_eq!(mode, "--guest-dir");
+    let dir = PathBuf::from(args.next().expect("guest directory"));
+    assert!(args.next().is_none());
+    thread::Builder::new().name("i011-model-experiment".into()).stack_size(32*1024*1024)
+        .spawn(move || experiment(dir)).unwrap().join().unwrap();
+}

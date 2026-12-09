@@ -14,6 +14,8 @@ The available local environment has no Cargo and cannot resolve github.com. For 
 
 First candidate [48258634019](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48258634019) fetched the exact Git dependency but failed resolution: Remote's existing lock selects getrandom 0.4.4 (ahash and jobserver); Runtime requires exactly 0.4.3. Test an explicit Cargo update -p getrandom@0.4.4 --precise 0.4.3 in the same isolated candidate. This is a proposed shared-package change, not an accepted downgrade. Review all affected identities and prove both-platform regression before integrating a changed product lock. Do not change the qualified upstream revision or hand-edit the lock.
 
+Second candidate [48259047094](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48259047094) resolved 365 packages. Relative to the existing 293-package lock it removes getrandom 0.4.4 and r-efi 7.2.0, adds 74 identities, and retains all other existing identities. Five newly added Cranelift packages resolved to 0.135.11 rather than the upstream qualified 0.135.10; request the upstream versions explicitly using Cargo update --precise. Existing shared versions (cc, find-msvc-tools, memchr, pin-project-lite, rustc-hash and zlib-rs among others) are not silently replaced; their compatibility requires a consumer check. The temporary fixture also compiles an actual fixed public Runtime consumer in an isolated target to measure link cost without changing the product lock. It does not fetch or run a guest in this compile check. The actual guest execution remains required before Part A is complete.
+
 The actual consumer experiment uses a single fixed source:
 
 ```python
