@@ -7,6 +7,69 @@ from pathlib import Path
 import re
 
 
+def observed_summary(identifier, observed):
+    """Show the measured result in the table, with raw evidence separately linked."""
+    if not observed:
+        return "No observation recorded."
+    if identifier == "APP-001":
+        manifest = observed.get("relocated_binary", {})
+        if not manifest:
+            return "Relocation evidence is missing."
+        return (f"{manifest.get('file', '?')}: {manifest.get('size_bytes', '?')} bytes. "
+                f"Standalone CAD: {manifest.get('relocated_real_cad_verified', '?')}; "
+                f"GUI copy verified: {manifest.get('relocated_gui_verified', '?')}. "
+                f"SHA256: {manifest.get('sha256', '?')}")
+    if identifier == "PY-001":
+        return (f"Frozen CBPF: {observed.get('cbpf_frozen', '?')}; frozen stdlib: "
+                f"{observed.get('stdlib_frozen', '?')}; reference IR equal: {observed.get('ir_equal', '?')}; "
+                f"elapsed: {observed.get('elapsed_ms', '?')} ms.")
+    if identifier in ("PY-002", "PY-003", "PY-004", "PY-005"):
+        return (f"{observed.get('calls', '?')} callback(s); {observed.get('source_bytes', '?')} source bytes; "
+                f"reference equal: {observed.get('reference_equal', '?')}; "
+                f"elapsed: {observed.get('elapsed_ms', '?')} ms.")
+    if identifier == "PY-006":
+        return f"Failure: {observed.get('kind', '?')}; byte limit: {observed.get('limit_bytes', '?')}."
+    if identifier == "PY-007":
+        return f"Invalid source: {observed.get('invalid', '?')}; denied callback: {observed.get('refusal', '?')}."
+    if identifier == "PY-008":
+        return (f"Loop entered: {observed.get('loop_started', '?')}; "
+                f"{observed.get('timeout', '?')} after {observed.get('timeout_ms', '?')} ms; "
+                f"recovery reference equal: {observed.get('recovery', {}).get('reference_equal', '?')}.")
+    if identifier == "CAD-001":
+        return (f"Discovery: {observed.get('automatic_discovery_verified', '?')}; wrong token refused: "
+                f"{observed.get('wrong_token_refused', '?')}; closed host refused: "
+                f"{observed.get('closed_desktop_refused', '?')}; previous geometry preserved: "
+                f"{observed.get('original_geometry_preserved', '?')}.")
+    if identifier.startswith("CAD-") or identifier == "GUI-001":
+        geometry = observed.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        result = (f"{geometry.get('body_count', '?')} body; closed: {body.get('closed', '?')}; "
+                  f"volume: {body.get('volume_mm3', '?')} mm³; "
+                  f"bounds: {bounds.get('min', '?')} to {bounds.get('max', '?')} mm; "
+                  f"independent measurement equal: {observed.get('measurement') == geometry}; "
+                  f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}; "
+                  f"source unchanged: {observed.get('source_file_unchanged', '?')}; "
+                  f"run: {observed.get('total_ms', '?')} ms.")
+        if identifier == "GUI-001":
+            result += (f" Tabs: {observed.get('source_tabs', '?')}; dirty: "
+                       f"{observed.get('dirty_source_tabs', '?')}; background preserved: "
+                       f"{observed.get('background_source_preserved', '?')}.")
+        return result
+    return str(observed)
+
+
+def requirement(identifier):
+    if identifier in ("CAD-003", "CAD-004", "CAD-005"):
+        return "I018 / I026"
+    if identifier in ("PY-005", "PY-006", "CAD-006"):
+        return "I025 / I026"
+    if identifier == "GUI-001":
+        return "I024 / I026"
+    return "I026"
+
+
 def generate(root: Path, plan: dict, tasks: dict) -> dict:
     def read(name):
         path = root / name
@@ -35,7 +98,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     def case(identifier, expected, actual, passed, source, task):
         status = "PASS" if passed else ("FAIL" if actual else "NOT RUN / NO EVIDENCE")
-        rows.append({"id": identifier, "expected": expected, "observed": actual,
+        rows.append({"id": identifier, "requirement": requirement(identifier),
+                     "expected": expected, "observed": actual,
+                     "summary": observed_summary(identifier, actual),
                      "status": status, "evidence": source, "task": task})
 
     manifest = read("portable-manifest.json")
@@ -123,7 +188,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
             individual.append({"name": name, "status": {"ok":"PASS", "FAILED":"FAIL", "ignored":"SKIP"}[result]})
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
                                  ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface.")):
-        rows.append({"id":identifier, "expected":expected, "observed":"Not manually tested",
+        rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
+                     "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
@@ -135,6 +201,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
               and required_tests <= passed_tests and not any(row["status"] == "FAIL" for row in individual)
               and all(tasks.get(k, {}).get("status") == "passed" for k in
                       ("build","test","transport","execution","cbpf-source","gui","control"))}
+    counts = {status: sum(row["status"] == status for row in rows)
+              for status in ("PASS", "FAIL", "SKIP", "NOT RUN / NO EVIDENCE")}
+    report["case_counts"] = counts
     (root / "TEST-RESULTS.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     escape = html.escape
     def pretty(value):
@@ -146,13 +215,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
             "h1,h2{color:#24364b}.PASS{color:#17643a}.FAIL{color:#a32222}</style>",
             "<h1>CBPF Remote — executable acceptance test report</h1>",
             f"<p>Automated acceptance on this platform: <strong>{'PASS' if report['automated_acceptance'] else 'INCOMPLETE / FAIL'}</strong>. Manual acceptance is separate.</p>",
-            "<h2>Executable and environment</h2><pre>"+pretty({"executable":manifest,"environment":plan})+"</pre>",
-            "<h2>Acceptance cases</h2><table><tr><th>ID</th><th>Expected result</th><th>Observed result</th><th>Status / evidence</th></tr>"]
+            f"<p>Acceptance cases: {counts['PASS']} passed, {counts['FAIL']} failed, "
+            f"{counts['SKIP']} skipped, {counts['NOT RUN / NO EVIDENCE']} without evidence.</p>",
+            "<h2>Executable and environment</h2><p>"+escape(str(plan.get("platform", "Unknown platform")))+"</p>"
+            "<details><summary>Exact executable identity and verification environment</summary><pre>"+
+            pretty({"executable":manifest,"environment":plan})+"</pre></details>",
+            "<h2>Acceptance cases</h2><table><tr><th>ID / change</th><th>Expected result</th><th>Observed result</th><th>Status / evidence</th></tr>"]
     for row in rows:
         source = row["evidence"]
         link = f"<br><a href='{escape(source, quote=True)}'>{escape(source)}</a>" if source else ""
-        page.append(f"<tr><td>{escape(row['id'])}</td><td>{escape(row['expected'])}</td>"
-                    f"<td><details><summary>Observed values</summary><pre>{pretty(row['observed'])}</pre></details></td>"
+        page.append(f"<tr><td>{escape(row['id'])}<br>{escape(row['requirement'])}</td><td>{escape(row['expected'])}</td>"
+                    f"<td>{escape(row['summary'])}<details><summary>Raw observation</summary><pre>{pretty(row['observed'])}</pre></details></td>"
                     f"<td class='{escape(row['status'])}'>{escape(row['status'])}{link}</td></tr>")
     page.append("</table><h2>Individual Rust test outcomes</h2><p><a href='rust-test-output.txt'>Raw test log</a></p><table><tr><th>Test name</th><th>Status</th></tr>")
     for row in individual:
