@@ -749,4 +749,123 @@ mod tests {
         }
         host.join().unwrap();
     }
+    fn box_command(stream: &mut BufReader<TcpStream>, id: u64, params: Value) {
+        assert_eq!(request(stream, id, "engine.execute", false)["params"], params);
+    }
+
+    fn begin_box(stream: &mut BufReader<TcpStream>) {
+        box_command(stream, 4, json!({"command": "document.list", "params": {}}));
+        reply(stream, 4, json!({"documents": [{"document_id": "test-doc", "path": null}]}));
+        box_command(stream, 5, json!({"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}));
+        reply(stream, 5, json!({"document_id": "new-tab"}));
+        box_command(stream, 6, json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}));
+        reply(stream, 6, json!({"body_count": 0, "bodies": []}));
+        box_command(stream, 7, json!({"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
+                                     "document": "new-tab"}));
+    }
+
+    fn finish_box(stream: &mut BufReader<TcpStream>) {
+        reply(stream, 7, json!({}));
+        box_command(stream, 8, json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}));
+        reply(stream, 8, json!({"body_count": 1, "bodies": [{
+            "closed": true, "volume_mm3": 24000, "bbox": {"min": [0,0,0], "max": [20,30,40]}
+        }]}));
+        box_command(stream, 9, json!({"command": "document.activate", "params": {"document_id": "new-tab"}}));
+        reply(stream, 9, json!({}));
+        box_command(stream, 10, json!({"command": "document.list", "params": {}}));
+        reply(stream, 10, json!({"documents": [{"document_id": "test-doc", "path": null},
+                                               {"document_id": "new-tab", "path": null}],
+                                "active_document_id": "new-tab", "start_page": false}));
+    }
+
+    #[test]
+    fn modeling_is_nonblocking_and_reuses_authenticated_socket() {
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (port, host) = server(move |listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            seen_tx.send(()).unwrap();
+            release_rx.recv_timeout(WAIT).unwrap();
+            finish_box(&mut stream);
+            serve_snapshot(&mut stream, 11, false, 7);
+            eof(&mut stream);
+        });
+        let file = TokenFile::new();
+        let (mut client, worker) = Worker::start().unwrap();
+        assert!(client.submit(Command::CreateBox).is_err());
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome,
+                         Outcome::Connected(_)));
+        let id = client.submit(Command::CreateBox).unwrap();
+        seen_rx.recv_timeout(WAIT).unwrap();
+        assert_eq!(client.state(), State::Modeling);
+        assert!(client.poll().is_none());
+        for command in [Command::CreateBox, Command::Check, Command::Disconnect] {
+            assert_eq!(client.submit(command).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        }
+        release_tx.send(()).unwrap();
+        let event = client.wait(WAIT).unwrap();
+        assert_eq!(event.id, id);
+        let Outcome::BoxCreated(result) = event.outcome else { panic!("expected box"); };
+        assert_eq!(result.document_id, "new-tab");
+        assert_eq!(result.dimensions_mm, [20.0, 30.0, 40.0]);
+        assert_eq!(result.volume_mm3, 24000.0);
+        assert_eq!(client.state(), State::Connected);
+        assert!(matches!(submit(&mut client, Command::Check).outcome, Outcome::Checked(_)));
+        assert!(matches!(submit(&mut client, Command::Disconnect).outcome, Outcome::Disconnected));
+        worker.shutdown().unwrap();
+        host.join().unwrap();
+    }
+
+    #[test]
+    fn modeling_failure_drops_socket_and_requires_reconnect() {
+        let (port, host) = server(|listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            writeln!(stream.get_mut(), "{}", json!({"id": 7, "ok": false, "error": "Kernel refused"})).unwrap();
+            eof(&mut stream);
+            let mut second = accept(&listener);
+            serve_snapshot(&mut second, 1, true, 7);
+            eof(&mut second);
+        });
+        let file = TokenFile::new();
+        let (mut client, worker) = Worker::start().unwrap();
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome, Outcome::Connected(_)));
+        let Outcome::BoxFailed(error) = submit(&mut client, Command::CreateBox).outcome else {
+            panic!("expected structured error");
+        };
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert!(error.reason.contains("Kernel refused"));
+        assert_eq!(error.disposition, crate::solidcraft::Disposition::Refused);
+        assert_eq!(client.state(), State::Failed);
+        assert!(client.submit(Command::CreateBox).is_err());
+        assert!(client.submit(Command::Check).is_err());
+        assert!(matches!(submit(&mut client, Command::Connect(file.config(port))).outcome, Outcome::Connected(_)));
+        assert!(matches!(submit(&mut client, Command::Disconnect).outcome, Outcome::Disconnected));
+        worker.shutdown().unwrap();
+        host.join().unwrap();
+    }
+
+    #[test]
+    fn box_cli_uses_same_worker_and_preserves_output_fields() {
+        let (port, host) = server(|listener| {
+            let mut stream = accept(&listener);
+            serve_snapshot(&mut stream, 1, true, 7);
+            begin_box(&mut stream);
+            finish_box(&mut stream);
+            eof(&mut stream);
+        });
+        let file = TokenFile::new();
+        let result = box_once(file.config(port)).unwrap();
+        assert_eq!(result["document_id"], "new-tab");
+        assert_eq!(result["measurement"]["bodies"][0]["volume_mm3"], 24000);
+        for key in ["connect_ms", "new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
+            assert!(result[key].is_number());
+        }
+        host.join().unwrap();
+    }
+
 }

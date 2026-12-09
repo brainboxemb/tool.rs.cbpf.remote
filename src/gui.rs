@@ -214,4 +214,22 @@ mod tests {
         view.token_file.clear();
         assert!(view.config().is_err());
     }
+    #[test]
+    fn create_box_unavailable_without_connection_and_failure_displayed() {
+        let (mut client, worker) = crate::connection::Worker::start().unwrap();
+        let mut view = View::default();
+        view.create_box(&mut client);
+        assert!(!client.pending());
+        assert_eq!(client.state(), State::Disconnected);
+        view.apply(Event { id: 1, outcome: Outcome::BoxFailed(crate::connection::BoxFailure {
+            step: "solid.box", document_id: Some("new-tab".into()),
+            reason: "Kernel refused".into(), disposition: crate::solidcraft::Disposition::Refused,
+        }) });
+        assert!(view.message.contains("solid.box"));
+        assert!(view.message.contains("new-tab"));
+        assert!(view.message.contains("Kernel refused"));
+        assert!(view.snapshot.is_none() && view.box_result.is_none());
+        worker.shutdown().unwrap();
+    }
+
 }
