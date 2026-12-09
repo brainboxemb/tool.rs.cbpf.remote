@@ -31,3 +31,16 @@ fn incomplete_model_invocations_fail_before_connecting() {
         assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
     }
 }
+
+#[test]
+fn excess_model_arguments_are_refused_before_connecting() {
+    for mode in ["--run-model", "--gui-model-smoke"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_cbpf-remote"))
+            .args([mode, "1234", "token", "python", "checkout", "model.py", "extra"])
+            .output()
+            .expect("start invalid model command");
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Unexpected model-run argument"));
+    }
+}
