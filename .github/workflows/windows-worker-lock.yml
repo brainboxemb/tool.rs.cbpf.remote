@@ -1,0 +1,40 @@
+# Temporary branch-only lock correction; not part of product CI.
+name: Windows worker lock proof
+on:
+  push:
+    branches: [issue/66-i023-windows-lock]
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate the exact workspace lock
+        shell: bash
+        run: |
+          cargo update --workspace
+          cargo tree --locked -p cbpf-remote-model-execution --features embedded-python -i malachite-bigint@0.12.0
+          sha256sum Cargo.lock
+          echo LOCK_CONTENT_START
+          cat Cargo.lock
+          echo LOCK_CONTENT_END
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-worker-lock
+          path: Cargo.lock
+      - name: Get pinned CBPF source
+        shell: bash
+        run: |
+          git init cbpf-source
+          git -C cbpf-source fetch --depth 1 https://github.com/brainboxemb/lib.py.cad.cbpf.git 543063d153e0f0b36a35adb1716dffb1efd66c16
+          git -C cbpf-source checkout --detach FETCH_HEAD
+      - name: Qualify Windows worker
+        env:
+          CBPF_TEST_SOURCE: ${{ github.workspace }}/cbpf-source
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+        run: cargo test --locked -p cbpf-remote-model-execution --features embedded-python --test cbpf_source rustpython_actual_ -- --ignored --nocapture --test-threads=1

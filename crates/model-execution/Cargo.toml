@@ -16,8 +16,13 @@ rustpython-ruff_python_trivia = { version = "=0.16.10", default-features = false
 rustpython-ruff_source_file = { version = "=0.16.10", default-features = false, optional = true }
 rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, optional = true }
 
+# RustPython host_env's Windows certificate store requires this upstream feature.
+# Enable it only for the standalone embedded worker, never the default GUI build.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Security_Cryptography"] }
+
 [features]
-embedded-python = ["dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
+embedded-python = ["dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
 
 [[bin]]
 name = "cbpf-model-worker"
