@@ -85,6 +85,33 @@ fn both_output_limits_and_recovery() {
     model();
 }
 
+
+#[test]
+fn exact_output_boundaries_and_failure_precedence() {
+    // Default Python JSON formatting and its trailing newline consume 13 bytes.
+    let result = run_fixture(
+        &python(),
+        "import sys\nsys.stderr.write('x' * 4096)\nresult = {'text': 'y' * 4083}",
+        NORMAL,
+    ).unwrap();
+    assert_eq!(result.diagnostic.len(), OUTPUT_LIMIT);
+    assert_eq!(result.value["text"].as_str().unwrap().len(), 4083);
+
+    rejected(
+        "result = {'text': 'y' * 4084}",
+        FailureKind::OutputLimit(Stream::Stdout),
+    );
+    rejected(
+        "import sys\nsys.stderr.write('x' * 4097)\nresult = {}",
+        FailureKind::OutputLimit(Stream::Stderr),
+    );
+    rejected(
+        "import os\nos.write(1, b'{}')\nraise SystemExit(7)",
+        FailureKind::UnexpectedExit,
+    );
+    model();
+}
+
 #[test]
 fn timeout_and_recovery() {
     let error = run_fixture(
