@@ -22,6 +22,7 @@ Status: I005 design, implementation in I006, module and platform alignment in I0
 | modules/*/ci.yml | Module identity and task ownership |
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
+| containers/build/ | Dependency-only Docker recipe and qualified digest/input pin |
 
 Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
@@ -71,17 +72,22 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Known
 | Documentation only (docs/**, AGENTS.md) | No product tasks; record documentation-only plan |
 | build.yml only | Resolver tests and selection validation |
 | Ordinary product code | build, test |
-| Transport production source | build, test, transport |
+| Transport production source | build, test, transport, control |
 | Transport test source | transport |
 | Standalone execution production source | build, test, execution, cbpf-source (Linux; manifest or Windows-specific changes add Windows) |
 | Arithmetic fixture tests | execution |
 | Actual CBPF source test | execution, cbpf-source |
 | GUI production/editor code | build, test, gui, control |
 | GUI tests | build, test, gui |
-| CAD communication | build, test (TCP stubs) |
+| Native connection/model-run behavior | build, test, control |
+| Connection or model-run unit tests | build, test (TCP stubs) |
 | Shared GUI entry point | build, test, gui, control |
 | Unknown product impact | build, test, transport, execution, cbpf-source, gui, control |
-| Build tooling, dependencies or CI policy | build, test, transport, execution, cbpf-source, gui, control, performance |
+| Shared build tooling, dependencies or CI policy | All product tasks; no repeated performance benchmark |
+| Tooling tests only | Python module tests, no product tasks |
+| GUI verifier | build, gui (both platforms) |
+| CAD verifier | build, gui, control (both platforms) |
+| Prepared build image recipe | build, test |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
 | PR to main / main product push | All eight tasks |
 | Explicit full run | All eight tasks |
@@ -107,7 +113,7 @@ python -m cbpf_remote_ci --full
 
 Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test,transport. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
-The workflow invokes the same resolver and task functions. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
+The workflow invokes the same resolver and task functions directly from source via PYTHONPATH. Ordinary Linux application build scopes without desktop/source/benchmark tasks use the immutable prepared image when its exact tracked inputs match. Missing or stale pin falls back to native; small standalone checks remain native. The prepared runner binds the digest to the plan, uses the standard Cargo target-directory override and offline Cargo, and exports the actual binary. No SolidCraft or image construction in an ordinary prepared build. The image omits debugger symbols but retains assertions; native debug and full verification are unchanged. Only pinned external PyYAML is installed. Internal wheel packaging is not required for normal CI. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
 ## 5. Integration sequence
 
@@ -142,7 +148,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | GUI-only or CAD-only change | GUI smoke or stub tests respectively, real CAD only when explicitly selected |
 | Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
-| Build configuration change | All required tasks and performance |
+| Build configuration change | Required product tasks, performance only when requested or full |
 | Stable promotion | All eight tasks |
 | Failed build | Dependent tasks blocked; evidence retained; run fails |
 | Failed performance rebuild | Source restored; failure recorded |

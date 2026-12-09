@@ -5,12 +5,13 @@ from contextlib import ExitStack
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from cbpf_remote_build.build import EVIDENCE, build, measured, performance
+from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source, source_checkout
 from cbpf_remote_verification.package import verify_package
@@ -82,7 +83,7 @@ def main():
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
         "platform": platform.platform(), "python": platform.python_version(),
-        "initial_target_exists": Path("target/debug/deps").exists(),
+        "initial_target_exists": (target_directory() / "debug/deps").exists(),
     }
     try:
         config = read_config(Path.cwd())
@@ -102,7 +103,8 @@ def main():
     # Bind the runner's recomputed selection to the planner output. Host-specific
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
-        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules"
+        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules",
+        "prepared_image"
     )}
     if args.plan:
         runners = matrix(config, resolved)
@@ -118,7 +120,11 @@ def main():
         host = "windows" if os.name == "nt" else "linux"
         if expected is None or json.loads(expected) != binding or host not in resolved["platforms"]:
             raise ValueError("Runner scope does not match the hosted plan")
-    binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+        selected_image = resolved["prepared_image"] if host == "linux" else ""
+        if os.getenv("CBPF_CI_IMAGE", "") != selected_image:
+            raise ValueError("Runner environment does not match the hosted plan")
+    binary = (target_directory() / "debug" /
+              ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     settings = config["actions"]
 
     def record_rustc():
@@ -184,6 +190,11 @@ def main():
         results = execute(tasks, config["tasks"], runners,
                           module_tests=unit if resolved["module_tests"] else None,
                           on_result=lambda value: write_json("task-results.json", value))
+    if args.ci and os.getenv("CBPF_CI_IMAGE") and results["build"]["status"] == "passed":
+        # Export the actual executable from the image target to the normal artifact path.
+        exported = Path("target/debug") / binary.name
+        exported.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(binary, exported)
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
 

@@ -4,10 +4,16 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_build.build import build, performance
+from cbpf_remote_build.build import build, performance, target_directory
 
 
 class BuildTests(unittest.TestCase):
+    def test_cargo_target_directory_override(self):
+        with patch.dict(os.environ, {"CARGO_TARGET_DIR": "/prepared/target"}):
+            self.assertEqual(target_directory(), Path("/prepared/target"))
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(target_directory(), Path("target"))
+
     def test_ordinary_build_is_one_command(self):
         settings = {"command": ["cargo", "build", "--locked"],
                     "timed_command": ["cargo", "build", "--locked", "--timings"]}

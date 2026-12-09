@@ -12,4 +12,8 @@ Use the qualified pinned source examples absolute_sphere and cylinder_z and a ce
 
 Linux first, then both platforms with existing real CLI and GUI regressions. No old Runtime or new external dependency. Measure actual end-to-end execution and incremental builds. Prove Cargo reuse separately with fresh artifact flags, not rare cold-build comparison.
 
-I017 is merged and PR qualified; its independent DEV run 48326062115 must pass before integrating I018.
+I017 DEV passed both platforms. I019a/b established scoped CI and prepared Linux build/test; I019c maintenance is merged, its separate DEV result must pass before I018 integration.
+
+## Verification tolerance fixed before implementation
+
+The pinned S125 CBPF source (543063d153e0f0b36a35adb1716dffb1efd66c16), tests/native_legacy/test_solidcraft.py::test_real_solidcraft_shape, verifies the same absolute_sphere and cylinder_z cases using pytest.approx(volume, abs=1e-5), pytest.approx(coordinates, abs=1e-6). Match the effective pytest tolerance (relative 1e-6 unless disabled, with the stated absolute floor): abs(actual-expected) <= max(abs_floor, 1e-6*abs(expected)). Require exact body count and identity and closed body, and preserve previous documents. Sphere volume 4000*pi/3, bbox [-5,-4,0]–[15,16,20]; cylinder 500*pi, bbox [-5,-5,-10]–[5,5,10]. These thresholds are fixed before executing native tests, not adjusted after failure.

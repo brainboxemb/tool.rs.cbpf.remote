@@ -1,0 +1,11 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/control/
+!crates/control/Cargo.toml
+!crates/model-execution/
+!crates/model-execution/Cargo.toml
+!containers/
+!containers/build/
+!containers/build/Dockerfile
