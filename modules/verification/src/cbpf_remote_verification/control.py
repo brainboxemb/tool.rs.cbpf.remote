@@ -115,7 +115,48 @@ def check_box(port: int, token: str, binary: Path, token_file: Path,
     print(json.dumps(observed), flush=True)
 
 
-def fixture(desktop: Path, binary: Path) -> None:
+def check_model(port, token, binary, token_file, original, before, original_geometry, guest):
+    """Independently verify the centered CBPF model from the feature-enabled CLI."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+    inventory = execute("document.list", {})
+    result = measured("CBPF Runtime CAD model",
+                      [str(binary), "--solidcraft-model", str(port), str(token_file), str(guest)],
+                      capture_output=True, text=True, timeout=280)
+    observed = json.loads(result.stdout)
+    target = observed["document_id"]
+    assert target != original
+    after = execute("document.list", {})
+    assert after["active_document_id"] == target and after["start_page"] is False
+    assert {row["document_id"] for row in after["documents"]} == {
+        row["document_id"] for row in inventory["documents"]} | {target}
+    row = next(row for row in after["documents"] if row["document_id"] == target)
+    assert row["path"] is None and row["active"] is True
+    geometry = execute("inspect.measure", {}, target)
+    assert geometry == observed["measurement"] and geometry["body_count"] == 1
+    body = geometry["bodies"][0]
+    assert body["closed"] is True
+    assert abs(body["volume_mm3"] - 24000) <= 0.001
+    for actual, expected in zip(body["bbox"]["min"], [-10, -15, -20], strict=True):
+        assert abs(actual - expected) <= 0.001
+    for actual, expected in zip(body["bbox"]["max"], [10, 15, 20], strict=True):
+        assert abs(actual - expected) <= 0.001
+    assert execute("inspect.measure", {}, original) == original_geometry
+    execute("document.activate", {"document_id": original})
+    assert read_revision(port, token) == before
+    execute("document.activate", {"document_id": target})
+    assert execute("document.list", {})["active_document_id"] == target
+    observed.update(independent_measurement=geometry, original_revision=before,
+                    original_preserved=True, new_tab_active=True)
+    (EVIDENCE / "runtime-cad-check.json").write_text(
+        json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(observed), flush=True)
+
+
+def fixture(desktop: Path, binary: Path, model=False) -> None:
     with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
@@ -198,6 +239,10 @@ def fixture(desktop: Path, binary: Path) -> None:
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
+                    if model:
+                        model_binary = Path("target/model", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+                        check_model(port, token, model_binary, token_file, original, before, original_geometry,
+                                    (EVIDENCE / "runtime-guest").resolve())
                 finally:
                     if host.poll() is None:
                         host.terminate()
@@ -225,12 +270,12 @@ def fixture(desktop: Path, binary: Path) -> None:
             raise
 
 
-def control(settings: dict, binary: Path, ci: bool) -> None:
+def control(settings: dict, binary: Path, ci: bool, model=False) -> None:
     if not ci:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
-        fixture(Path(desktop).resolve(), binary)
+        fixture(Path(desktop).resolve(), binary, model)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
     started = time.monotonic()
@@ -265,12 +310,12 @@ def control(settings: dict, binary: Path, ci: bool) -> None:
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
         if os.name == "nt":
-            fixture(desktop, binary)
+            fixture(desktop, binary, model)
         else:
             measured("SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
-                      str(desktop), str(binary)], timeout=120)
+                      str(desktop), str(binary), *(["--model"] if model else [])], timeout=400 if model else 120)
 
 
 if __name__ == "__main__":
-    fixture(Path(sys.argv[1]), Path(sys.argv[2]))
+    fixture(Path(sys.argv[1]), Path(sys.argv[2]), "--model" in sys.argv[3:])

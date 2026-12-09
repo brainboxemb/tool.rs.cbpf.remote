@@ -26,3 +26,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I009 — First CAD command from GUI](0009-gui-cad-command.md)
 
 [I010 — Investigate Python execution](0010-python-execution.md)
+
+[I011 — CBPF integration through the shared Runtime](0011-cbpf-runtime.md)

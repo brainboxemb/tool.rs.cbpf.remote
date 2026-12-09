@@ -26,6 +26,8 @@ Write a report after every work session. A report records results, not intended 
 | [I010-01](I010-01.md) | Python execution investigation preparation; implementation pending |
 | [I010-02](I010-02.md) | Python reference, Runtime decision and DEV acceptance |
 
+| [I011-01](I011-01.md) | Isolated Runtime consumer compiled; guest execution pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

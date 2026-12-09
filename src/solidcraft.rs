@@ -215,6 +215,144 @@ impl Connection {
         })
     }
 
+    #[cfg(feature = "model-runtime")]
+    fn model_call(&mut self, step: BoxStep, params: Value, id: Option<&str>,
+                  deadline: Instant, stopped: &impl Fn() -> bool) -> Result<Value, BoxFailure> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if stopped() || remaining.is_zero() {
+            return Err(failure(step.name(), id, "Worker stopped or callback deadline reached", Disposition::NotSent));
+        }
+        let limit = if step.writes() { Duration::from_secs(10) } else { self.timeout };
+        let target = if step.targeted() { id } else { None };
+        self.execute_request(step.command(), params, target, remaining.min(limit)).map_err(|error| {
+            let disposition = if !error.sent { Disposition::NotSent }
+                else if error.refused { Disposition::Refused }
+                else if step.writes() { Disposition::WriteOutcomeUnknown }
+                else { Disposition::ReadFailed };
+            failure(step.name(), id, error.error.to_string(), disposition)
+        })
+    }
+
+    #[cfg(feature = "model-runtime")]
+    pub fn fixed_model(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf,
+                       stopped: impl Fn() -> bool) -> Result<Value, BoxFailure> {
+        let result = self.model_sequence(worker, directory, &stopped);
+        if result.is_err() { self.stream.take(); }
+        result
+    }
+
+    #[cfg(feature = "model-runtime")]
+    fn model_sequence(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf,
+                      stopped: &impl Fn() -> bool) -> Result<Value, BoxFailure> {
+        use crate::model_runtime::{Message, permitted};
+        use forge_runtime::HandlerError;
+        use std::sync::mpsc::RecvTimeoutError;
+        let clock = Instant::now();
+        let receiver = worker.submit(directory).map_err(|e| failure("Runtime submission", None,
+            e.to_string(), Disposition::NotSent))?;
+        let mut document: Option<String> = None;
+        let mut before = Vec::new();
+        let mut measurement = None;
+        let mut first_error = None;
+        let mut run_id: Option<String> = None;
+        let mut index = 0;
+        let overall = clock + Duration::from_secs(240);
+        let timing = loop {
+            if stopped() || Instant::now() >= overall {
+                return Err(first_error.unwrap_or_else(|| failure("Model execution", document.as_deref(),
+                    "Worker stopped or model wait expired", Disposition::VerificationFailed)));
+            }
+            match receiver.recv_timeout(Duration::from_millis(50)) {
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(first_error.unwrap_or_else(||
+                    failure("Runtime", document.as_deref(), "Model worker stopped", Disposition::VerificationFailed))),
+                Ok(Message::Finished(result)) => {
+                    if let Some(error) = first_error { return Err(error); }
+                    break result.map_err(|reason| failure("CBPF execution", document.as_deref(),
+                        safe_text(&reason, &self.token), Disposition::VerificationFailed))?;
+                }
+                Ok(Message::Callback(call)) => {
+                    let result = (|| {
+                        if first_error.is_some() || call.run_id.is_empty()
+                            || run_id.as_ref().is_some_and(|id| id != &call.run_id)
+                            || !permitted(index, &call.command, &call.params) {
+                            return Err(failure("CAD callback authorization", document.as_deref(),
+                                "Unexpected model command, parameters or run identity", Disposition::NotSent));
+                        }
+                        if stopped() || call.deadline <= Instant::now() {
+                            return Err(failure("CAD callback", document.as_deref(),
+                                "Callback expired before dispatch", Disposition::NotSent));
+                        }
+                        run_id.get_or_insert_with(|| call.run_id.clone());
+                        if index == 0 {
+                            let listed = self.model_call(BoxStep::ListBefore, json!({}), None, call.deadline, stopped)?;
+                            before = listed["documents"].as_array().filter(|rows| rows.iter().all(|row|
+                                row["document_id"].as_str().is_some_and(|id| !id.is_empty())))
+                                .ok_or_else(|| failure(BoxStep::ListBefore.name(), None, "Invalid document list", Disposition::VerificationFailed))?
+                                .clone();
+                            let created = self.model_call(BoxStep::CreateDocument, json!({"name":"CBPF Model","new_tab":true}),
+                                None, call.deadline, stopped)?;
+                            let id = created["document_id"].as_str().filter(|id| !id.is_empty() && id.len() <= 240
+                                && !id.chars().any(char::is_control)
+                                && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase())
+                                && !before.iter().any(|row| row["document_id"].as_str() == Some(id)))
+                                .ok_or_else(|| failure(BoxStep::CreateDocument.name(), None,
+                                    "Invalid or existing document ID", Disposition::WriteOutcomeUnknown))?;
+                            document = Some(id.to_owned());
+                            let blank = self.model_call(BoxStep::MeasureEmpty, json!({}), document.as_deref(), call.deadline, stopped)?;
+                            if blank["body_count"].as_u64() != Some(0) || blank["bodies"].as_array().is_none_or(|b| !b.is_empty()) {
+                                return Err(failure(BoxStep::MeasureEmpty.name(), document.as_deref(),
+                                    "New document is not empty", Disposition::VerificationFailed));
+                            }
+                            self.model_call(BoxStep::CreateBox, call.params, document.as_deref(), call.deadline, stopped)
+                        } else {
+                            let measured = self.model_call(BoxStep::MeasureBox, call.params, document.as_deref(), call.deadline, stopped)?;
+                            if !is_box_at(&measured, [-10.0,-15.0,-20.0], [10.0,15.0,20.0]) {
+                                return Err(failure(BoxStep::MeasureBox.name(), document.as_deref(),
+                                    "Centered CBPF box measurement does not match", Disposition::VerificationFailed));
+                            }
+                            measurement = Some(measured.clone());
+                            Ok(measured)
+                        }
+                    })();
+                    match result {
+                        Ok(value) => {
+                            index += 1;
+                            if call.reply.send(Ok(value)).is_err() {
+                                first_error.get_or_insert_with(|| failure("CAD callback reply", document.as_deref(),
+                                    "Runtime stopped waiting for CAD result", Disposition::VerificationFailed));
+                            }
+                        }
+                        Err(error) => {
+                            let reason = error.to_string();
+                            first_error.get_or_insert(error);
+                            let _ = call.reply.send(Err(HandlerError::Failed(reason)));
+                        }
+                    }
+                }
+            }
+        };
+        let id = document.as_deref().ok_or_else(|| failure("CBPF execution", None,
+            "No new document was created", Disposition::VerificationFailed))?;
+        let measurement = measurement.filter(|_| index == 2).ok_or_else(|| failure("CBPF execution", Some(id),
+            "Missing measured model", Disposition::VerificationFailed))?;
+        let deadline = Instant::now() + Duration::from_secs(12);
+        self.model_call(BoxStep::Activate, json!({"document_id":id}), Some(id), deadline, stopped)?;
+        let after = self.model_call(BoxStep::ListAfter, json!({}), Some(id), deadline, stopped)?;
+        let rows = after["documents"].as_array().ok_or_else(|| failure(BoxStep::ListAfter.name(), Some(id),
+            "Missing document list", Disposition::VerificationFailed))?;
+        if after["active_document_id"].as_str() != Some(id) || after["start_page"] != false
+            || rows.len() != before.len()+1
+            || !before.iter().all(|row| rows.iter().any(|next| next["document_id"] == row["document_id"]))
+            || !rows.iter().any(|row| row["document_id"].as_str() == Some(id)
+                && row.get("path").is_some_and(Value::is_null)) {
+            return Err(failure(BoxStep::ListAfter.name(), Some(id), "New model is not active in a separate unsaved tab",
+                Disposition::VerificationFailed));
+        }
+        Ok(json!({"document_id":id, "measurement":measurement, "load_ms":timing.load_ms,
+            "run_ms":timing.run_ms, "total_ms":clock.elapsed().as_secs_f64()*1000.0}))
+    }
+
     pub fn first_box(&mut self, stopped: impl Fn() -> bool) -> Result<BoxResult, BoxFailure> {
         self.first_box_with_timeout(stopped, Duration::from_secs(10))
     }
@@ -348,6 +486,10 @@ impl Connection {
 }
 
 fn is_expected_box(measurement: &Value) -> bool {
+    is_box_at(measurement, [0.0,0.0,0.0], [20.0,30.0,40.0])
+}
+
+fn is_box_at(measurement: &Value, min: [f64;3], max: [f64;3]) -> bool {
     let Some(bodies) = measurement["bodies"].as_array() else { return false; };
     if measurement["body_count"].as_u64() != Some(1) || bodies.len() != 1 {
         return false;
@@ -358,8 +500,8 @@ fn is_expected_box(measurement: &Value) -> bool {
     let point = |value: &Value, expected: [f64; 3]| value.as_array()
         .is_some_and(|values| values.len() == 3 && values.iter().zip(expected).all(|(v, e)| near(v, e)));
     body["closed"] == true && near(&body["volume_mm3"], 24000.0)
-        && point(&body["bbox"]["min"], [0.0, 0.0, 0.0])
-        && point(&body["bbox"]["max"], [20.0, 30.0, 40.0])
+        && point(&body["bbox"]["min"], min)
+        && point(&body["bbox"]["max"], max)
 }
 
 #[cfg(test)]
