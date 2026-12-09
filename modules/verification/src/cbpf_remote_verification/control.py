@@ -116,44 +116,63 @@ def check_box(port: int, token: str, binary: Path, token_file: Path,
 
 
 def check_model(port, token, binary, token_file, original, before, original_geometry, guest):
-    """Independently verify the centered CBPF model from the feature-enabled CLI."""
+    """Run two source snapshots on one worker, then independently measure both."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
         if document is not None:
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
     inventory = execute("document.list", {})
-    result = measured("CBPF Runtime CAD model",
-                      [str(binary), "--solidcraft-model", str(port), str(token_file), str(guest)],
-                      capture_output=True, text=True, timeout=280)
+    source = Path("examples/model.py").read_text(encoding="utf-8")
+    assert source.count("Box(20,") == 1
+    with tempfile.TemporaryDirectory(prefix="cbpf-model-source-") as directory:
+        first = Path(directory) / "first.py"
+        second = Path(directory) / "second.py"
+        first.write_text(source, encoding="utf-8")
+        second.write_text(source.replace("Box(20,", "Box(25,"), encoding="utf-8")
+        try:
+            result = measured("CBPF Runtime CAD models",
+                              [str(binary), "--solidcraft-models", str(port), str(token_file),
+                               str(guest), str(first), str(second)],
+                              capture_output=True, text=True, timeout=300)
+        except subprocess.CalledProcessError as error:
+            diagnostic = (error.stderr or "").replace(token, "[redacted]")[:2000]
+            print(f"Model execution failed: {diagnostic}", flush=True)
+            raise
+    assert not result.stderr
     observed = json.loads(result.stdout)
-    target = observed["document_id"]
-    assert target != original
+    assert isinstance(observed, list) and len(observed) == 2
+    targets = [row["document_id"] for row in observed]
+    assert len(set(targets)) == 2 and original not in targets
     after = execute("document.list", {})
-    assert after["active_document_id"] == target and after["start_page"] is False
+    assert after["active_document_id"] == targets[-1] and after["start_page"] is False
     assert {row["document_id"] for row in after["documents"]} == {
-        row["document_id"] for row in inventory["documents"]} | {target}
-    row = next(row for row in after["documents"] if row["document_id"] == target)
-    assert row["path"] is None and row["active"] is True
-    geometry = execute("inspect.measure", {}, target)
-    assert geometry == observed["measurement"] and geometry["body_count"] == 1
-    body = geometry["bodies"][0]
-    assert body["closed"] is True
-    assert abs(body["volume_mm3"] - 24000) <= 0.001
-    for actual, expected in zip(body["bbox"]["min"], [-10, -15, -20], strict=True):
-        assert abs(actual - expected) <= 0.001
-    for actual, expected in zip(body["bbox"]["max"], [10, 15, 20], strict=True):
-        assert abs(actual - expected) <= 0.001
+        row["document_id"] for row in inventory["documents"]} | set(targets)
+    for result, length in zip(observed, [20, 25], strict=True):
+        target = result["document_id"]
+        row = next(row for row in after["documents"] if row["document_id"] == target)
+        assert row["path"] is None
+        geometry = execute("inspect.measure", {}, target)
+        assert geometry == result["measurement"] and geometry["body_count"] == 1
+        body = geometry["bodies"][0]
+        assert body["closed"] is True and body["name"] == "TestBox"
+        assert abs(body["volume_mm3"] - length*30*40) <= 0.001
+        for actual, expected in zip(body["bbox"]["min"], [-length/2, -15, -20], strict=True):
+            assert abs(actual - expected) <= 0.001
+        for actual, expected in zip(body["bbox"]["max"], [length/2, 15, 20], strict=True):
+            assert abs(actual - expected) <= 0.001
+        result["independent_measurement"] = geometry
+    assert observed[0]["load_ms"] > 0 and observed[1]["load_ms"] == 0
     assert execute("inspect.measure", {}, original) == original_geometry
     execute("document.activate", {"document_id": original})
     assert read_revision(port, token) == before
-    execute("document.activate", {"document_id": target})
-    assert execute("document.list", {})["active_document_id"] == target
-    observed.update(independent_measurement=geometry, original_revision=before,
-                    original_preserved=True, new_tab_active=True)
+    execute("document.activate", {"document_id": targets[-1]})
+    assert execute("document.list", {})["active_document_id"] == targets[-1]
+    evidence = {"models": observed, "original_revision": before, "original_preserved": True,
+                "separate_unsaved_tabs": True, "compiled_runtime_reused": True}
     (EVIDENCE / "runtime-cad-check.json").write_text(
-        json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(observed), flush=True)
+        json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(evidence), flush=True)
 
 
 def fixture(desktop: Path, binary: Path, model=False) -> None:
