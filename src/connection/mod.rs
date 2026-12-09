@@ -1,5 +1,8 @@
 //! Independent SolidCraft connection and command service.
 
+mod discovery;
+pub use discovery::discover;
+
 use cbpf_remote_control::Connection;
 pub use crate::verification::box_fixture::{BoxFailure, BoxResult};
 use crate::verification::box_fixture::first_box;
