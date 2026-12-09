@@ -52,6 +52,7 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
 
 
 def main():
+    artifact_token = os.environ.pop("CBPF_ARTIFACT_TOKEN", None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Resolve scope without product commands")
     parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
@@ -127,7 +128,7 @@ def main():
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
-        "runtime": lambda: runtime(settings["runtime"], args.ci),
+        "runtime": lambda: runtime(settings["runtime"], args.ci, artifact_token),
         "gui": lambda: gui(settings["gui"], binary, args.ci),
         "control": lambda: control(settings["control"], binary, args.ci),
         "performance": lambda: performance(settings["performance"]),

@@ -106,7 +106,7 @@ class ConfigTests(unittest.TestCase):
             ("tests/hello.rs", ["build", "test"]),
             ("src/main.rs", ["build", "test", "gui"]),
             ("unknown.txt", self.product),
-            ("Cargo.lock", self.tooling),
+            ("Cargo.lock", self.full),
             ("modules/ci/src/cbpf_remote_ci/config.py", self.tooling),
             (".github/workflows/ci.yml", self.tooling),
         ):
