@@ -108,6 +108,19 @@ pub fn run_worker_fixture(
     supervise(command, source, true, timeout, handler)
 }
 
+/// Start the same application executable in its private model-execution mode.
+/// Retain the existing framed input and bounded direct-child supervision.
+pub fn run_self_fixture(
+    executable: &Path,
+    source: &str,
+    timeout: Duration,
+    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
+) -> Result<RunResult, Failure> {
+    let mut command = python_command(executable);
+    command.arg("--internal-model");
+    supervise(command, source, true, timeout, handler)
+}
+
 fn supervise(
     mut command: Command,
     source: &str,

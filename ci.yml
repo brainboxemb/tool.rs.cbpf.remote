@@ -18,6 +18,10 @@ policy:
   default_platforms: [linux]
   unknown_platforms: [linux, windows]
   paths:
+    - paths: [.gitmodules, vendor/cbpf, vendor/cbpf/**, crates/model-execution/build.rs]
+      tasks: [build, test, execution, cbpf-source, gui, control]
+      platforms: [linux, windows]
+      module_tests: true
     - paths: [docs/**, AGENTS.md, README.md]
       tasks: []
       module_tests: false
@@ -109,7 +113,7 @@ actions:
     command: [cargo, build, --locked]
   test:
     command: [cargo, test, --locked]
-    excluded_packages: [wgpu, rustpython, wasmtime, cranelift, forge-wasmtime-probe]
+    excluded_packages: [wgpu, wasmtime, cranelift, forge-wasmtime-probe]
   transport:
     package: cbpf-remote-control
     allowed_packages: [cbpf-remote-control, serde_json, serde_core, itoa, memchr, zmij]

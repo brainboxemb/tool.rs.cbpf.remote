@@ -136,6 +136,13 @@ def main():
 
     def compile_product():
         record_rustc()
+        source = Path("vendor/cbpf").resolve()
+        expected = settings["cbpf-source"]["revision"]
+        actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        if actual != expected or not (source / "src/cbpf/__init__.py").is_file():
+            raise ValueError("Initialize the exact pinned CBPF submodule before building")
+        if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+            raise ValueError("Pinned CBPF source is modified")
         build(settings["build"], "performance" in tasks)
 
     def verify_transport():
@@ -176,7 +183,7 @@ def main():
         "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
         "control": lambda: control(settings["control"], binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   worker_settings=settings["cbpf-source"]["worker"]),
+                                   rustpython_revision=settings["cbpf-source"]["worker"]["rustpython_revision"]),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():

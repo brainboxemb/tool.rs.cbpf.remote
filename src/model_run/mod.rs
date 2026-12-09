@@ -3,14 +3,12 @@
 mod document;
 mod input;
 mod operations;
-mod runtime;
 pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
 #[cfg(test)]
 mod tests;
 
 use cbpf_remote_control::Connection;
-use cbpf_remote_model_execution::{RunResult, run_embedded_model};
-use runtime::ModelRuntime;
+use cbpf_remote_model_execution::{RunResult, run_linked_model};
 use document::{NewDocument, command};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,14 +32,14 @@ pub fn execute(
 ) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
-    let runtime = ModelRuntime::discover()?;
+    let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
-    let execution = run_embedded_model(
-        &runtime.worker, &runtime.stdlib, &runtime.cbpf, &filename, &source,
+    let execution = run_linked_model(
+        &executable, &filename, &source,
         deadline.saturating_duration_since(Instant::now()),
         |name, params, left| {
             if stop.load(Ordering::Acquire) {

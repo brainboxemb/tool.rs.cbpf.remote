@@ -24,6 +24,10 @@ windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Securit
 [features]
 embedded-python = ["dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
 
+# The product uses the upstream frozen-module support; the standalone
+# executable below is retained for independent historical reference tests only.
+frozen-product = ["embedded-python", "rustpython-pylib/freeze-stdlib"]
+
 [[bin]]
 name = "cbpf-model-worker"
 path = "src/bin/model_worker.rs"

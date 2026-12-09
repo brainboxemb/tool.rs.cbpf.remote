@@ -59,6 +59,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          submodules: true
       - uses: actions/setup-python@v5
         if: matrix.image == ''
         with:

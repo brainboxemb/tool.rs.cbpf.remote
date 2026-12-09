@@ -10,7 +10,7 @@ pub fn load_ir(root: &Path, filename: &str, source: &str) -> Result<Value, Strin
     let stdlib = rustpython_pylib::LIB_PATH.to_owned();
     let cbpf = root.join("src").to_str().ok_or("Non-UTF8 CBPF path")?.to_owned();
     let start = Instant::now();
-    let interp = interpreter(vec![stdlib, cbpf], vec![]);
+    let interp = interpreter(vec![stdlib, cbpf], vec![], false);
     interp.enter(|vm| {
         let scope = vm.new_scope_with_builtins();
         for (name, value) in [("model_source", source), ("model_filename", filename)] {
@@ -34,7 +34,7 @@ pub fn load_ir(root: &Path, filename: &str, source: &str) -> Result<Value, Strin
     })
 }
 
-fn interpreter(paths: Vec<String>, argv: Vec<String>) -> Interpreter {
+fn interpreter(paths: Vec<String>, argv: Vec<String>, frozen: bool) -> Interpreter {
     // Fresh interpreter per request. Explicit source paths; never consult a system Python.
     let mut settings = Settings::default();
     settings.isolated = true;
@@ -46,17 +46,37 @@ fn interpreter(paths: Vec<String>, argv: Vec<String>) -> Interpreter {
     // The source-path proof needs RustPython's filesystem importer. It is
     // trusted code; this is not a permission or isolation guarantee.
     settings.allow_external_library = true;
+    settings.safe_path = true;
     settings.path_list = paths;
     settings.argv = argv;
     let builder = Interpreter::builder(settings);
     let native = rustpython_stdlib::stdlib_module_defs(&builder.ctx);
-    builder.add_native_modules(&native).build()
+    let builder = builder.add_native_modules(&native);
+    #[cfg(feature = "frozen-product")]
+    let builder = if frozen {
+        builder.add_frozen_modules(rustpython_pylib::FROZEN_STDLIB)
+            .add_frozen_modules(rustpython_vm::py_freeze!(dir = "../../../../vendor/cbpf/src"))
+    } else { builder };
+    #[cfg(not(feature = "frozen-product"))]
+    assert!(!frozen, "frozen product feature not enabled");
+    builder.build()
 }
 
 /// Internal worker entry. The parent owns framing, timeouts and native commands.
 pub fn callback_worker(stdlib: String, source: String) -> u32 {
+    let interp = interpreter(vec![stdlib], vec!["cbpf-model-worker".into(), source], false);
+    execute_callback(interp)
+}
+
+/// The application's own internal process evaluates frozen CBPF and stdlib.
+#[cfg(feature = "frozen-product")]
+pub fn frozen_worker(source: String) -> u32 {
+    let interp = interpreter(Vec::new(), vec!["cbpf-remote".into(), source], true);
+    execute_callback(interp)
+}
+
+fn execute_callback(interp: Interpreter) -> u32 {
     let script = include_str!("../python/callback.py");
-    let interp = interpreter(vec![stdlib], vec!["cbpf-model-worker".into(), source]);
     interp.run(|vm| {
         let scope = vm.new_scope_with_builtins();
         let code = vm.compile(script, Mode::Exec, "<model-worker>")
