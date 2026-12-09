@@ -2,7 +2,7 @@
 
 A desktop workbench for developing CBPF Python CAD models with SolidCraft.
 
-Install Rust using rustup and the checked-in toolchain. Initialize the pinned build-only CBPF source: `git submodule update --init`.
+Install Rust using rustup and the checked-in toolchain. Initialize the pinned build-only CBPF source: `git submodule update --init --depth 1`.
 
 ```sh
 cargo build --locked
