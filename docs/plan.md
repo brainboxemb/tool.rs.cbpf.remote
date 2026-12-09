@@ -20,6 +20,9 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I014 | [Source-only CBPF experiment](dhf/changes/0014-cbpf-source.md) | Prove qualified source loading without CAD |
 | I015 | [Separate transport and verification](dhf/changes/0015-control-separation.md) | Independent protocol library and preserved fixture regression |
 
+| I016a | [Actual native callback](dhf/changes/0016-native-callback.md) | Real CBPF command through Rust with upstream synthetic response |
+| I016b | [Real native model run](dhf/changes/0016b-real-model.md) | Trusted source file to actual CAD, independent geometry and original preservation |
+
 ## Later milestones
 
-Next, prove one actual CBPF native command across the execution boundary with a synthetic Rust handler; then run the same model through the existing SolidCraft worker and independently verify geometry and original-document preservation. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
+After I016b, provide the same trusted run action from a minimal editor, then qualify broader model operations and define model/session import and parameter contracts. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.

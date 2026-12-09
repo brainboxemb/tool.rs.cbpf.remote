@@ -9,6 +9,7 @@ eframe = { version = "=0.37.0", default-features = false, features = ["default_f
 
 serde_json = "=1.0.154"
 cbpf-remote-control = { path = "crates/control" }
+cbpf-remote-model-execution = { path = "crates/model-execution" }
 
 [workspace]
 resolver = "3"

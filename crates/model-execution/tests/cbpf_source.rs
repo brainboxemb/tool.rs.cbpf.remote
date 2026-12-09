@@ -1,6 +1,6 @@
 //! Explicit source-only compatibility test against the pinned CBPF checkout.
 
-use cbpf_remote_model_execution::{FailureKind, RunResult, run_callback_fixture, run_fixture};
+use cbpf_remote_model_execution::{FailureKind, RunResult, run_fixture, run_model};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -118,14 +118,9 @@ fn executes_actual_cbpf_native_command() {
     let response: Value = serde_json::from_str(
         native["response"]["result"]["content"][0]["text"].as_str().unwrap(),
     ).unwrap();
-    let fixture = format!(
-        "cbpf_source = {}\nmodel_filename = {}\nmodel_source = {}\n{}",
-        json!(root.to_str().unwrap()), json!("absolute_box/model.py"),
-        json!(source), include_str!("fixtures/execute_model.py"),
-    );
     let mut calls = 0;
     let mut callback_ms = Vec::new();
-    let result = run_callback_fixture(&python, &fixture, TIMEOUT, |command, params, _| {
+    let result = run_model(&python, &root, "absolute_box/model.py", &source, TIMEOUT, |command, params, _| {
         let started = std::time::Instant::now();
         calls += 1;
         if calls != 1 || request["command"].as_str() != Some(command)
@@ -141,13 +136,13 @@ fn executes_actual_cbpf_native_command() {
     assert_eq!(result.value["bodies"], json!(["FixtureBody"]));
 
     let mut refused = 0;
-    let error = run_callback_fixture(&python, &fixture, TIMEOUT, |_, _, _| {
+    let error = run_model(&python, &root, "absolute_box/model.py", &source, TIMEOUT, |_, _, _| {
         refused += 1;
         Err("synthetic native refusal".into())
     }).unwrap_err();
     assert_eq!(refused, 1);
     assert_eq!(error.kind, FailureKind::CallbackRejected);
-    let recovery = run_callback_fixture(&python, &fixture, TIMEOUT,
+    let recovery = run_model(&python, &root, "absolute_box/model.py", &source, TIMEOUT,
         |command, params, _| {
             if request["command"].as_str() == Some(command) && equal_ir(params, &request["params"]) {
                 Ok(response.clone())

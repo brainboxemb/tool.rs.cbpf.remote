@@ -78,3 +78,7 @@ The app remains the default Cargo workspace member. The separate trusted-fixture
 ## Real CBPF source experiment (I014)
 
 `python -m cbpf_remote_ci --tasks cbpf-source` acquires the exact S125 public source revision in ci.yml into a temporary directory, then runs the explicit source test through the independent execution crate. No wheel or app build. Ordinary `execution` tests do not acquire CBPF. The real source fixture verifies full backend-neutral ModelIR, not native CAD geometry. Production execution changes select both tasks. Prioritize incremental builds and targeted checks; cold build is a reference measurement.
+
+## Trusted real-model CLI (I016b)
+
+`cbpf-remote --run-model PORT TOKEN_FILE PYTHON CBPF_CHECKOUT MODEL_FILE` uses an explicit installed CPython and CBPF source checkout. The model runs in a fresh process, and the sole-owner connection worker forwards the actual native commands into a new unsaved tab. The first supported operation is new solid.box; other commands fail explicitly. This is a trusted local pilot, not a sandbox or interpreter distribution. The combined fixture/source limit is 4096 bytes; no workspace import support yet. The control task verifies actual model geometry independently and shares the pinned source checkout with cbpf-source when both tasks run. No source download for ordinary transport tests.

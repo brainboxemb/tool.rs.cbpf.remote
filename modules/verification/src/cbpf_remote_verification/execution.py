@@ -5,6 +5,7 @@ import platform
 import sys
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from cbpf_remote_build.build import measured
@@ -25,9 +26,9 @@ def execution(settings: dict, ci: bool) -> None:
                    env=interpreter_env(ci))
 
 
-def cbpf_source(settings: dict, ci: bool) -> None:
-    """Acquire one exact public CBPF source revision and test real model loading."""
-    env = interpreter_env(ci)
+@contextmanager
+def source_checkout(settings: dict):
+    """Acquire one exact public CBPF source revision for the selected checks."""
     revision = settings["revision"]
     with tempfile.TemporaryDirectory(prefix="cbpf-source-") as directory:
         root = Path(directory)
@@ -42,5 +43,14 @@ def cbpf_source(settings: dict, ci: bool) -> None:
         if actual != revision:
             raise ValueError(f"Unexpected CBPF source revision: {actual}")
         print(f"CBPF source revision: {actual}", flush=True)
-        env["CBPF_TEST_SOURCE"] = str(root)
-        verify_package(settings, ci, name="cbpf-source", source="crates/model-execution", env=env)
+        yield root
+
+
+def cbpf_source(settings: dict, ci: bool, root: Path | None = None) -> None:
+    """Verify real model loading with a shared or individually acquired source."""
+    if root is None:
+        with source_checkout(settings) as checkout:
+            return cbpf_source(settings, ci, checkout)
+    env = interpreter_env(ci)
+    env["CBPF_TEST_SOURCE"] = str(root)
+    verify_package(settings, ci, name="cbpf-source", source="crates/model-execution", env=env)

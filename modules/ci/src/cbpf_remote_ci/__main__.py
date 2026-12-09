@@ -1,6 +1,7 @@
 """Run the selected build from the repository root."""
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 import platform
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_verification.product import test
-from cbpf_remote_verification.execution import execution, cbpf_source
+from cbpf_remote_verification.execution import execution, cbpf_source, source_checkout
 from cbpf_remote_verification.package import verify_package
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
@@ -64,7 +65,7 @@ def main():
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
+                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json",
                  "desktop-error.log"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -137,9 +138,19 @@ def main():
         record_rustc()
         execution(settings["execution"], args.ci)
 
+    # Acquire the pinned source lazily and once for both independent checks.
+    resources = ExitStack()
+    checkout = None
+
+    def get_source():
+        nonlocal checkout
+        if checkout is None:
+            checkout = resources.enter_context(source_checkout(settings["cbpf-source"]))
+        return checkout
+
     def verify_cbpf_source():
         record_rustc()
-        cbpf_source(settings["cbpf-source"], args.ci)
+        cbpf_source(settings["cbpf-source"], args.ci, get_source())
 
     runners = {
         "build": compile_product,
@@ -148,7 +159,7 @@ def main():
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
         "gui": lambda: gui(settings["gui"], binary, args.ci),
-        "control": lambda: control(settings["control"], binary, args.ci),
+        "control": lambda: control(settings["control"], binary, args.ci, get_source()),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():
@@ -161,9 +172,10 @@ def main():
                 failed.append(module)
         if failed:
             raise RuntimeError("Module tests failed: " + ", ".join(failed))
-    results = execute(tasks, config["tasks"], runners,
-                      module_tests=unit if resolved["module_tests"] else None,
-                      on_result=lambda value: write_json("task-results.json", value))
+    with resources:
+        results = execute(tasks, config["tasks"], runners,
+                          module_tests=unit if resolved["module_tests"] else None,
+                          on_result=lambda value: write_json("task-results.json", value))
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
 

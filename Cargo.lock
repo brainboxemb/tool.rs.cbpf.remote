@@ -215,6 +215,7 @@ name = "cbpf-remote"
 version = "0.1.0"
 dependencies = [
  "cbpf-remote-control",
+ "cbpf-remote-model-execution",
  "eframe",
  "serde_json",
 ]

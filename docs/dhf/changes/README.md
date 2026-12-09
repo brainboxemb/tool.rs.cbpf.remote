@@ -38,3 +38,7 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I015 — Separate SolidCraft transport from the fixed CAD verification fixture](0015-control-separation.md)
 
 [I014 — Real CBPF source loading](0014-cbpf-source.md)
+
+[I016a — Real native callback](0016-native-callback.md)
+
+[I016b — Trusted real model run](0016b-real-model.md)
