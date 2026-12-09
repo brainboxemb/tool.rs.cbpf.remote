@@ -20,6 +20,7 @@ Write a report after every work session. A report records results, not intended 
 | [I006-02](I006-02.md) | DEV and documentation-only verification passed |
 | [I007-01](I007-01.md) | Worker implementation, PR verification and merge |
 | [I007-02](I007-02.md) | DEV verification passed |
+| [I008-01](I008-01.md) | Tooling migration merged; final event checks pending |
 
 ## Report format
 
