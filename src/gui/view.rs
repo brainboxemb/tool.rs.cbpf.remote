@@ -1,6 +1,6 @@
 //! Connection controls and observed model results.
 
-use super::editor::Editor;
+use super::editor::{Editor, RunSource};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
 use eframe::egui;
@@ -15,6 +15,7 @@ pub(super) struct View {
     pub(super) box_result: Option<BoxResult>,
     pub(super) model_result: Option<ModelResult>,
     pub(super) editor: Editor,
+    run_source: Option<RunSource>,
     pub(super) manual_connection: bool,
     settings_open: bool,
     close_prompt: bool,
@@ -48,6 +49,7 @@ impl View {
     }
 
     pub(super) fn submit(&mut self, client: &mut Client, command: Command) {
+        self.run_source = None;
         self.message = match client.submit(command) {
             Ok(_) => String::new(),
             Err(error) => error.to_string(),
@@ -64,11 +66,17 @@ impl View {
 
     pub(super) fn run_model(&mut self, client: &mut Client) {
         if client.state() != State::Connected { return; }
-        match self.editor.input() {
-            Ok(input) => {
-                self.box_result = None;
-                self.model_result = None;
-                self.submit(client, Command::RunModel(input));
+        match self.editor.capture_run() {
+            Ok((input, source)) => {
+                match client.submit(Command::RunModel(input)) {
+                    Ok(_) => {
+                        self.box_result = None;
+                        self.model_result = None;
+                        self.run_source = Some(source);
+                        self.message.clear();
+                    }
+                    Err(error) => self.message = error.to_string(),
+                }
             }
             Err(error) => self.message = error,
         }
@@ -112,13 +120,9 @@ impl View {
     }
 
     fn file_action(&mut self, save: bool) {
-        if !save && self.editor.dirty() {
-            self.editor.notice = "Save or discard unsaved changes first".into();
-            return;
-        }
         #[cfg(windows)]
         {
-            match super::windows::choose_model(save, &self.editor.path) {
+            match super::windows::choose_model(save, self.editor.path()) {
                 Ok(Some(path)) => self.use_path(save, &path),
                 Ok(None) => {},
                 Err(error) => self.editor.notice = error,
@@ -126,7 +130,7 @@ impl View {
         }
         #[cfg(not(windows))]
         {
-            self.path_prompt = Some((save, self.editor.path.clone()));
+            self.path_prompt = Some((save, self.editor.path().to_owned()));
         }
     }
 
@@ -136,7 +140,7 @@ impl View {
     }
 
     fn save(&mut self) {
-        if self.editor.path.is_empty() {
+        if self.editor.path().is_empty() {
             self.file_action(true);
         } else {
             self.editor.notice = self.editor.save().err().unwrap_or_default();
@@ -147,30 +151,44 @@ impl View {
         self.editor.notice = self.editor.new_buffer().err().unwrap_or_default();
     }
 
+    fn close_file(&mut self) {
+        self.editor.notice = self.editor.close_active().err().unwrap_or_default();
+    }
+
+    fn can_edit(&self, client: &Client) -> bool {
+        #[cfg(not(windows))]
+        if self.path_prompt.is_some() { return false; }
+        !self.close_prompt && !self.settings_open && !client.pending()
+    }
+
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
         let ctx = root.ctx().clone();
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
-            && (self.editor.dirty() || client.pending()) {
+            && (self.editor.any_dirty() || client.pending()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_prompt = true;
         }
 
-        if !self.close_prompt && !self.settings_open && !client.pending() {
+        if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
 
         egui::Panel::top("workbench-toolbar").resizable(false).show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    if ui.button("New     Ctrl+N").clicked() { ui.close(); self.new_file(); }
-                    if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
-                    if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
-                    if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
-                    if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
-                        self.editor.discard(); self.editor.notice.clear(); ui.close();
-                    }
+                    ui.add_enabled_ui(self.can_edit(client), |ui| {
+                        if ui.button("New     Ctrl+N").clicked() { ui.close(); self.new_file(); }
+                        if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
+                        if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
+                        if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
+                        if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
+                            self.editor.discard(); self.editor.notice.clear(); ui.close();
+                        }
+                        if ui.button("Close tab     Ctrl+W").clicked() { ui.close(); self.close_file(); }
+                    });
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Tools", |ui| {
@@ -181,9 +199,12 @@ impl View {
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                if ui.button("New").clicked() { self.new_file(); }
-                if ui.button("Open…").clicked() { self.file_action(false); }
-                if ui.button("Save").clicked() { self.save(); }
+                ui.add_enabled_ui(self.can_edit(client), |ui| {
+                    if ui.button("New").clicked() { self.new_file(); }
+                    if ui.button("Open…").clicked() { self.file_action(false); }
+                    if ui.button("Save").clicked() { self.save(); }
+                    if ui.button("Close tab").clicked() { self.close_file(); }
+                });
                 ui.separator();
                 let state = client.state();
                 if ui.add_enabled(matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
@@ -192,7 +213,7 @@ impl View {
                 if ui.add_enabled(matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
                     self.submit(client, Command::Disconnect);
                 }
-                if ui.add_enabled(state == State::Connected && !self.editor.text.trim().is_empty(),
+                if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
                     egui::Button::new("Run")).clicked() {
                     self.run_model(client);
                 }
@@ -206,7 +227,9 @@ impl View {
                 self.draw_output(ui, client);
             });
         });
-        egui::CentralPanel::default().show(root, |ui| self.editor.draw_source(ui));
+        egui::CentralPanel::default().show(root, |ui| {
+            ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui));
+        });
 
         if self.settings_open {
             let mut open = true;
@@ -231,7 +254,7 @@ impl View {
                     accepted = ui.add_enabled(!path.trim().is_empty(), egui::Button::new(if save { "Save" } else { "Open" })).clicked();
                 });
             if accepted {
-                if save && PathBuf::from(&path).exists() && path != self.editor.path {
+                if save && PathBuf::from(&path).exists() && path != self.editor.path() {
                     self.editor.notice = "Choose a new filename; use Save for the current file".into();
                 } else { self.use_path(save, &path); }
             } else if open { self.path_prompt = Some((save, path)); }
@@ -242,8 +265,8 @@ impl View {
                     if client.pending() {
                         ui.label("A CAD operation is running. Wait for it to finish before closing.");
                     } else {
-                        let dirty = self.editor.dirty();
-                        ui.label(if dirty { "There are unsaved source changes." } else { "The CAD operation has finished." });
+                        let dirty = self.editor.any_dirty();
+                        ui.label(if dirty { "One or more source tabs contain unsaved changes." } else { "The CAD operation has finished." });
                         if ui.button(if dirty { "Discard and close" } else { "Close" }).clicked() {
                             self.close_approved = true;
                             self.close_prompt = false;
@@ -295,6 +318,9 @@ impl View {
             State::Failed => "Failed",
         };
         ui.label(status);
+        if let Some(source) = &self.run_source {
+            ui.label(self.editor.run_description(source));
+        }
         if !self.message.is_empty() {
             ui.label(&self.message);
         }

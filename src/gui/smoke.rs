@@ -42,12 +42,14 @@ impl Smoke {
                 let ModelSource::File(path) = input.source else {
                     return Err("Model smoke requires the reference file".into());
                 };
+                // The first blank buffer is deliberately edited and never saved.
+                // The second tab holds the actual model fixture.
+                // Keep a separate dirty source tab while running the actual model.
+                view.editor.set_text("# unsaved first tab".into());
                 view.editor.open_path(&path.to_string_lossy())?;
-                // This edit is deliberately never saved. The real verifier checks
-                // the source file still contains the original 60 mm dimension.
-                let edited = view.editor.text.replacen("Box(60,", "Box(45,", 1);
-                if edited == view.editor.text { return Err("Unexpected model smoke fixture".into()); }
-                view.editor.text = edited;
+                let edited = view.editor.text().replacen("Box(60,", "Box(45,", 1);
+                if edited == view.editor.text() { return Err("Unexpected model smoke fixture".into()); }
+                view.editor.set_text(edited);
                 Kind::Model
             }
         };

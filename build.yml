@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/68-i022a-discovery
+branch: issue/71-i024-editor-tabs
 modules: [ci, build, verification]
-tasks: [build, test, gui, control]
+tasks: [build, test, gui]
 platforms: [linux, windows]
