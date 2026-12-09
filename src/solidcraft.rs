@@ -86,6 +86,7 @@ impl ExchangeFailure {
 fn safe_text(text: &str, token: &str) -> String {
     // ASCII hexadecimal tokens are compared case-insensitively without
     // changing the byte offsets of non-ASCII text.
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
     let lower = text.to_ascii_lowercase();
     let secret = token.to_ascii_lowercase();
     let mut result = String::new();
@@ -96,7 +97,7 @@ fn safe_text(text: &str, token: &str) -> String {
         from = offset + secret.len();
     }
     result.push_str(&text[from..]);
-    result.chars().filter(|c| !c.is_control()).take(240).collect()
+    result.chars().take(240).collect()
 }
 
 fn failure(step: &'static str, id: Option<&str>, reason: impl Into<String>,
@@ -540,6 +541,172 @@ mod tests {
         }
         drop(client);
         worker.join().unwrap();
+    }
+
+    fn reply(stream: &mut BufReader<TcpStream>, id: u64, result: Value) {
+        writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": true, "result": result})).unwrap();
+    }
+
+    fn assert_eof(stream: &mut BufReader<TcpStream>) {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(), 0, "unexpected retry or later command");
+    }
+
+    fn box_before(stream: &mut BufReader<TcpStream>) {
+        assert_eq!(request(stream), json!({
+            "id": 1, "method": "document.revision", "params": {}, "token": TOKEN
+        }));
+        reply(stream, 1, json!({"document_id": "original", "revision": 7}));
+        assert_eq!(request(stream), json!({
+            "id": 2, "method": "engine.execute", "params": {"command": "document.list", "params": {}}
+        }));
+        reply(stream, 2, json!({"documents": [{"document_id": "original"}]}));
+        assert_eq!(request(stream), json!({
+            "id": 3, "method": "engine.execute",
+            "params": {"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}
+        }));
+    }
+
+    fn box_write(stream: &mut BufReader<TcpStream>) {
+        box_before(stream);
+        reply(stream, 3, json!({"document_id": "new-tab"}));
+        assert_eq!(request(stream), json!({"id": 4, "method": "engine.execute",
+            "params": {"command": "inspect.measure", "params": {}, "document": "new-tab"}}));
+        reply(stream, 4, json!({"body_count": 0, "bodies": []}));
+        assert_eq!(request(stream), json!({"id": 5, "method": "engine.execute",
+            "params": {"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40},
+                       "document": "new-tab"}}));
+    }
+
+    fn authenticated(port: u16) -> Connection {
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        client.revision().unwrap();
+        client
+    }
+
+    #[test]
+    fn box_refusal_preserves_safe_reason_and_known_document() {
+        let (port, worker) = server(|mut stream| {
+            box_write(&mut stream);
+            let reason = format!("Kernel refused: {}\n{}", TOKEN.to_uppercase(), "x".repeat(300));
+            writeln!(stream.get_mut(), "{}", json!({"id": 5, "ok": false, "error": reason})).unwrap();
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box(|| false).unwrap_err();
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::Refused);
+        assert!(error.reason.contains("Kernel refused: [redacted]"));
+        assert!(!error.to_string().to_ascii_lowercase().contains(TOKEN));
+        assert!(!error.reason.contains('\n'));
+        assert!(error.reason.chars().count() <= 280);
+        assert!(client.revision().is_err());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn invalid_new_document_id_is_uncertain_and_never_targets_original() {
+        for invalid_id in ["", "original", TOKEN] {
+            let (port, worker) = server(move |mut stream| {
+                box_before(&mut stream);
+                reply(&mut stream, 3, json!({"document_id": invalid_id}));
+                assert_eof(&mut stream);
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "file.new");
+            assert!(error.document_id.is_none());
+            assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+            assert!(error.to_string().contains("uncertain"));
+            assert!(!error.to_string().contains(TOKEN));
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn box_lost_or_invalid_write_reply_is_uncertain() {
+        for invalid_reply in [None, Some(json!({"id": 6, "ok": false})),
+                              Some(json!({"id": 5, "ok": true})),
+                              Some(json!({"id": 5, "ok": "invalid"}))] {
+            let (port, worker) = server(move |mut stream| {
+                box_write(&mut stream);
+                if let Some(reply) = invalid_reply {
+                    writeln!(stream.get_mut(), "{reply}").unwrap();
+                    assert_eof(&mut stream);
+                }
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "solid.box");
+            assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+            assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+            assert!(client.revision().is_err());
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn box_write_timeout_never_retries() {
+        let (port, worker) = server(|mut stream| {
+            box_write(&mut stream);
+            thread::sleep(Duration::from_millis(300));
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box_with_timeout(|| false, Duration::from_millis(100)).unwrap_err();
+        assert_eq!(error.step, "solid.box");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::WriteOutcomeUnknown);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn box_shutdown_stops_before_next_exchange() {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let (port, worker) = server(move |mut stream| {
+            box_write(&mut stream);
+            server_stop.store(true, Ordering::Release);
+            reply(&mut stream, 5, json!({}));
+            assert_eof(&mut stream);
+        });
+        let mut client = authenticated(port);
+        let error = client.first_box(|| stop.load(Ordering::Acquire)).unwrap_err();
+        assert_eq!(error.step, "inspect.measure (box)");
+        assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+        assert_eq!(error.disposition, Disposition::NotSent);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn read_failure_and_geometry_failure_are_distinct() {
+        for bad_geometry in [false, true] {
+            let (port, worker) = server(move |mut stream| {
+                box_write(&mut stream);
+                reply(&mut stream, 5, json!({}));
+                assert_eq!(request(&mut stream)["params"]["command"], "inspect.measure");
+                if bad_geometry {
+                    reply(&mut stream, 6, json!({"body_count": 0, "bodies": []}));
+                } else {
+                    writeln!(stream.get_mut(), "not JSON").unwrap();
+                }
+                assert_eof(&mut stream);
+            });
+            let mut client = authenticated(port);
+            let error = client.first_box(|| false).unwrap_err();
+            assert_eq!(error.step, "inspect.measure (box)");
+            assert_eq!(error.document_id.as_deref(), Some("new-tab"));
+            assert_eq!(error.disposition, if bad_geometry { Disposition::VerificationFailed } else { Disposition::ReadFailed });
+            worker.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn diagnostic_redaction_removes_controls_before_matching_secret() {
+        let mixed = format!("{}\n{}", &TOKEN[..16], TOKEN[16..].to_uppercase());
+        assert_eq!(safe_text(&mixed, TOKEN), "[redacted]");
     }
 
 }
