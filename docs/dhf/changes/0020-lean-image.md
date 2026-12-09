@@ -13,3 +13,9 @@ The candidate must build the real source and run all current application tests a
 ## Acceptance
 
 Same locked dependency graph and debug assertions, actual app tests, tooling tests and CLI, no SolidCraft or graphical driver installation for normal build. Compare measured build/test, image bytes, pull and end-to-end job. Do not equate reported image size with compressed network bytes. Record remaining costs and any failures before integration.
+
+## Separate size-profile comparison
+
+Baseline inventory run 48340937758 measured 692558197 compressed layer bytes: Rust toolchain layer 213642347, system package installation 196441631, precompiled dependencies/registry 228931568. Rust already contains exactly the minimal cargo/rustc/rust-std components. Directory allocated bytes: toolchain 621551616, target 660406272, registry source 178061312, index 23252992, archives 25346048. The first lean package candidate built at 574896041 reported bytes; qualification pending. The 350 MB target cannot be reached merely by removing Mesa.
+
+Compare separately a Cargo CI-only profile that uses opt-level=s and codegen-units=1 for non-workspace dependencies. Keep local workspace opt-level=0, debug assertions and overflow checks enabled. This changes dependency code generation, not product API or dependency selection. It is an experiment, not an accepted equivalence to the previous profile; ordinary prepared build/test and full native regression acceptance remain necessary. Measure registry layer bytes, executable size, construction cost and actual source build/test. Do not select solely on size if tests fail or build time regresses materially.

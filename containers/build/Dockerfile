@@ -28,6 +28,14 @@ RUN apt-get update \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
     && rustc --version && cargo --version
 
+# Size-optimized external dependencies only. Local workspace code remains
+# unoptimized, and assertions and overflow checks remain enabled.
+RUN printf '%s\n' \
+    '[profile.dev.package."*"]' 'opt-level = "s"' 'codegen-units = 1' \
+    'debug-assertions = true' 'overflow-checks = true' \
+    '[profile.test.package."*"]' 'opt-level = "s"' 'codegen-units = 1' \
+    'debug-assertions = true' 'overflow-checks = true' > /usr/local/cargo/config.toml
+
 # CI checks need debug assertions, not hundreds of MB of debugger symbols.
 # Local Cargo development outside this image keeps its normal debug profile.
 
