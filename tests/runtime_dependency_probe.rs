@@ -36,7 +36,7 @@ fn resolve_runtime_lock_candidate() {
     let start = Instant::now();
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut child = Command::new(cargo)
-        .args(["update", "--workspace", "--manifest-path"])
+        .args(["update", "-p", "getrandom@0.4.4", "--precise", "0.4.3", "--manifest-path"])
         .arg(dir.0.join("Cargo.toml"))
         .current_dir(&dir.0)
         .stdin(Stdio::null())

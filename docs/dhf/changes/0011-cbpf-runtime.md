@@ -12,6 +12,8 @@ The upstream Cargo package is `forge-wasmtime-probe`, with feature `execution` (
 
 The available local environment has no Cargo and cannot resolve github.com. For the one-time lock candidate only, use a temporary Rust test on this draft branch: copy the current manifest and lock to an isolated temporary directory, add the proposed optional dependency, run standard `cargo update --workspace --manifest-path <temporary Cargo.toml>`, retain the candidate lock in the CI log and compare it with both existing locks. Remove this temporary fixture after collecting the lock. It is not a permanent test or a new CI task. Do not modify the ordinary workflow or permanent build configuration merely to generate the lock. All later builds use --locked.
 
+First candidate [48258634019](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48258634019) fetched the exact Git dependency but failed resolution: Remote's existing lock selects getrandom 0.4.4 (ahash and jobserver); Runtime requires exactly 0.4.3. Test an explicit Cargo update -p getrandom@0.4.4 --precise 0.4.3 in the same isolated candidate. This is a proposed shared-package change, not an accepted downgrade. Review all affected identities and prove both-platform regression before integrating a changed product lock. Do not change the qualified upstream revision or hand-edit the lock.
+
 The actual consumer experiment uses a single fixed source:
 
 ```python
