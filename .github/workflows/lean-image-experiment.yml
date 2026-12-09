@@ -23,7 +23,7 @@ jobs:
         run: |
           set -eu
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools inspect --raw "$IMAGE" | python3 -c 'import json,sys; m=json.load(sys.stdin); print("REGISTRY_LAYERS",[(x["digest"],x["size"]) for x in m["layers"]]); print("REGISTRY_COMPRESSED_BYTES",sum(x["size"] for x in m["layers"]))'
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
           time -p docker pull "$IMAGE"
           docker logout ghcr.io
           docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -eu
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools inspect --raw "$IMAGE" | python3 -c 'import json,sys; m=json.load(sys.stdin); print("REGISTRY_LAYERS",[(x["digest"],x["size"]) for x in m["layers"]]); print("REGISTRY_COMPRESSED_BYTES",sum(x["size"] for x in m["layers"]))'
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
           time -p docker pull "$IMAGE"
           docker logout ghcr.io
           docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
