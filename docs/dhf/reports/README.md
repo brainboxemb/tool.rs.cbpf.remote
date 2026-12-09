@@ -28,6 +28,8 @@ Write a report after every work session. A report records results, not intended 
 | [I011-01](I011-01.md) | Isolated Runtime consumer compiled; guest execution pending |
 | [I011-02](I011-02.md) | Reconstructed previous consumer preparation and session deviation |
 | [I011-03](I011-03.md) | Actual CBPF geometry on both platforms; merged, DEV pending |
+| [I011-04](I011-04.md) | Final DEV acceptance passed on both platforms |
+
 | [I012-01](I012-01.md) | Minimal editor focused verification passed; final test package pending |
 
 ## Report format

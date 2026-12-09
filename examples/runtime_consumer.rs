@@ -88,7 +88,7 @@ fn experiment(dir: PathBuf, hash: String) {
     })).unwrap();
     let load_ms = started.elapsed().as_secs_f64()*1000.0;
     let first = one(&mut runtime, false, 20.0);
-    let repeated: Vec<Value> = (0..3).map(|_| one(&mut runtime, false)).collect();
+    let repeated: Vec<Value> = (0..3).map(|_| one(&mut runtime, false, 20.0)).collect();
     let denial = one(&mut runtime, true, 20.0);
     let changed = one(&mut runtime, false, 25.0);
     let (sender, receiver) = mpsc::channel();
