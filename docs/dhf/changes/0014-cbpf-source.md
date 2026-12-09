@@ -19,3 +19,11 @@ First use a branch-only temporary workflow for an explicit Linux experiment. It 
 - Exact dependency graph remains independent of control and GUI.
 - Record actual timings and sizes. Cold build only a reference; prioritize targeted feedback and actual functionality.
 - No product interpreter selection, synthetic CAD callback, native CAD or editor integration yet.
+
+## Experiment result and integration scope
+
+First run 48316325599 loaded the correct full IR but failed because Rust JSON equality distinguishes 60 from 60.0. Compare identical keys, arrays and exact numeric values for the small fixture; no geometry tolerance. Run 48316499187 passed the complete source test, including the second model, invalid source and recovery. CBPF fetch/checkout 0.65/0.08 s; full test command 4.47 s. First launch 632.56 ms (import 435.93 ms); five repeated launches 212.70–216.84 ms (import 176.51–181.61 ms, load 0.66–0.72 ms, serialize 0.037–0.039 ms), reference IR 158 bytes. Uncontrolled filesystem cache. Loading itself is cheap; repeated import dominates. Do not select a persistent interpreter until native callback feasibility and state requirements are known.
+
+Integrate the proven source test via a single explicit `cbpf-source` task in the existing CI. It uses the same package graph check and Cargo, fetches the pinned public source into a temporary directory, verifies exact commit, then runs the ignored integration test explicitly. Ordinary fixture tests and transport tests do not fetch CBPF. Production execution source edits and CBPF fixture edits require source verification; shared CI/Cargo changes and stable promotions include it. No separate workflow survives integration.
+
+Owner requested real module directories, not one growing source file per crate. Split the execution implementation along its current responsibilities (process lifetime, bounded capture, typed errors, Python fixture adapter). Keep the existing public contract and all tests; no new dependencies. The source experiment remains verification, not a finished product model-loading API. Next functional milestone: a real CBPF native command crossing the process boundary to a synthetic Rust handler, then the existing SolidCraft worker.
