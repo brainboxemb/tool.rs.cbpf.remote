@@ -1,0 +1,73 @@
+# Temporary re-export of an existing image; no product compilation at publication.
+name: Forced OCI compression proof
+on:
+  push:
+    branches: [issue/58-i020-zstd-proof]
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    env:
+      BASE: ghcr.io/brainboxemb/cbpf-remote-build@sha256:e864ed2411fa15ae55bcd3345c025e8803b77c8d79fb3c4d36b967afe5525d0a
+    steps:
+      - name: Re-export identical root filesystem with forced zstd compression
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:i020-zstd-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use --driver docker-container
+          mkdir -p /tmp/empty-context
+          printf 'FROM %s\n' "$BASE" | time -p docker buildx build --platform linux/amd64 -f - --output "type=image,name=$IMAGE,push=true,compression=zstd,compression-level=10,force-compression=true,oci-mediatypes=true" --metadata-file /tmp/zstd.json /tmp/empty-context
+          echo "image=ghcr.io/brainboxemb/cbpf-remote-build@$(python3 -c 'import json; print(json.load(open("/tmp/zstd.json"))["containerimage.digest"])')" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+  qualify:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure fresh pull and root filesystem
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+          docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}} ROOTFS {{json .RootFS.Layers}}'
+      - name: Verify actual application and standalone tests offline
+        run: |
+          mkdir -p build-evidence
+          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" -w /work "$IMAGE" sh -ec '
+            python -m cbpf_remote_build.image_inventory
+            python -m unittest discover -s modules/ci/tests
+            python -m unittest discover -s modules/build/tests
+            python -m unittest discover -s modules/verification/tests
+            python -m cbpf_remote_build.image_check
+            cargo test --locked --offline -p cbpf-remote-control
+            CBPF_TEST_PYTHON=/usr/local/bin/python3 cargo test --locked --offline -p cbpf-remote-model-execution
+          '
+      - name: Record candidate pin
+        env:
+          PYTHONPATH: modules/ci/src
+        run: python3 -m cbpf_remote_ci.environment --candidate "$IMAGE" > build-evidence/image.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lean-zstd-evidence
+          path: build-evidence/
+          if-no-files-found: error
