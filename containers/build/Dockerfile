@@ -38,6 +38,7 @@ RUN mkdir -p src crates/control/src crates/model-execution/src \
     && cargo test --locked --no-run \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \
     && rm -rf /work/src /work/crates /work/Cargo.toml /work/Cargo.lock \
-    && test ! -f /opt/remote-target/debug/cbpf-remote
+    && test ! -f /opt/remote-target/debug/cbpf-remote \
+    && rm -rf /usr/local/cargo/registry/src
 
 CMD ["cargo", "build", "--locked"]

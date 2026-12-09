@@ -2,40 +2,18 @@
 name: Lean image experiment
 on:
   push:
-    branches: [issue/58-i020-lean-image]
+    branches: [issue/58-i020-archive-only]
 permissions:
   contents: read
 jobs:
-  baseline:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    env:
-      IMAGE: ghcr.io/brainboxemb/cbpf-remote-build@sha256:8be528ba755dd31f7aed6437f6cd19b90fae7448c6e091e1867558aa2e6d4a5d
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Measure current qualified image
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -eu
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
-          time -p docker pull "$IMAGE"
-          docker logout ghcr.io
-          docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
-          docker history --no-trunc --format '{{.Size}} {{.CreatedBy}}' "$IMAGE"
-          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work:ro" -w /work "$IMAGE" python -m cbpf_remote_build.image_inventory
   publish:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     outputs:
-      image: ${{ steps.publish.outputs.image }}
+      gzip: ${{ steps.publish.outputs.gzip }}
+      zstd: ${{ steps.publish.outputs.zstd }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,12 +24,13 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:i020-$GITHUB_SHA"
+          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:i020-archive-$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          time -p docker build -f containers/build/Dockerfile -t "$IMAGE" .
-          docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
-          time -p docker push "$IMAGE"
-          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+          docker buildx create --use --driver docker-container
+          time -p docker buildx build -f containers/build/Dockerfile --output "type=image,name=$IMAGE-gzip,push=true,compression=gzip,oci-mediatypes=true" --metadata-file /tmp/gzip.json .
+          time -p docker buildx build -f containers/build/Dockerfile --output "type=image,name=$IMAGE-zstd,push=true,compression=zstd,compression-level=10,oci-mediatypes=true" --metadata-file /tmp/zstd.json .
+          echo "gzip=ghcr.io/brainboxemb/cbpf-remote-build@$(python3 -c 'import json; print(json.load(open("/tmp/gzip.json"))["containerimage.digest"])')" >> "$GITHUB_OUTPUT"
+          echo "zstd=ghcr.io/brainboxemb/cbpf-remote-build@$(python3 -c 'import json; print(json.load(open("/tmp/zstd.json"))["containerimage.digest"])')" >> "$GITHUB_OUTPUT"
           docker logout ghcr.io
   qualify:
     needs: publish
@@ -59,8 +38,16 @@ jobs:
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - compression: gzip
+            image: ${{ needs.publish.outputs.gzip }}
+          - compression: zstd
+            image: ${{ needs.publish.outputs.zstd }}
     env:
-      IMAGE: ${{ needs.publish.outputs.image }}
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,6 +71,8 @@ jobs:
             python -m unittest discover -s modules/build/tests
             python -m unittest discover -s modules/verification/tests
             python -m cbpf_remote_build.image_check
+            cargo test --locked --offline -p cbpf-remote-control
+            CBPF_TEST_PYTHON=/usr/local/bin/python3 cargo test --locked --offline -p cbpf-remote-model-execution
             ldd /opt/remote-target/debug/cbpf-remote
           '
       - name: Candidate pin
@@ -92,6 +81,6 @@ jobs:
         run: python3 -m cbpf_remote_ci.environment --candidate "$IMAGE" > build-evidence/image.json
       - uses: actions/upload-artifact@v4
         with:
-          name: lean-image-evidence
+          name: lean-image-evidence-${{ matrix.compression }}
           path: build-evidence/
           if-no-files-found: error
