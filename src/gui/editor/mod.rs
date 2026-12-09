@@ -6,8 +6,6 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(super) struct Editor {
-    pub(super) python: String,
-    pub(super) cbpf_source: String,
     pub(super) path: String,
     pub(super) text: String,
     saved: String,
@@ -64,16 +62,11 @@ impl Editor {
 
     /// Capture the current source, not a path to be read again by the worker.
     pub(super) fn input(&self) -> Result<ModelInput, String> {
-        if self.python.trim().is_empty() || self.cbpf_source.trim().is_empty() {
-            return Err("Enter the CPython executable and CBPF checkout".into());
-        }
         if self.text.trim().is_empty() {
             return Err("Enter model source".into());
         }
         validate_source(&self.text)?;
         Ok(ModelInput {
-            python: PathBuf::from(&self.python),
-            cbpf_source: PathBuf::from(&self.cbpf_source),
             source: ModelSource::Text {
                 filename: if self.path.is_empty() { "<editor>".into() } else { self.path.clone() },
                 text: self.text.clone(),

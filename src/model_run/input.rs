@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 pub const SOURCE_FILE_LIMIT: usize = 4096;
 
 pub struct ModelInput {
-    pub python: PathBuf,
-    pub cbpf_source: PathBuf,
     pub source: ModelSource,
 }
 

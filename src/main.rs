@@ -20,11 +20,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    if matches!(argument.as_deref(), Some("--run-model" | "--gui-model-smoke")) {
+    if argument.as_deref() == Some("--gui-model-smoke") {
+        let input = model_source_arg(std::env::args().skip(2))?;
+        return run_gui(gui::Mode::ModelSmoke { input });
+    }
+    if argument.as_deref() == Some("--run-model") {
         let (config, input) = model_args()?;
-        if argument.as_deref() == Some("--gui-model-smoke") {
-            return run_gui(gui::Mode::ModelSmoke { config, input });
-        }
         println!("{}", cli::run_model_once(config, input)?);
         return Ok(());
     }
@@ -64,13 +65,13 @@ fn model_args() -> Result<(connection::Config, model_run::ModelInput), Box<dyn s
     let mut args = std::env::args().skip(2);
     let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
     let token_file = args.next().ok_or("Missing token file")?.into();
-    let python = args.next().ok_or("Missing CPython executable")?.into();
-    let cbpf_source = args.next().ok_or("Missing CBPF checkout")?.into();
+    Ok((connection::Config { port, token_file }, model_source_arg(args)?))
+}
+
+fn model_source_arg(mut args: impl Iterator<Item = String>) -> Result<model_run::ModelInput, Box<dyn std::error::Error>> {
     let model_file = args.next().ok_or("Missing model file")?.into();
     if args.next().is_some() { return Err("Unexpected model-run argument".into()); }
-    Ok((connection::Config { port, token_file }, model_run::ModelInput {
-        python, cbpf_source, source: model_run::ModelSource::File(model_file),
-    }))
+    Ok(model_run::ModelInput { source: model_run::ModelSource::File(model_file) })
 }
 
 fn run_gui(mode: gui::Mode) -> Result<(), Box<dyn std::error::Error>> {

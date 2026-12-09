@@ -38,8 +38,6 @@ fn editor_captures_unsaved_text_and_protects_it() {
     std::fs::write(&path, "original = 60").unwrap();
     let mut view = View::default();
     let filename = path.to_string_lossy().into_owned();
-    view.editor.python = "python".into();
-    view.editor.cbpf_source = "checkout".into();
     view.editor.open_path(&filename).unwrap();
     view.editor.text = "edited = 45".into();
     assert!(view.editor.dirty());
@@ -66,8 +64,6 @@ fn editor_captures_unsaved_text_and_protects_it() {
 fn model_run_is_unavailable_without_connection() {
     let (mut client, worker) = crate::connection::Worker::start().unwrap();
     let mut view = View::default();
-    view.editor.python = "python".into();
-    view.editor.cbpf_source = "checkout".into();
     view.editor.text = "from cbpf import Box\nmodel = Box(1,2,3)".into();
     view.run_model(&mut client);
     assert!(!client.pending());
