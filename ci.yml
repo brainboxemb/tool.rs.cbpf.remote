@@ -25,9 +25,12 @@ policy:
       tasks: []
       module_tests: true
     # Shared policy and dependency changes require full product checks, not benchmarks.
-    - paths: [ci.yml, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs, modules/ci/src/**, modules/build/src/**, modules/*/ci.yml, modules/*/pyproject.toml]
+    - paths: [ci.yml, .github/workflows/ci.yml, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs, modules/ci/src/**, modules/build/src/**, modules/*/ci.yml, modules/*/pyproject.toml]
       tasks: [build, test, transport, execution, cbpf-source, gui, control]
       platforms: [linux, windows]
+      module_tests: true
+    - paths: [.github/workflows/build-environment.yml]
+      tasks: []
       module_tests: true
     - paths: [modules/*/tests/**]
       tasks: []
