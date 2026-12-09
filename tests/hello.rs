@@ -18,9 +18,10 @@ fn incomplete_model_invocations_fail_before_connecting() {
     for (arguments, expected) in [
         (vec!["--run-model"], "Missing control port"),
         (vec!["--run-model", "1234"], "Missing token file"),
-        (vec!["--run-model", "1234", "token"], "Missing CPython executable"),
-        (vec!["--run-model", "1234", "token", "python"], "Missing CBPF checkout"),
-        (vec!["--run-model", "1234", "token", "python", "checkout"], "Missing model file"),
+        (vec!["--run-model", "1234", "token"], "Missing model file"),
+        (vec!["--run-model", "1234", "token", "model.py", "extra"], "Unexpected model-run argument"),
+        (vec!["--gui-model-smoke"], "Missing model file"),
+        (vec!["--gui-model-smoke", "model.py", "extra"], "Unexpected model-run argument"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_cbpf-remote"))
             .args(arguments)
