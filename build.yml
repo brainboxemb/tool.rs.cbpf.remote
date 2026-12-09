@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/45-i017-editor
+branch: issue/50-i019a-source-ci
 modules: [ci, build, verification]
-tasks: [build, test, gui, control]
+tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]
