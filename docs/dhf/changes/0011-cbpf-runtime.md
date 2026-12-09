@@ -43,3 +43,11 @@ Only after Part A is green, add a small consumer adapter to the existing connect
 | Platform | Linux first; Windows only for actual consumer integration acceptance |
 
 No release, general model runner, editor, new sandbox permission, guest distribution system or arbitrary host-command API. If the exact dependency/guest cannot be obtained, record the blocker instead of substituting an unqualified pair.
+
+## First user test checkpoint
+
+Maintainer request 2026-12-09 08:34:19 UTC: provide a test build as soon as the editor can run a simple model. Complete I011's real CAD path first, then I012's minimal editable model and Run action. Package a Windows development binary and the exact verified guest with a small example and instructions. Do not wait for parameters, Assistant or release packaging. This is a manual acceptance checkpoint, not a production release.
+
+## Guest acquisition experiment
+
+Both Runtime and Remote repositories are public. Try the official GitHub Actions artifact endpoint for the exact upstream artifact with the runner's ordinary read-only token; do not request new secrets or expose a token in logs. Verify the archive and guest against the previously recorded hashes before execution. If access is refused or the artifact expires, the supported alternative is the pinned Runtime checkout's existing source preparation and unified guest build, followed by its qualification when the bytes differ. Do not substitute an arbitrary guest, add binary blobs to Git, or implement another guest builder.
