@@ -30,3 +30,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I011 — CBPF integration through the shared Runtime](0011-cbpf-runtime.md)
 
 [I013 — Independent model execution architecture](0013-independent-execution.md) — supersedes the shared Runtime decisions in I010/I011.
+
+[I013b — First independent execution experiment](0013b-execution-experiment.md)
