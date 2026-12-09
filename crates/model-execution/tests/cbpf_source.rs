@@ -294,3 +294,38 @@ fn rustpython_actual_primitive_callback_parity() {
             "elapsed_ms":result.elapsed.as_secs_f64()*1000.0, "reference_equal":true}));
     }
 }
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires pinned source and actual embedded worker"]
+fn rustpython_actual_large_source_frame() {
+    use cbpf_remote_model_execution::{run_embedded_model, MODEL_SOURCE_LIMIT};
+    let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").unwrap());
+    let stdlib = Path::new(rustpython_pylib::LIB_PATH);
+    let worker = Path::new(env!("CARGO_BIN_EXE_cbpf-model-worker"));
+    let example = root.join("examples/absolute_box");
+    let original = std::fs::read_to_string(example.join("model.py")).unwrap();
+    let source = format!("# {}\n{}", "é🧰".repeat(8192), original);
+    assert!(source.len() > 32768 && source.len() < MODEL_SOURCE_LIMIT);
+    let fixture: Value = serde_json::from_slice(
+        &std::fs::read(example.join("connector-fixture.json")).unwrap()).unwrap();
+    let native = fixture.as_array().unwrap().iter().find(|row|
+        row["request"]["params"]["name"] == "execute").unwrap();
+    let request = &native["request"]["params"]["arguments"];
+    let response: Value = serde_json::from_str(
+        native["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let mut calls = 0;
+    let result = run_embedded_model(worker, stdlib, &root, "large.py", &source, Duration::from_secs(30),
+        |command, params, _| {
+            calls += 1;
+            assert_eq!(request["command"].as_str(), Some(command));
+            assert!(equal_ir(params, &request["params"]));
+            Ok(response.clone())
+        }).unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(result.value["bodies"], response["created_bodies"]);
+    println!("I025_LARGE_SOURCE_EVIDENCE {}", json!({"source_bytes":source.len(),"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
+    let error = run_embedded_model(worker, stdlib, &root, "too-large.py", &"x".repeat(MODEL_SOURCE_LIMIT+1),
+        Duration::from_secs(30), |_,_,_| panic!("oversized source must not call CAD")).unwrap_err();
+    assert_eq!(error.kind, cbpf_remote_model_execution::FailureKind::InvalidInput);
+}

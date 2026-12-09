@@ -219,7 +219,11 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
     with tempfile.TemporaryDirectory(prefix="cbpf-primitives-") as directory:
         centered = Path(directory) / "centered_box.py"
         centered.write_text("from cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
+        large = Path(directory) / "large_box.py"
+        large.write_text("# " + "é🧰" * 8192 + "\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
+        assert 32768 < large.stat().st_size < 128 * 1024
         cases = [
+            ("large_box", large, [-10, -15, -20], [10, 15, 20], 24000),
             ("centered_box", centered, [-10, -15, -20], [10, 15, 20], 24000),
             ("absolute_sphere", cbpf_source / "examples/absolute_sphere/model.py",
              [-5, -4, 0], [15, 16, 20], 4000 * math.pi / 3),

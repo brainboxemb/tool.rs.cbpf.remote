@@ -1,0 +1,15 @@
+# I025 — Bounded worker source transfer (#73)
+
+## Goal
+Remove the command-line source limit that prevents editing ordinary catalog models. The observed catalog DEV tree 1a965714b83c9446920ee3a631a6239150ea8ccb contains 98 CBPF Python files, 19 larger than the current 4096-byte source limit and 23 larger than 3000 bytes. The existing model adapter itself adds 986 bytes before escaping or filenames. Enlarging argv is not a portable solution, especially on Windows.
+
+## Design
+- Keep the independent fresh RustPython child, existing CBPF adapter, native callback and result protocol. No new dependency or temporary model file. The child receives only mode and stdlib path on its OS command line. Before interpreter startup it reads a four-byte unsigned big-endian payload length and exactly that many UTF-8 bytes from stdin. Payload is the existing combined trusted fixture script. The Rust worker passes the validated string into its own VM argument vector, not the operating system argv. The parent does not send callback responses before the first callback, so initial source reading cannot consume later responses. Existing CPython reference fixture remains on its original 4096-byte path.
+- Model source limit 128 KiB (131072 UTF-8 bytes, not character count). Combined encoded fixture limit 1 MiB, allowing JSON escaping and adapter/path overhead; reject larger payload, zero length, invalid UTF-8 or NUL. Keep the 4096-byte callback frame and eight-call limits unchanged. No promise of broader geometry support, model imports, sandbox or adversarial process isolation.
+- Start bounded stdout and stderr readers before sending input. Dedicated initial writer owns ChildStdin until complete and returns it through a channel. Main supervisor polls the same deadline and stop flag; if transfer fails or stalls, kill/reap the direct child and join writer/readers only after successful reap. Never start the callback exchange before successful transfer. Keep existing synchronous native handler contract and callback response framing unchanged.
+- Single source limit shared by application file and editor validation and embedded model entry. Preserve source snapshot and reject invalid input before native operations. Existing CPython reference tests retain their old fixture cap and behavior.
+
+## Acceptance
+- Unit tests for length framing, exact UTF-8 bytes, truncation, zero/oversized length, NUL, malformed UTF-8, and payload followed by a callback response (do not consume it).
+- Test a direct child that never reads stdin with a large initial payload, bounded deadline, error and recovery. No claim about descendants or a blocked native handler.
+- Real embedded worker executes a >32 KiB UTF-8 model source with pinned CBPF, exact callback parity and immutable snapshot; verify boundary rejection and normal recovery. Actual relocated SolidCraft CLI and GUI regression on Linux and Windows; at least one real large-source model with exact geometry and previous documents/source unchanged. Distinguish initial transfer, worker build, model run and setup time. No public release.

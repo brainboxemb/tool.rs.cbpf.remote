@@ -42,12 +42,14 @@ impl Smoke {
                 let ModelSource::File(path) = input.source else {
                     return Err("Model smoke requires the reference file".into());
                 };
+                // The first blank buffer is deliberately edited and never saved.
+                // The second tab holds the actual model fixture.
+                // Keep a separate dirty source tab while running the actual model.
+                view.editor.set_text("# unsaved first tab".into());
                 view.editor.open_path(&path.to_string_lossy())?;
-                // This edit is deliberately never saved. The real verifier checks
-                // the source file still contains the original 60 mm dimension.
-                let edited = view.editor.text.replacen("Box(60,", "Box(45,", 1);
-                if edited == view.editor.text { return Err("Unexpected model smoke fixture".into()); }
-                view.editor.text = edited;
+                let edited = view.editor.text().replacen("Box(60,", "Box(45,", 1);
+                if edited == view.editor.text() { return Err("Unexpected model smoke fixture".into()); }
+                view.editor.set_text(edited);
                 Kind::Model
             }
         };
@@ -97,8 +99,10 @@ impl Smoke {
                     2 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
-                        if !view.editor.dirty() {
-                            eprintln!("GUI model smoke lost unsaved source");
+                        if !view.editor.dirty() || view.editor.tab_count() != 2
+                            || view.editor.dirty_count() != 2
+                            || !view.editor.contains_dirty_source("# unsaved first tab") {
+                            eprintln!("GUI model smoke lost independent unsaved source tabs");
                         } else {
                             println!("{}", json!({
                                 "document_id": result.document_id,
@@ -107,7 +111,10 @@ impl Smoke {
                                 "native_calls": result.native_calls,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
                                 "total_ms": result.elapsed.as_secs_f64() * 1000.0,
-                                "unsaved_source": true
+                                "unsaved_source": true,
+                                "source_tabs": view.editor.tab_count(),
+                                "dirty_source_tabs": view.editor.dirty_count(),
+                                "background_source_preserved": true
                             }));
                             self.completed.set(true);
                         }
