@@ -1,17 +1,18 @@
 # CBPF Remote
 
-A Rust desktop tool focused on short development cycles and measured build performance.
+A Rust desktop tool for editing and running CBPF models in SolidCraft.
 
-Install Rust using rustup and the checked-in toolchain.
+The I012 development checkpoint supports one centered Box, source-file editing and Run through the shared Forge Runtime. The manual Windows test is pending. See [Windows test instructions](docs/windows-test.md) and [integration plan](docs/plan.md).
+
+## Develop
 
 ```sh
-cargo build --locked
-cargo run --locked
-cargo test --locked
+cargo build --locked -p cbpf-remote
+cargo test --locked -p cbpf-remote-control
+cargo test --locked --workspace
+cargo build --locked --profile model -p cbpf-remote --features cbpf-remote/model-runtime
 ```
 
-The application opens a CBPF Remote window with SolidCraft connection settings and Connect, Check and Disconnect actions. The command-line check is `cargo run --locked -- --hello`. The current GUI uses egui with Glow (OpenGL). The CLI can create a fixed test box in a running SolidCraft desktop. Python and WASM execution are not included yet.
+The feature-enabled application requires the exact qualified guest and manifest; see [build instructions](docs/build.md). The feature-off application supports the fixed TCP test box without the engine.
 
-CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
-
-See [development instructions](AGENTS.md), [plan](docs/plan.md), [build instructions](docs/build.md) and [design history](docs/dhf/README.md).
+[Application crates](docs/architecture/application-crates.md) · [Build and CI](docs/architecture/build-ci.md) · [Development instructions](AGENTS.md) · [Design history](docs/dhf/README.md)
