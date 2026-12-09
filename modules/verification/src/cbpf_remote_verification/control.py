@@ -220,7 +220,15 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             row = next(row for row in after["documents"] if row["document_id"] == target)
             assert row["path"] is None and row["active"] is True
             geometry = execute("inspect.measure", {}, target)
-            assert geometry == observed["measurement"] and geometry["body_count"] == 1
+            # Keep both observations even when qualification fails. Do not retry
+            # or relax the geometric acceptance criteria to hide a mismatch.
+            (EVIDENCE / f"primitive-{name}-observations.json").write_text(
+                json.dumps({"remote": observed["measurement"], "independent": geometry},
+                           indent=2) + "\n", encoding="utf-8")
+            if geometry != observed["measurement"]:
+                raise AssertionError(f"{name}: measurement mismatch: " + json.dumps(
+                    {"remote": observed["measurement"], "independent": geometry}))
+            assert geometry["body_count"] == 1, f"{name}: expected exactly one body"
             body = geometry["bodies"][0]
             assert body["closed"] is True and near(body["volume_mm3"], volume, 1e-5)
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["min"], low, strict=True))
