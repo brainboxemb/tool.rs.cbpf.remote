@@ -1,17 +1,24 @@
-# I019a — Source tooling and focused qualification (#50)
+# I019a — Run CI tooling directly from source (#50)
 
-## Goal
+## 1. Purpose
 
-Remove avoidable setup and unrelated CAD/performance checks from ordinary CI. This step is independent of the Docker image publication in I019.
+Remove repeated internal package installation and unrelated checks from ordinary CI.
 
-## Design
+## 2. Change and requirements
 
-Run the three existing Python modules directly from source via PYTHONPATH and install only pinned PyYAML on hosted runners. Keep pyproject package declarations for distribution; source test checks names, dependencies and import provenance directly. Do not build and install internal wheels for normal execution. No new Python entrypoint or build framework.
+Run the existing Python modules through PYTHONPATH. Install only pinned external tooling dependencies. Keep package metadata, and validate source imports and declared dependency relationships without building internal wheels.
 
-Keep existing changed-path policy, with explicit tooling rules: test-only changes run module tests only, verifier implementation changes select their owned verification tasks, CI policy and shared build infrastructure changes select conservative product scope on both platforms. Do not include performance in automatic shared changes; explicit selection, stable promotion and manual full verification still include it. Unknown paths retain safe product scope. Production native connection/transport/model execution paths select real control where behavior may change; changes to editor input and actual Run path retain existing GUI and geometry verification. Layout-only source may be separated later. No changes to actual geometry acceptance or product logic. New image recipe path selects build/test, not the CAD fixture.
+Refine task selection: tooling-test changes run tooling tests; verifier changes run the affected verification; changes to native behavior or the editor Run path retain actual CAD checks. Shared policy and unknown impact require conservative product checks on both platforms. Performance measurements are explicit or part of stable/full checks, not a routine shared-change requirement.
 
-Run ordinary module tests once in the selected runner, never build Python wheels. PR and DEV policy remains until a separate exact-tree evidence reuse design. Full workflow change is qualified both OS, including current real GUI/CAD regressions. Confirm subsequent focused scope via tests and actual selected run, not by comparing a cold build to a warm build.
+## 3. Acceptance criteria
 
-## Acceptance
+- Source imports and package dependency checks pass.
+- Resolver tests cover ordinary code, transport tests, GUI, native CAD, tooling-only changes and stable/full scope.
+- The full existing native desktop and product regression passes on both platforms.
+- Record setup and total job time separately; do not weaken actual geometry checks.
 
-Source imports and declared dependency contract pass; actual Python test suites and current full product checks pass. Resolver tests distinguish ordinary app, transport test, GUI, native CAD and tooling test-only changes, and ensure manual/stable full verification. Record setup and actual job time separately. No promise of sub-10-second hosted job before Docker transfer and runner overhead are measured.
+## 4. Status and verification history
+
+Historical CI refinement. See [I019a-01](../reports/I019a-01.md).
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0019a-source-ci.md).

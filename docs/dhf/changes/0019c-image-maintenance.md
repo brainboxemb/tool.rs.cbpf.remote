@@ -1,15 +1,26 @@
-# I019c — Independent build image maintenance (#56)
+# I019c — Maintain the dependency image separately (#56)
 
-## Goal
+## 1. Purpose
 
-Build or publish a Remote dependency image only when its input contract changes, independently from ordinary application CI.
+Build and qualify a new dependency image only when its input contract changes.
 
-## Design
+## 2. Change and requirements
 
-A separate trusted DEV workflow selects recipe, Docker context, Cargo manifests and lock, toolchain/Cargo config or build-script input changes; manual dispatch can request a rebuild. No PR or ordinary product source trigger. Compare exact tracked input blobs to the qualified image pin. Skip when identical unless a manual rebuild is explicitly requested. Use the existing environment module for selection and candidate pin generation, without installing project wheels. Build and push an immutable candidate by checkout SHA, then pull by returned digest on a fresh runner and run actual Cargo build/test offline with mounted source. Check compiler-artifact fresh flags: only workspace packages may compile during the ordinary build. No SolidCraft, GUI download or CBPF checkout. Produce a candidate image.json artifact only after successful qualification. The reviewed pin is a separate commit; failed or missing publication keeps native fallback. Do not write package credentials into the build context or container.
+Use a trusted DEV maintenance workflow triggered by changes to tracked image inputs or explicit manual rebuild requests. Do not build or publish images on ordinary application changes or untrusted PRs.
 
-Native Windows and all CAD verification remain unchanged. The production CI path never constructs the image. Publishing does not silently qualify a changed app or stable release.
+Publish a candidate identified by checkout and immutable digest. A separate fresh runner pulls the candidate, mounts real source and runs locked offline Cargo. Verify that only workspace packages need compilation.
 
-## Acceptance
+Produce a candidate pin only after qualification. Review the pin in a separate change before selecting the image. Keep the existing pin or native fallback when maintenance fails. Never include registry credentials in the image.
 
-Unit tests prove exact input match/no build, missing/stale pin/rebuild, immutable digest pin generation and invalid reference refusal. Verify the actual maintenance workflow on a trusted temporary branch before enabling DEV trigger; no untrusted PR publication. Record image construction/push/pull, fresh artifact proof, real test result and candidate pin identity. Do not automatically replace the existing qualified digest merely because a repeated build is successful.
+## 3. Acceptance criteria
+
+- Unit tests cover unchanged inputs, missing/stale pin, digest identity and invalid references.
+- The maintenance workflow publishes and independently qualifies the exact candidate with real build/test evidence.
+- Record image construction, push, pull and dependency reuse. No ordinary application build reconstructs an image.
+- Windows and real CAD qualification remain separate.
+
+## 4. Status and verification history
+
+Historical maintenance integration. See [I019c-01](../reports/I019c-01.md) and [I019c-02](../reports/I019c-02.md). Image qualification alone does not qualify a product release.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0019c-image-maintenance.md).

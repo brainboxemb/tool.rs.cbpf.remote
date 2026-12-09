@@ -1,15 +1,29 @@
-# I021 — Desktop workbench corrections (#62)
+# I021 — Repair the desktop workbench (#62)
 
-## Goal
+## 1. Purpose
 
-Restore basic editor usability after the first manual Windows acceptance. The maintainer observed a console window, red duplicate ScrollArea ID B87B, and Open failing with a missing path. The current two-column diagnostic form is not the former Remote workbench. Use old Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 as user-interface reference, not as implementation/runtime dependency.
+Restore basic Windows editor usability after manual feedback about a console window, duplicate scroll-area ID and failing Open action.
 
-## First repair
+## 2. Change and requirements
 
-- Windows executable uses GUI subsystem; Python console children use CREATE_NO_WINDOW while keeping redirected streams. Preserve existing CLI/smoke exit and output contracts; verify the PE subsystem.
-- Editor occupies the central area, with File menu/toolbar, connection and execution settings in a separate window, and run output/status at the bottom. Diagnostic box remains a verification command, not the main action. Each scroll area has an explicit unique ID.
-- Open/Save As on Windows use a native file chooser. No implicit file read on button click with blank path; cancel is a no-op. On Linux use an explicit path dialog for this first step. Reuse an existing locked windows-sys version, Windows-only, for the narrow common-dialog API; no new resolved package graph. Native dialog integration is isolated from model execution. Failed opens/saves must not replace the active file identity. Dirty source cannot be discarded implicitly. Ordinary Save uses the selected path; new document Save chooses a path.
-- Keyboard commands and close protection are part of the editor repair; no fake buttons for unsupported features. Current trusted single-buffer/Box limitations remain. Automatic token discovery, interpreter distribution, multi-tabs, explorer, parameter panel and theme/usability parity require separate acceptance. No copied old Runtime or application code.
-- Qualification: file-state unit tests, Windows PE subsystem, redirected CLI and existing actual GUI/CAD regression on both platforms. Native file picker manual acceptance is separate; don't claim it was tested by an automated direct View action. Cargo.lock direct Windows edge changes the image identity; native fallback until the build pin is independently qualified for changed inputs. No arbitrary new infrastructure.
+Use the previous Remote interface as a usability reference, not as an execution or runtime dependency.
 
-I018 primitive expansion stays separate; do not merge its failed cylinder qualification into this repair.
+- The editor occupies the main area. File actions are accessible from the menu and toolbar; connection settings and model output have distinct areas.
+- Windows must use the GUI subsystem without opening a console. Give each scroll area a unique identity.
+- Use native Windows Open and Save As dialogs. Cancel must leave the current document unchanged. Failed file operations must preserve the editor state.
+- Protect unsaved edits, implement ordinary keyboard shortcuts and check unsaved changes before closing.
+
+The historical implementation retains a single editor buffer and a limited model scope. Multi-tabs, parameter editing and project navigation are separate changes. Interpreter distribution is not decided by this UI repair.
+
+## 3. Acceptance criteria
+
+- File-state tests cover failed or cancelled operations and dirty-buffer protection.
+- Windows PE subsystem and redirected command-line behavior pass automated checks.
+- The existing actual GUI and CAD regression passes on Linux and Windows.
+- Native Windows file-picker behavior and visual usability require manual acceptance; a direct automated View action is not that acceptance.
+
+## 4. Status and verification history
+
+Historical repair. See [I021-01](../reports/I021-01.md). Manual usability acceptance is not established by the automated smoke checks.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0021-workbench.md).
