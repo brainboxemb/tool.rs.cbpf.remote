@@ -1,6 +1,8 @@
 # CBPF Remote
 
-A Rust desktop tool focused on short development cycles and measured build performance.
+A desktop workbench for developing CBPF Python CAD models with SolidCraft. The previous Remote workbench is the user-interface and functional reference; the new application rebuilds its implementation with clear responsibilities and fast development feedback.
+
+See the [product purpose and architecture baseline](docs/architecture/product.md) for the proposed product scope, existing workbench comparison and single-executable requirement.
 
 Install Rust using rustup and the checked-in toolchain.
 
@@ -10,7 +12,7 @@ cargo run --locked
 cargo test --locked
 ```
 
-The application opens the CBPF Remote editor and connects directly to a running SolidCraft desktop. The command-line check is `cargo run --locked -- --hello`. The GUI uses egui with Glow (OpenGL). I023 is a candidate for bundled RustPython model execution, without a system Python installation or Forge Runtime. The ordinary GUI build does not include the separate worker binary or its source resources; the complete qualification bundle does. See the build instructions for the current trusted-source scope and qualification status.
+The application opens the CBPF Remote editor and connects directly to a running SolidCraft desktop. The command-line check is `cargo run --locked -- --hello`. The GUI uses egui with Glow (OpenGL). The historical I023 implementation executes CBPF through RustPython, but its separate worker executable and resource directory were rejected by the maintainer. The required self-contained executable is not yet qualified. See the build instructions for historical implementation details and current limitations.
 
 CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
 
