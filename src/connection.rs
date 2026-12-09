@@ -818,8 +818,8 @@ mod tests {
         assert_eq!(event.id, id);
         let Outcome::BoxCreated(result) = event.outcome else { panic!("expected box"); };
         assert_eq!(result.document_id, "new-tab");
-        assert_eq!(result.dimensions_mm, [20.0, 30.0, 40.0]);
-        assert_eq!(result.volume_mm3, 24000.0);
+        assert_eq!(result.dimensions_mm(), [20.0, 30.0, 40.0]);
+        assert_eq!(result.volume_mm3(), 24000.0);
         assert_eq!(client.state(), State::Connected);
         assert!(matches!(submit(&mut client, Command::Check).outcome, Outcome::Checked(_)));
         assert!(matches!(submit(&mut client, Command::Disconnect).outcome, Outcome::Disconnected));
