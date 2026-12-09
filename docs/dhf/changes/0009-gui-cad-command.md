@@ -40,6 +40,10 @@ Preserve a sanitized SolidCraft refusal reason; authentication failures remain g
 
 No changes to GUI/worker ownership. The worker serializes all requests and observes shutdown between I004 exchanges; it cannot cancel an in-flight write. Existing 2 s read and 10 s model deadlines stay unchanged. Closing the window requests stop and joins outside the event loop; partial new work can remain. No automatic reconnect.
 
+## Development verification
+
+Develop and run the existing TCP stub tests on Linux first. Once the command and error contract pass, explicitly select the real SolidCraft control check for the acceptance PR. Use Windows when cross-platform behavior needs confirmation; for this first worker CAD-write integration, verify both platforms once before merge. DEV runs the normal path-based minimum. Stub results do not replace independent geometry evidence.
+
 ## Acceptance
 
 | Check | Method | Expected |
