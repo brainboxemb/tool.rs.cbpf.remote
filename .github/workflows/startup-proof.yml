@@ -1,0 +1,42 @@
+# Temporary timing diagnosis: split transfer, container creation and execution.
+name: Measure container startup
+on:
+  push:
+    branches: [issue/58-i020-startup-proof]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: solidcraft
+            image: ghcr.io/brainboxemb/cad-solidcraft@sha256:2c4335dd7124c03237e48006608fbdbc591e1a37636e9e37dd05bab011344849
+          - name: old-remote
+            image: ghcr.io/brainboxemb/cbpf-remote-build@sha256:8be528ba755dd31f7aed6437f6cd19b90fae7448c6e091e1867558aa2e6d4a5d
+          - name: final-remote
+            image: ghcr.io/brainboxemb/cbpf-remote-build@sha256:edcd43337a52c6f116da2b72e005a8dc1bd4996ce01d8cb5267aba24b2eb0e88
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - name: Pull and isolate first container creation
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "PULL"
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+          docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
+          echo "CREATE"
+          time -p docker create --name startup-test --network none "$IMAGE" python -c 'print("started")'
+          echo "START"
+          time -p docker start -a startup-test
+          echo "REMOVE"
+          time -p docker rm startup-test
+          echo "SECOND_RUN"
+          time -p docker run --rm --network none "$IMAGE" python -c 'print("started")'
