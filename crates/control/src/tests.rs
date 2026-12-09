@@ -120,3 +120,24 @@ fn diagnostic_redaction_removes_controls_before_matching_secret() {
     let mixed = format!("{}\n{}", &TOKEN[..16], TOKEN[16..].to_uppercase());
     assert_eq!(safe_text(&mixed, TOKEN), "[redacted]");
 }
+
+#[test]
+fn native_decimal_measurement_roundtrips_exactly() {
+    // Literal from the independent SolidCraft cylinder observation, not a
+    // JSON value pre-rounded by the same parser under test.
+    let (port, worker) = server(|mut stream| {
+        let first = request(&mut stream);
+        assert_eq!(first["params"]["command"], "inspect.measure");
+        assert_eq!(first["params"]["document"], "new-tab");
+        stream.get_mut().write_all(
+            b"{\"id\":1,\"ok\":true,\"result\":{\"mass_g\":2.0263272615654158}}\n"
+        ).unwrap();
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    let result = client.execute_request("inspect.measure", json!({}), Some("new-tab"), TIMEOUT).unwrap();
+    let expected = 2.0263272615654158_f64;
+    assert_eq!(result["mass_g"].as_f64().unwrap().to_bits(), expected.to_bits());
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert_eq!(serialized, "{\"mass_g\":2.0263272615654158}");
+    worker.join().unwrap();
+}

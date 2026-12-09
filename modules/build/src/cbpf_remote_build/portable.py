@@ -30,15 +30,17 @@ def assemble(root: Path, binary: Path, worker: Path, rustpython: Path, source: P
     shutil.copy2(rustpython / "LICENSE", runtime / "LICENSE-RustPython.txt")
     shutil.copytree(source / "src/cbpf", runtime / "cbpf/src/cbpf",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    example = root / "examples/absolute_box"
-    example.mkdir(parents=True)
-    shutil.copy2(source / "examples/absolute_box/model.py", example / "model.py")
+    for name in ("absolute_box", "absolute_sphere", "cylinder_z", "parameter_box"):
+        example = root / "examples" / name
+        example.mkdir(parents=True)
+        shutil.copy2(source / "examples" / name / "model.py", example / "model.py")
     (root / "README.txt").write_text(
         "CBPF Remote - internal qualification bundle\n"
         "Extract the complete archive. Start SolidCraft 0.57.0 with its control channel enabled.\n"
         "Start CBPF Remote, open examples/absolute_box/model.py, Connect, then Run.\n"
         "RustPython and CBPF are included. No system Python or Git checkout is required.\n"
-        "Trusted local source only; this is not a sandbox. Only the qualified Box subset is supported.\n"
+        "Trusted local source only; this is not a sandbox. New Box, Sphere and Cylinder are supported.\n"
+        "The parameter_box example is a negative verification fixture; parameters are not supported yet.\n"
         "Not a public distribution: CBPF redistribution license provenance is unresolved.\n",
         encoding="utf-8")
     manifest = {"schema": 1, "status": "internal-qualification", "engine": "RustPython",
