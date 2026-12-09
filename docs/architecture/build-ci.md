@@ -41,12 +41,14 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 | --- | --- | --- |
 | build | cargo build --locked; produce executable | None |
 | test | cargo test --locked; dependency policy and CLI smoke | build |
+| transport | cargo test --locked -p cbpf-remote-control; independent graph check | None |
 | execution | cargo test --locked -p cbpf-remote-model-execution; independent graph check | None |
+| cbpf-source | pinned CBPF source and explicit ModelIR integration test | None |
 | gui | Start and close Remote window | build |
 | control | Start one SolidCraft desktop; I003 connection and I004 geometry checks | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
 
-Run selected tasks in this order. Build the application once if selected. The execution task is independent and can run without the application build. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
+Run selected tasks in this order. Build the application once if selected. The transport, execution and cbpf-source tasks are independent and can run without the application build. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
 Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
@@ -69,15 +71,19 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Known
 | Documentation only (docs/**, AGENTS.md) | No product tasks; record documentation-only plan |
 | build.yml only | Resolver tests and selection validation |
 | Ordinary product code | build, test |
-| Standalone execution source | execution (Linux; manifest or Windows-specific changes add Windows) |
+| Transport production source | build, test, transport |
+| Transport test source | transport |
+| Standalone execution production source | execution, cbpf-source (Linux; manifest or Windows-specific changes add Windows) |
+| Arithmetic fixture tests | execution |
+| Actual CBPF source test | execution, cbpf-source |
 | GUI code | build, test, gui |
 | CAD communication | build, test (TCP stubs) |
 | Shared GUI entry point | build, test, gui |
-| Unknown product impact | build, test, execution, gui, control |
-| Build tooling, dependencies or CI policy | build, test, execution, gui, control, performance |
+| Unknown product impact | build, test, transport, execution, cbpf-source, gui, control |
+| Build tooling, dependencies or CI policy | build, test, transport, execution, cbpf-source, gui, control, performance |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
-| PR to main / main product push | All six tasks |
-| Explicit full run | All six tasks |
+| PR to main / main product push | All eight tasks |
+| Explicit full run | All eight tasks |
 
 A matching build.yml may add tasks and platforms but cannot remove required checks. A stale selection is ignored and recorded. Unknown tasks, duplicates, unsupported schema or missing prerequisites fail validation. Documentation-only combined with build.yml must still validate selection; an explicit request to run product tasks is honored on temporary branches. On DEV/main do not use a previous issue branch's selection. Do not rely on labels or commit messages to determine scope.
 
@@ -136,7 +142,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
 | Build configuration change | All required tasks and performance |
-| Stable promotion | All six tasks |
+| Stable promotion | All eight tasks |
 | Failed build | Dependent tasks blocked; evidence retained; run fails |
 | Failed performance rebuild | Source restored; failure recorded |
 | Next PR starts while DEV CI runs | Separate branch and result tracking; neither cancels the other |

@@ -2,28 +2,45 @@
 
 import os
 import platform
-import subprocess
 import sys
+import subprocess
+import tempfile
+from pathlib import Path
 
-from cbpf_remote_build.build import EVIDENCE, measured
-from .product import package_names
+from cbpf_remote_build.build import measured
+
+from .package import verify_package
 
 
-def execution(settings: dict, ci: bool) -> None:
+def interpreter_env(ci: bool) -> dict:
     if (platform.python_implementation() != "CPython" or sys.version_info[:2] < (3, 12)
             or (ci and sys.version_info[:2] != (3, 12))):
         raise ValueError("Execution fixture requires CPython 3.12 (or newer locally)")
-    tree = subprocess.check_output(
-        ["cargo", "tree", "--locked", "-p", settings["package"], "--prefix", "none",
-         "--format", "{p}", "--edges", "normal,build"], text=True, encoding="utf-8"
-    )
-    (EVIDENCE / "execution-cargo-tree.txt").write_text(tree, encoding="utf-8")
-    names = {package.split()[0] for package in package_names(tree)}
-    if names != set(settings["allowed_packages"]):
-        raise ValueError(f"Unexpected execution dependency graph: {sorted(names)}")
-    print(f"Execution package: {len(names)} packages; CPython {platform.python_version()}", flush=True)
-    env = dict(os.environ, CBPF_TEST_PYTHON=sys.executable)
-    measured("Execution package tests", settings["command"], env=env)
-    if ci:
-        subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock",
-                        "crates/model-execution"], check=True)
+    print(f"Execution fixture interpreter: CPython {platform.python_version()}", flush=True)
+    return dict(os.environ, CBPF_TEST_PYTHON=sys.executable)
+
+
+def execution(settings: dict, ci: bool) -> None:
+    verify_package(settings, ci, name="execution", source="crates/model-execution",
+                   env=interpreter_env(ci))
+
+
+def cbpf_source(settings: dict, ci: bool) -> None:
+    """Acquire one exact public CBPF source revision and test real model loading."""
+    env = interpreter_env(ci)
+    revision = settings["revision"]
+    with tempfile.TemporaryDirectory(prefix="cbpf-source-") as directory:
+        root = Path(directory)
+        measured("CBPF checkout init", ["git", "init", str(root)])
+        measured("CBPF source fetch", ["git", "-C", str(root), "fetch", "--depth=1",
+                                       settings["repository"], revision])
+        measured("CBPF source checkout", ["git", "-C", str(root), "checkout",
+                                          "--detach", "FETCH_HEAD"])
+        actual = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        if actual != revision:
+            raise ValueError(f"Unexpected CBPF source revision: {actual}")
+        print(f"CBPF source revision: {actual}", flush=True)
+        env["CBPF_TEST_SOURCE"] = str(root)
+        verify_package(settings, ci, name="cbpf-source", source="crates/model-execution", env=env)
