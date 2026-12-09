@@ -234,25 +234,32 @@ impl Connection {
     }
 
     #[cfg(feature = "model-runtime")]
-    pub fn fixed_model(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf,
+    pub fn run_model(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf, source: String,
                        stopped: impl Fn() -> bool) -> Result<Value, BoxFailure> {
-        let result = self.model_sequence(worker, directory, &stopped);
+        let result = self.model_sequence(worker, directory, source, &stopped);
         if result.is_err() { self.stream.take(); }
         result
     }
 
     #[cfg(feature = "model-runtime")]
-    fn model_sequence(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf,
+    fn model_sequence(&mut self, worker: &crate::model_runtime::Worker, directory: std::path::PathBuf, source: String,
                       stopped: &impl Fn() -> bool) -> Result<Value, BoxFailure> {
-        use crate::model_runtime::{Message, permitted};
+        let clock = Instant::now();
+        let receiver = worker.submit(directory, source).map_err(|e| failure("Runtime submission", None,
+            e.to_string(), Disposition::NotSent))?;
+        self.model_messages(receiver, clock, stopped)
+    }
+
+    #[cfg(feature = "model-runtime")]
+    fn model_messages(&mut self, receiver: std::sync::mpsc::Receiver<crate::model_runtime::Message>,
+                      clock: Instant, stopped: &impl Fn() -> bool) -> Result<Value, BoxFailure> {
+        use crate::model_runtime::{BoxSpec, Message, permitted};
         use forge_runtime::HandlerError;
         use std::sync::mpsc::RecvTimeoutError;
-        let clock = Instant::now();
-        let receiver = worker.submit(directory).map_err(|e| failure("Runtime submission", None,
-            e.to_string(), Disposition::NotSent))?;
         let mut document: Option<String> = None;
         let mut before = Vec::new();
         let mut measurement = None;
+        let mut spec: Option<BoxSpec> = None;
         let mut first_error = None;
         let mut run_id: Option<String> = None;
         let mut index = 0;
@@ -285,6 +292,7 @@ impl Connection {
                         }
                         run_id.get_or_insert_with(|| call.run_id.clone());
                         if index == 0 {
+                            spec = BoxSpec::from_request(&call.params);
                             let listed = self.model_call(BoxStep::ListBefore, json!({}), None, call.deadline, stopped)?;
                             before = listed["documents"].as_array().filter(|rows| rows.iter().all(|row|
                                 row["document_id"].as_str().is_some_and(|id| !id.is_empty())))
@@ -307,9 +315,9 @@ impl Connection {
                             self.model_call(BoxStep::CreateBox, call.params, document.as_deref(), call.deadline, stopped)
                         } else {
                             let measured = self.model_call(BoxStep::MeasureBox, call.params, document.as_deref(), call.deadline, stopped)?;
-                            if !is_box_at(&measured, [-10.0,-15.0,-20.0], [10.0,15.0,20.0]) {
+                            if !spec.as_ref().is_some_and(|expected| expected.matches_measurement(&measured)) {
                                 return Err(failure(BoxStep::MeasureBox.name(), document.as_deref(),
-                                    "Centered CBPF box measurement does not match", Disposition::VerificationFailed));
+                                    "CBPF box measurement does not match the accepted request", Disposition::VerificationFailed));
                             }
                             measurement = Some(measured.clone());
                             Ok(measured)
@@ -336,6 +344,10 @@ impl Connection {
             "No new document was created", Disposition::VerificationFailed))?;
         let measurement = measurement.filter(|_| index == 2).ok_or_else(|| failure("CBPF execution", Some(id),
             "Missing measured model", Disposition::VerificationFailed))?;
+        let expected = spec.ok_or_else(|| failure("CBPF execution", Some(id), "Missing accepted box", Disposition::VerificationFailed))?;
+        if (timing.volume_mm3 - expected.volume()).abs() > 0.001 {
+            return Err(failure("CBPF execution", Some(id), "Runtime volume differs from measured box", Disposition::VerificationFailed));
+        }
         let deadline = Instant::now() + Duration::from_secs(12);
         self.model_call(BoxStep::Activate, json!({"document_id":id}), Some(id), deadline, stopped)?;
         let after = self.model_call(BoxStep::ListAfter, json!({}), Some(id), deadline, stopped)?;
@@ -349,7 +361,7 @@ impl Connection {
             return Err(failure(BoxStep::ListAfter.name(), Some(id), "New model is not active in a separate unsaved tab",
                 Disposition::VerificationFailed));
         }
-        Ok(json!({"document_id":id, "measurement":measurement, "load_ms":timing.load_ms,
+        Ok(json!({"document_id":id, "measurement":measurement, "dimensions_mm":expected.dimensions, "volume_mm3":expected.volume(), "load_ms":timing.load_ms,
             "run_ms":timing.run_ms, "total_ms":clock.elapsed().as_secs_f64()*1000.0}))
     }
 
@@ -849,6 +861,96 @@ mod tests {
     fn diagnostic_redaction_removes_controls_before_matching_secret() {
         let mixed = format!("{}\n{}", &TOKEN[..16], TOKEN[16..].to_uppercase());
         assert_eq!(safe_text(&mixed, TOKEN), "[redacted]");
+    }
+
+    #[cfg(feature = "model-runtime")]
+    fn centered_parameters() -> Value {
+        json!({"operation":"new","body_name":"FixtureBody","length":20,"width":30,
+               "height":40,"corner":[-10,-15,-20]})
+    }
+
+    #[cfg(feature = "model-runtime")]
+    fn simulated_callback(sender: &std::sync::mpsc::SyncSender<crate::model_runtime::Message>,
+                          command: &str, params: Value, deadline: Instant)
+        -> Result<Value, forge_runtime::HandlerError> {
+        use crate::model_runtime::{Callback, Message};
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        sender.send(Message::Callback(Callback { command: command.into(), params, run_id:"fixture-run".into(),
+            deadline, reply })).unwrap_or_else(|_| panic!("CAD owner dropped callback"));
+        result.recv_timeout(Duration::from_secs(3)).unwrap()
+    }
+
+    #[cfg(feature = "model-runtime")]
+    #[test]
+    fn model_owner_targets_new_tab_and_waits_for_completed_run() {
+        use crate::model_runtime::{Message, Timing};
+        let geometry = json!({"body_count":1,"bodies":[{"name":"FixtureBody","closed":true,
+            "volume_mm3":24000,"bbox":{"min":[-10,-15,-20],"max":[10,15,20]}}]});
+        let expected = geometry.clone();
+        let (port, server) = server(move |mut stream| {
+            assert_eq!(request(&mut stream),json!({"id":1,"method":"document.revision","params":{},"token":TOKEN}));
+            reply(&mut stream,1,json!({"document_id":"original","revision":7}));
+            let original = json!({"document_id":"original","path":null});
+            let steps = [
+                (json!({"command":"document.list","params":{}}),json!({"documents":[original.clone()]})),
+                (json!({"command":"file.new","params":{"name":"CBPF Model","new_tab":true}}),json!({"document_id":"new-tab"})),
+                (json!({"command":"inspect.measure","params":{},"document":"new-tab"}),json!({"body_count":0,"bodies":[]})),
+                (json!({"command":"solid.box","params":centered_parameters(),"document":"new-tab"}),json!({"created_bodies":["FixtureBody"]})),
+                (json!({"command":"inspect.measure","params":{},"document":"new-tab"}),geometry),
+                (json!({"command":"document.activate","params":{"document_id":"new-tab"}}),json!({})),
+                (json!({"command":"document.list","params":{}}),json!({"documents":[original,{"document_id":"new-tab","path":null}],
+                    "active_document_id":"new-tab","start_page":false})),
+            ];
+            for (i,(params,result)) in steps.into_iter().enumerate() {
+                let id = (i+2) as u64;
+                assert_eq!(request(&mut stream),json!({"id":id,"method":"engine.execute","params":params}));
+                reply(&mut stream,id,result);
+            }
+            assert_eof(&mut stream);
+        });
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let model = thread::spawn(move || {
+            let deadline = Instant::now()+Duration::from_secs(3);
+            assert_eq!(simulated_callback(&sender,"solid.box",centered_parameters(),deadline).unwrap(),
+                json!({"created_bodies":["FixtureBody"]}));
+            assert_eq!(simulated_callback(&sender,"inspect.measure",json!({}),deadline).unwrap(),expected);
+            sender.send(Message::Finished(Ok(Timing { load_ms:0.0,run_ms:10.0,volume_mm3:24000.0 })))
+                .unwrap_or_else(|_| panic!("CAD owner dropped completion"));
+        });
+        let mut client = authenticated(port);
+        let result = client.model_messages(receiver,Instant::now(),&|| false).unwrap();
+        assert_eq!(result["document_id"],"new-tab");
+        assert_eq!(result["measurement"]["bodies"][0]["volume_mm3"],24000);
+        drop(client);
+        model.join().unwrap();
+        server.join().unwrap();
+    }
+
+    #[cfg(feature = "model-runtime")]
+    #[test]
+    fn model_owner_refuses_target_injection_before_any_cad_command() {
+        use crate::model_runtime::Message;
+        let (port, server) = server(|mut stream| {
+            assert_eq!(request(&mut stream),json!({"id":1,"method":"document.revision","params":{},"token":TOKEN}));
+            reply(&mut stream,1,json!({"document_id":"original","revision":7}));
+            assert_eof(&mut stream);
+        });
+        let (sender,receiver) = std::sync::mpsc::sync_channel(1);
+        let model = thread::spawn(move || {
+            let mut params = centered_parameters();
+            params["document"] = json!("original");
+            assert!(simulated_callback(&sender,"solid.box",params,Instant::now()+Duration::from_secs(2)).is_err());
+            sender.send(Message::Finished(Err("Runtime refused".into())))
+                .unwrap_or_else(|_| panic!("CAD owner dropped completion"));
+        });
+        let mut client = authenticated(port);
+        let error = client.model_messages(receiver,Instant::now(),&|| false).unwrap_err();
+        assert_eq!(error.step,"CAD callback authorization");
+        assert_eq!(error.disposition,Disposition::NotSent);
+        assert!(error.document_id.is_none());
+        drop(client);
+        model.join().unwrap();
+        server.join().unwrap();
     }
 
 }

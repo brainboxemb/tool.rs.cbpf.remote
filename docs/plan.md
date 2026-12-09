@@ -13,7 +13,7 @@
 | I009 | [CAD commands from GUI](dhf/changes/0009-gui-cad-command.md) | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
 | I010 | [Python execution investigation](dhf/changes/0010-python-execution.md) | Measure feasibility and cost of executing a small Python model |
 | I011 | [CBPF integration](dhf/changes/0011-cbpf-runtime.md) | First prove the pinned Runtime with a stub; then generate and independently verify a CBPF model in SolidCraft |
-| I012 | Model editor and first manual test | Open and edit a simple CBPF model, run it against SolidCraft, display result/errors; provide a Windows test build with the matching guest and instructions |
+| I012 | [Model editor and first manual test](dhf/changes/0012-model-editor.md) | Open and edit a simple CBPF model, run it against SolidCraft, display result/errors; provide a Windows test build with the matching guest and instructions |
 | I013 | Parameters | Edit and apply parameters |
 | I014 | Sandbox | Enforce agreed file and execution permissions |
 | I015 | Assistant | Integrate the agreed agent workflow |
