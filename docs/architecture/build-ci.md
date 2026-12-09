@@ -33,7 +33,7 @@ Use three project-specific Python packages and one Cargo workspace. See [applica
 | CBPF catalog, EXP | Branches, dependencies, roots and execution settings | Branch, modules, models, tasks and verification level |
 | Remote | Branches, settings, task order and policy | Branch, modules and tasks |
 
-Reuse the naming and separation. Remote does not need catalog model selection, native worker pools or step-replay machinery. Comparison based on root configurations inspected on 2026-12-08.
+Reuse the naming and separation. Remote does not need catalog model selection, CAD worker pools or step-replay machinery. Comparison based on root configurations inspected on 2026-12-08.
 
 ## 2. Tasks
 
@@ -150,4 +150,4 @@ Product features, release promotion, custom build/cache infrastructure, automati
 
 ## Cargo cache
 
-The hosted build uses Swatinem/rust-cache for selected product builds, keyed by configuration/profile and the action's standard compiler/OS/manifest key. Failed jobs do not save. Report exact cache hit and actual rebuilt packages, not just target presence. In run 48282088991, the cache restored 205 external units; all five local packages still rebuilt on the fresh checkout. Same-target UI edits reuse the independent libraries. Cross-PR cache sharing is not established by two runs on the same PR; DEV populates the base-branch cache after integration. No cache is restored for documentation-only planning.
+The hosted build uses Swatinem/rust-cache for selected product builds, keyed by configuration, target directory, root Cargo.toml hash and the action's standard compiler/OS/dependency key. Failed jobs do not save. Retain the action's default dependency-only cache: all five workspace packages rebuilt after fresh checkout even when workspace caching was enabled. Avoid persisting those ineffective outputs; existing cache hits may still include the old workspace files until a new key is populated. Report exact cache hit and actual rebuilt packages, not just target presence. In run 48282088991, the cache restored 205 external units; all five local packages still rebuilt on the fresh checkout. Same-target UI edits reuse the independent libraries. Cross-PR cache sharing is not established by two runs on the same PR; DEV populates the base-branch cache after integration. No cache is restored for documentation-only planning.

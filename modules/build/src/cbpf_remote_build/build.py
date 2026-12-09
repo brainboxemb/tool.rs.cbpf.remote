@@ -34,7 +34,7 @@ def measured(label, command, **kwargs):
 
 
 def build(settings: dict, benchmark: bool = False) -> None:
-    warm_target = Path("target", settings.get("profile", "debug"), "deps").exists()
+    warm_target = Path("target", settings.get("target_directory", "debug"), "deps").exists()
     label = "Application build (existing target)" if warm_target else "Application build (empty target)"
     if not benchmark:
         measured(label, settings["command"])

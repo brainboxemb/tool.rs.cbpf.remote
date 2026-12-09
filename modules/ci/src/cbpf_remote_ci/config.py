@@ -45,7 +45,7 @@ def read_config(root: Path) -> dict:
     if set(configurations) != {"ordinary", "runtime"}:
         raise ValueError("Invalid application build configurations")
     for name, settings in configurations.items():
-        if settings["profile"] != "debug":
+        if settings["profile"] != "dev" or settings["target_directory"] != "debug":
             raise ValueError("Invalid application profile")
         if settings["command"][:3] != ["cargo", "build", "--locked"] or settings["test_command"][:3] != ["cargo", "test", "--locked"]:
             raise ValueError("Invalid application build or test command")
@@ -120,7 +120,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         if event == "workflow_dispatch" or target == config["branches"]["stable"]:
             required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "full or stable promotion"
         elif branch == config["branches"]["development"] and paths is not None and any(
-                any(fnmatchcase(path, pattern) for pattern in ("ci.yml", "modules/**", ".github/**", "Cargo.toml", "Cargo.lock", ".cargo/**")) for path in paths):
+                any(fnmatchcase(path, pattern) for pattern in ("ci.yml", "modules/**", ".github/**", "Cargo.toml", "Cargo.lock", ".cargo/**", "rust-toolchain", "rust-toolchain.toml", "crates/**/Cargo.toml", "apps/**/Cargo.toml")) for path in paths):
             required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "build infrastructure integration"
         elif branch == config["branches"]["stable"] and (required or paths is None):
             required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "stable product push"
@@ -157,8 +157,8 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
 def matrix(config, resolved):
     if not resolved["tasks"] and not resolved["module_tests"]:
         return []
-    profile = config["actions"]["build"]["configurations"][resolved["configuration"]]["profile"]
+    selected = config["actions"]["build"]["configurations"][resolved["configuration"]]
     return [{"platform": name, **config["runners"][name],
-             "binary": config["runners"][name]["binary"].replace("target/debug/", f"target/{profile}/"),
-             "configuration": resolved["configuration"], "profile": profile,
+             "configuration": resolved["configuration"], "profile": selected["profile"],
+             "target_directory": selected["target_directory"],
              "has_build": "build" in resolved["tasks"]} for name in resolved["platforms"]]

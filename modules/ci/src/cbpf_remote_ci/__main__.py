@@ -100,7 +100,8 @@ def main():
         if "runtime" in tasks:
             selected["command"] = selected["reference_command"]
         plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"],
-                    profile=selected["profile"], initial_target_exists=Path("target", selected["profile"], "deps").exists())
+                    profile=selected["profile"], target_directory=selected["target_directory"],
+                    initial_target_exists=Path("target", selected["target_directory"], "deps").exists())
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
@@ -112,7 +113,7 @@ def main():
     # Bind the runner's recomputed selection to the planner output. Host-specific
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
-        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules", "configuration", "profile"
+        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules", "configuration", "profile", "target_directory"
     )}
     if args.plan:
         runners = matrix(config, resolved)
@@ -128,7 +129,7 @@ def main():
         host = "windows" if os.name == "nt" else "linux"
         if expected is None or json.loads(expected) != binding or host not in resolved["platforms"]:
             raise ValueError("Runner scope does not match the hosted plan")
-    binary = Path("target", selected["profile"], "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+    binary = Path("target", selected["target_directory"], "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
     settings = config["actions"]
 
     def compile_product():

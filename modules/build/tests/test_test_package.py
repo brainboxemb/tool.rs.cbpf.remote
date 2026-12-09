@@ -45,13 +45,13 @@ class PackageTests(unittest.TestCase):
     @patch("cbpf_remote_build.test_package.measured")
     def test_package_uses_selected_executable_and_hash_inventory(self, run):
         run.return_value = subprocess.CompletedProcess([], 0, b"Hello, world!\n", b"")
-        windows_test_package("checkout", self.settings, self.product, "debug")
+        windows_test_package("checkout", self.settings, self.product, "dev")
         run.assert_called_once()
         with zipfile.ZipFile(self.evidence / "windows-test.zip") as archive:
             self.assertIsNone(archive.testzip())
             self.assertEqual(archive.read("cbpf-remote.exe"), self.product.read_bytes())
             self.assertEqual(json.loads(archive.read("provenance.json"))["checkout"], "checkout")
-            self.assertEqual(json.loads(archive.read("provenance.json"))["profile"], "debug")
+            self.assertEqual(json.loads(archive.read("provenance.json"))["profile"], "dev")
             entries = archive.read("SHA256SUMS.txt").decode().splitlines()
             self.assertEqual(len(entries), 6)
             for entry in entries:
@@ -63,7 +63,7 @@ class PackageTests(unittest.TestCase):
         (self.evidence / "runtime-cad-check.json").write_text(json.dumps(
             {"compiled_runtime_reused": False, "original_preserved": True}))
         with self.assertRaisesRegex(ValueError, "desktop evidence"):
-            windows_test_package("checkout", self.settings, self.product, "debug")
+            windows_test_package("checkout", self.settings, self.product, "dev")
         run.assert_not_called()
         self.assertFalse((self.evidence / "windows-test.zip").exists())
 
@@ -71,7 +71,7 @@ class PackageTests(unittest.TestCase):
     def test_mismatching_guest_refused(self, run):
         (self.evidence / "runtime-guest/forge_unified.wasm").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "guest checksum"):
-            windows_test_package("checkout", self.settings, self.product, "debug")
+            windows_test_package("checkout", self.settings, self.product, "dev")
         run.assert_not_called()
         self.assertFalse((self.evidence / "windows-test.zip").exists())
 
@@ -79,7 +79,7 @@ class PackageTests(unittest.TestCase):
     def test_changed_executable_refused(self, run):
         self.product.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "does not match desktop evidence"):
-            windows_test_package("checkout", self.settings, self.product, "debug")
+            windows_test_package("checkout", self.settings, self.product, "dev")
         run.assert_not_called()
         self.assertFalse((self.evidence / "windows-test.zip").exists())
 
@@ -87,5 +87,5 @@ class PackageTests(unittest.TestCase):
     def test_executable_failure_prevents_package(self, run):
         run.return_value = subprocess.CompletedProcess([], 0, b"wrong", b"")
         with self.assertRaisesRegex(ValueError, "did not start"):
-            windows_test_package("checkout", self.settings, self.product, "debug")
+            windows_test_package("checkout", self.settings, self.product, "dev")
         self.assertFalse((self.evidence / "windows-test.zip").exists())

@@ -59,26 +59,26 @@ class ConfigTests(unittest.TestCase):
 
     def test_matching_selection_adds_to_minimum(self):
         self.select("[test, build]")
-        result = self.hosted(["src/gui.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "runtime", "gui"])
+        result = self.hosted(["crates/ui/src/lib.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "gui"])
         self.select("[build, control]")
-        self.assertEqual(self.hosted(["src/gui.rs"])["tasks"], self.product)
+        self.assertEqual(self.hosted(["crates/ui/src/lib.rs"])["tasks"], ["build", "test", "gui", "control"])
 
     def test_stale_selection(self):
         self.select(tasks="[unknown]")
-        result = self.hosted(["src/gui.rs"], branch="issue/2")
-        self.assertEqual(result["tasks"], ["build", "test", "runtime", "gui"])
+        result = self.hosted(["crates/ui/src/lib.rs"], branch="issue/2")
+        self.assertEqual(result["tasks"], ["build", "test", "gui"])
         self.assertIn("stale", result["reason"])
 
     def test_dev_ignores_selection(self):
         self.select("[build, gui, performance]", branch="dev")
-        self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="dev",
-                                     target="", event="push")["tasks"], self.focus)
+        self.assertEqual(self.hosted(["crates/control/src/lib.rs"], branch="dev",
+                                     target="", event="push")["tasks"], ["build", "test"])
 
     def test_main_promotion_and_manual(self):
         self.select("[build]")
         self.assertEqual(self.hosted(["docs/plan.md"], target="main")["tasks"], self.full)
-        self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="main",
+        self.assertEqual(self.hosted(["crates/control/src/lib.rs"], branch="main",
                                      target="", event="push")["tasks"], self.full)
         self.assertEqual(self.hosted(None, event="workflow_dispatch")["tasks"], self.full)
 
@@ -103,11 +103,12 @@ class ConfigTests(unittest.TestCase):
 
     def test_known_paths(self):
         for path, tasks in (
-            ("src/gui/window.rs", ["build", "test", "gui"]),
-            ("src/solidcraft.rs", self.focus),
-            ("src/connection/worker.rs", ["build", "test"]),
-            ("tests/hello.rs", ["build", "test"]),
-            ("src/main.rs", ["build", "test", "runtime", "gui"]),
+            ("crates/ui/src/window.rs", ["build", "test", "gui"]),
+            ("crates/control/src/lib.rs", ["build", "test"]),
+            ("crates/core/src/connection/worker.rs", self.focus),
+            ("apps/remote/tests/hello.rs", ["build", "test", "runtime", "gui"]),
+            ("src/main.rs", self.product),
+            ("apps/remote/src/main.rs", ["build", "test", "runtime", "gui"]),
             ("unknown.txt", self.product),
             ("Cargo.lock", self.focus),
             ("modules/ci/src/cbpf_remote_ci/config.py", self.tooling),
@@ -117,8 +118,8 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(self.hosted([path])["tasks"], tasks)
 
     def test_mixed_paths(self):
-        self.assertEqual(self.hosted(["docs/plan.md", "src/gui.rs", "src/solidcraft.rs"])["tasks"],
-                         ["build", "test", "runtime", "gui"])
+        self.assertEqual(self.hosted(["docs/plan.md", "crates/ui/src/lib.rs", "crates/control/src/lib.rs"])["tasks"],
+                         ["build", "test", "gui"])
         self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.tooling)
 
     def test_invalid_tasks(self):
@@ -133,34 +134,39 @@ class ConfigTests(unittest.TestCase):
             self.hosted(["docs/plan.md"])
 
     def test_platform_scope(self):
-        for path in ("src/solidcraft.rs", "src/connection.rs", "src/gui.rs", "src/python/worker.rs"):
+        for path in ("crates/control/src/lib.rs", "crates/core/src/connection.rs", "crates/ui/src/lib.rs", "crates/model-execution/src/runtime.rs"):
             result = self.hosted([path])
             self.assertEqual(result["platforms"], ["linux"])
             self.assertNotIn("control", result["tasks"])
             self.assertNotIn("performance", result["tasks"])
             self.assertEqual([r["platform"] for r in matrix(self.config, result)], ["linux"])
-        for path in ("src/windows.rs", "src/platform/windows.rs", "unknown.txt"):
+        for path in ("crates/ui/src/windows.rs", "apps/remote/src/platform/windows.rs", "unknown.txt"):
             self.assertEqual(self.hosted([path])["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None, event="workflow_dispatch")["platforms"], ["linux", "windows"])
 
     def test_runtime_scope(self):
-        result = self.hosted(["examples/runtime_consumer.rs"])
+        result = self.hosted(["crates/model-execution/examples/runtime_consumer.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "runtime"])
         self.assertEqual(result["platforms"], ["linux"])
-        self.assertIn("runtime", self.hosted(["src/connection.rs"])["tasks"])
+        self.assertIn("runtime", self.hosted(["crates/core/src/connection.rs"])["tasks"])
         self.select("[build, test, runtime]")
-        self.assertEqual(self.hosted(["src/connection.rs"])["tasks"], ["build", "test", "runtime"])
+        self.assertEqual(self.hosted(["crates/core/src/connection.rs"])["tasks"], ["build", "test", "runtime"])
 
     def test_selected_configuration_and_runner_binary(self):
-        ordinary = self.hosted(["tests/hello.rs"])
+        ordinary = resolve(self.root, self.config, "issue/1", explicit=["build", "test"])
+        # A local plan has no hosted runner matrix; use its selected configuration
+        # with an explicit Linux runner to test the artifact path.
+        ordinary["platforms"] = ["linux"]
         self.assertEqual(ordinary["configuration"], "ordinary")
         self.assertEqual(matrix(self.config, ordinary)[0]["binary"], "target/debug/cbpf-remote")
-        runtime = self.hosted(["src/gui.rs"])
+        runtime = self.hosted(["crates/ui/src/lib.rs"])
         self.assertEqual(runtime["configuration"], "runtime")
         self.assertEqual(matrix(self.config, runtime)[0]["binary"], "target/debug/cbpf-remote")
         self.assertEqual(matrix(self.config, runtime)[0]["configuration"], "runtime")
+        self.assertEqual(matrix(self.config, runtime)[0]["profile"], "dev")
+        self.assertEqual(matrix(self.config, runtime)[0]["target_directory"], "debug")
 
     def test_ui_build_configuration_without_guest_execution(self):
         result = self.hosted(["crates/ui/src/lib.rs"])
@@ -174,23 +180,25 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("runtime", self.hosted(["crates/model-execution/src/runtime.rs"])["tasks"])
 
     def test_build_infrastructure_dev_integration_is_full(self):
-        result = self.hosted(["ci.yml"], branch="dev", target="", event="push")
-        self.assertEqual(result["tasks"], self.full)
-        self.assertEqual(result["platforms"], ["linux", "windows"])
+        for path in ("ci.yml", "crates/control/Cargo.toml", "rust-toolchain.toml"):
+            with self.subTest(path=path):
+                result = self.hosted([path], branch="dev", target="", event="push")
+                self.assertEqual(result["tasks"], self.full)
+                self.assertEqual(result["platforms"], ["linux", "windows"])
 
     def test_explicit_control_and_windows(self):
         self.select("[build, test, control]", platforms="[windows]")
-        result = self.hosted(["src/connection.rs"])
+        result = self.hosted(["crates/core/src/connection.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "runtime", "control"])
         self.assertEqual(result["platforms"], ["linux", "windows"])
         self.select("[build, test]", platforms="[linux]")
-        self.assertEqual(self.hosted(["src/windows.rs"])["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(["crates/ui/src/windows.rs"])["platforms"], ["linux", "windows"])
 
     def test_invalid_platform_selection(self):
         for platforms in ("[]", "[macos]", "[linux, linux]", "linux"):
             with self.subTest(platforms=platforms), self.assertRaises(ValueError):
                 self.select(platforms=platforms)
-                self.hosted(["src/connection.rs"])
+                self.hosted(["crates/core/src/connection.rs"])
 
     def test_docs_only_no_runner_matrix(self):
         result = self.hosted(["docs/plan.md"])

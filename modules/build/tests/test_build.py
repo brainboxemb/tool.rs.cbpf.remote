@@ -20,11 +20,12 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(measured.call_args.args[1], settings["command"])
 
     def test_runtime_build_is_one_command(self):
-        command = ["cargo", "build", "--locked", "--profile", "model",
-                   "--features", "model-runtime", "--bin", "cbpf-remote",
-                   "--example", "runtime_consumer"]
+        command = ["cargo", "build", "--locked", "-p", "cbpf-remote",
+                   "-p", "cbpf-remote-model-execution", "--features",
+                   "cbpf-remote/model-runtime,cbpf-remote-model-execution/model-runtime",
+                   "--bin", "cbpf-remote", "--example", "runtime_consumer"]
         with patch("cbpf_remote_build.build.measured") as measured:
-            build({"profile": "model", "command": command})
+            build({"profile": "dev", "target_directory": "debug", "command": command})
         measured.assert_called_once()
         self.assertEqual(measured.call_args.args[1], command)
 
