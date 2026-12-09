@@ -2,6 +2,7 @@
 
 mod document;
 mod input;
+mod operations;
 mod runtime;
 pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
 #[cfg(test)]
@@ -26,18 +27,7 @@ pub struct ModelResult {
     pub elapsed: Duration,
 }
 
-fn validate_native(name: &str, params: &Value) -> Result<(), String> {
-    // Pilot capability, not a second geometry API or a security sandbox.
-    if name != "solid.box" {
-        return Err(format!("unsupported native command: {name}"));
-    }
-    let object = params.as_object().ok_or("native parameters must be an object")?;
-    if params["operation"] != "new" || object.keys().any(|key|
-        !["length", "width", "height", "corner", "operation", "body_name"].contains(&key.as_str())) {
-        return Err("unsupported solid.box operation or parameter".into());
-    }
-    Ok(())
-}
+use operations::validate_native;
 
 pub fn execute(
     client: &mut Connection, input: ModelInput, stop: &AtomicBool,

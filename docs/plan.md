@@ -38,6 +38,8 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I022a | [Automatic SolidCraft discovery](dhf/changes/0022a-discovery.md) | Direct authenticated local discovery; advanced manual override |
 | I023 | [Embedded RustPython and portable resources](dhf/changes/0023-rustpython.md) | Exact CBPF IR/callback parity, both native platforms, real desktop and relocated package without system Python |
 
+| I018 | [Basic native primitives](dhf/changes/0018-primitives.md) | Real Box, Sphere, Cylinder; existing CBPF callbacks, exact measurement and preserved documents |
+
 ## Later milestones
 
 After I019, resume I018 to qualify broader model operations and define model/session import and parameter contracts; improve the editor based on actual use. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.

@@ -257,3 +257,40 @@ fn rustpython_actual_callback_parity() {
     println!("I023_WORKER_PARITY {}", json!({"actual_cbpf":true,"callback_timings_ms":timings,
         "refused":true,"invalid_source":true,"loop_started":started,"timeout":true,"model_recovery":true,"recovery":true}));
 }
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires pinned primitive fixtures and explicit RustPython qualification"]
+fn rustpython_actual_primitive_callback_parity() {
+    use cbpf_remote_model_execution::run_embedded_model;
+    let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").unwrap());
+    let stdlib = Path::new(rustpython_pylib::LIB_PATH);
+    let worker = Path::new(env!("CARGO_BIN_EXE_cbpf-model-worker"));
+    for name in ["absolute_sphere", "cylinder_z"] {
+        let example = root.join("examples").join(name);
+        let source = std::fs::read_to_string(example.join("model.py")).unwrap();
+        let data: Value = serde_json::from_slice(
+            &std::fs::read(example.join("connector-fixture.json")).unwrap()).unwrap();
+        let native: Vec<_> = data.as_array().unwrap().iter().filter(|row|
+            row["request"]["params"]["name"] == "execute").collect();
+        assert_eq!(native.len(), 1);
+        let request = &native[0]["request"]["params"]["arguments"];
+        let response: Value = serde_json::from_str(
+            native[0]["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let mut calls = 0;
+        let result = run_embedded_model(worker, stdlib, &root,
+            &format!("{name}/model.py"), &source, Duration::from_secs(30), |command, params, _| {
+                calls += 1;
+                if calls != 1 || request["command"].as_str() != Some(command)
+                    || !equal_ir(params, &request["params"]) {
+                    return Err(format!("Unexpected {name} native request: {command} {params}"));
+                }
+                Ok(response.clone())
+            }).unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(result.value["backend"], "solidcraft");
+        assert_eq!(result.value["bodies"], response["created_bodies"]);
+        println!("I018_WORKER_PARITY {} {}", name, json!({"request":request,
+            "elapsed_ms":result.elapsed.as_secs_f64()*1000.0, "reference_equal":true}));
+    }
+}

@@ -18,7 +18,9 @@ class PortableTests(unittest.TestCase):
             cbpf = root / "cbpf"
             for path in (binary, worker, rustpython / "Lib/encodings/__init__.py",
                          rustpython / "Lib/PSF-LICENSE", rustpython / "LICENSE",
-                         cbpf / "src/cbpf/__init__.py", cbpf / "examples/absolute_box/model.py"):
+                         cbpf / "src/cbpf/__init__.py", cbpf / "examples/absolute_box/model.py",
+                         cbpf / "examples/absolute_sphere/model.py", cbpf / "examples/cylinder_z/model.py",
+                         cbpf / "examples/parameter_box/model.py"):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"fixture")
             worker.chmod(0o755)
@@ -29,6 +31,8 @@ class PortableTests(unittest.TestCase):
             self.assertIn("runtime/Lib/PSF-LICENSE", manifest["files"])
             self.assertIn("runtime/LICENSE-RustPython.txt", manifest["files"])
             self.assertIn("runtime/cbpf/src/cbpf/__init__.py", manifest["files"])
+            for name in ("absolute_box", "absolute_sphere", "cylinder_z", "parameter_box"):
+                self.assertIn(f"examples/{name}/model.py", manifest["files"])
             self.assertNotIn("runtime/python.exe", manifest["files"])
             destination = root / "relocated package"
             relocate(root / "original", destination, root / "preview.zip")

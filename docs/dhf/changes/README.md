@@ -60,3 +60,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I022a — Automatic SolidCraft discovery](0022a-discovery.md)
 
 [I023 — Embedded RustPython and portable resources](0023-rustpython.md)
+
+[I018 — Basic native primitives](0018-primitives.md)
