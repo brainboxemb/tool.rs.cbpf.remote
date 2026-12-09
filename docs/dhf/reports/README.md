@@ -58,6 +58,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I023-02](I023-02.md) | Embedded worker and relocated real CAD on Linux; Windows standalone proof passed; full PR acceptance pending |
 
+| [I023-03](I023-03.md) | PR and permanent DEV green; verified Windows preview available for maintainer test |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
