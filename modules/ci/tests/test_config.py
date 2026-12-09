@@ -107,12 +107,22 @@ class ConfigTests(unittest.TestCase):
             ("src/gui/editor/mod.rs", ["build", "test", "gui", "control"]),
             ("src/gui/tests.rs", ["build", "test", "gui"]),
             ("crates/model-execution/src/lib.rs", ["build", "test", "execution", "cbpf-source"]),
-            ("crates/control/src/lib.rs", ["build", "test", "transport"]),
+            ("crates/control/src/lib.rs", ["build", "test", "transport", "control"]),
             ("crates/control/src/tests.rs", ["transport"]),
             ("unknown.txt", self.product),
-            ("Cargo.lock", self.full),
-            ("modules/ci/src/buildctl/config.py", self.full),
-            (".github/workflows/ci.yml", self.full),
+            ("Cargo.lock", self.product),
+            ("modules/ci/src/buildctl/config.py", self.product),
+            (".github/workflows/ci.yml", self.product),
+            ("modules/ci/tests/test_packages.py", []),
+            ("modules/build/tests/test_build.py", []),
+            ("modules/verification/tests/test_control.py", []),
+            ("modules/verification/src/cbpf_remote_verification/gui.py", ["build", "gui"]),
+            ("modules/verification/src/cbpf_remote_verification/control.py", ["build", "gui", "control"]),
+            ("modules/verification/src/cbpf_remote_verification/execution.py", ["transport", "execution", "cbpf-source"]),
+            ("src/connection/mod.rs", ["build", "test", "control"]),
+            ("src/connection/tests.rs", ["build", "test"]),
+            ("src/model_run/tests.rs", ["build", "test"]),
+            ("containers/build/Dockerfile", ["build", "test"]),
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.hosted([path])["tasks"], tasks)
@@ -120,9 +130,20 @@ class ConfigTests(unittest.TestCase):
     def test_mixed_paths(self):
         self.assertEqual(self.hosted(["docs/plan.md", "src/gui.rs", "src/solidcraft.rs"])["tasks"],
                          ["build", "test", "gui"])
-        self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.full)
+        self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.product)
         self.assertEqual(self.hosted(["src/gui.rs", "crates/model-execution/src/lib.rs"])["tasks"],
                          ["build", "test", "execution", "cbpf-source", "gui"])
+
+    def test_tooling_only_does_not_run_cad_or_benchmarks(self):
+        for path in ("modules/ci/tests/test_config.py", "modules/verification/tests/test_control.py",
+                     "modules/build/tests/test_build.py"):
+            result = self.hosted([path])
+            self.assertEqual(result["tasks"], [])
+            self.assertTrue(result["module_tests"])
+            self.assertEqual(result["platforms"], ["linux"])
+        result = self.hosted(["modules/verification/src/cbpf_remote_verification/control.py"])
+        self.assertEqual(result["tasks"], ["build", "gui", "control"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
 
     def test_invalid_tasks(self):
         for tasks in ("[unknown]", "[build, build]", "[test]", "[execution, gui]", "build"):
@@ -150,7 +171,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_transport_scope(self):
         result = self.hosted(["crates/control/src/lib.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "transport"])
+        self.assertEqual(result["tasks"], ["build", "test", "transport", "control"])
         self.assertEqual(result["platforms"], ["linux"])
         result = self.hosted(["crates/control/src/tests.rs"])
         self.assertEqual(result["tasks"], ["transport"])
@@ -158,7 +179,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["crates/control/Cargo.toml"])["platforms"],
                          ["linux", "windows"])
         self.assertEqual(self.hosted(["crates/control/src/lib.rs", "crates/model-execution/src/lib.rs"])["tasks"],
-                         ["build", "test", "transport", "execution", "cbpf-source"])
+                         ["build", "test", "transport", "execution", "cbpf-source", "control"])
         self.assertEqual(resolve(self.root, self.config, explicit=["transport"])["tasks"], ["transport"])
 
     def test_execution_scope(self):
@@ -168,6 +189,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["crates/model-execution/src/tests.rs"])["tasks"], ["execution"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/callback.rs"])["tasks"], ["execution"])
         self.assertEqual(self.hosted(["src/model_run/document.rs"])["tasks"], ["build", "test", "control"])
+        self.assertEqual(self.hosted(["crates/model-execution/src/callback/frame.rs"])["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/cbpf_source.rs"])["tasks"], ["execution", "cbpf-source"])
         self.assertEqual(resolve(self.root, self.config, explicit=["cbpf-source"])["tasks"], ["cbpf-source"])
         self.assertEqual(self.hosted(["crates/model-execution/Cargo.toml"])["platforms"],

@@ -24,9 +24,32 @@ policy:
     - paths: [build.yml]
       tasks: []
       module_tests: true
-    - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
-      tasks: [build, test, transport, execution, cbpf-source, gui, control, performance]
+    # Shared policy and dependency changes require full product checks, not benchmarks.
+    - paths: [ci.yml, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs, modules/ci/src/**, modules/build/src/**, modules/*/ci.yml, modules/*/pyproject.toml]
+      tasks: [build, test, transport, execution, cbpf-source, gui, control]
       platforms: [linux, windows]
+      module_tests: true
+    - paths: [modules/*/tests/**]
+      tasks: []
+      module_tests: true
+    - paths: [modules/verification/src/cbpf_remote_verification/product.py]
+      tasks: [build, test, transport, execution, cbpf-source]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [modules/verification/src/cbpf_remote_verification/package.py, modules/verification/src/cbpf_remote_verification/execution.py]
+      tasks: [transport, execution, cbpf-source]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [modules/verification/src/cbpf_remote_verification/gui.py]
+      tasks: [build, gui]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [modules/verification/src/cbpf_remote_verification/control.py]
+      tasks: [build, gui, control]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [containers/build/**]
+      tasks: [build, test]
       module_tests: true
     - paths: [crates/control/src/lib.rs, crates/control/Cargo.toml]
       tasks: [build, test, transport]
@@ -54,8 +77,11 @@ policy:
     - paths: [src/**, tests/**]
       tasks: [build, test]
       module_tests: true
-    - paths: [src/model_run/**]
+    - paths: [src/model_run/mod.rs, src/model_run/document.rs, src/model_run/input.rs, src/model_run/operations.rs, src/connection/mod.rs, src/cli.rs, src/verification/box_fixture.rs]
       tasks: [build, test, control]
+      module_tests: true
+    - paths: [crates/control/src/lib.rs, crates/model-execution/src/model/**, crates/model-execution/src/callback/**, crates/model-execution/src/process/**, crates/model-execution/src/python/**]
+      tasks: [build, control]
       module_tests: true
     - paths: [src/gui.rs, src/gui/**, src/main.rs]
       tasks: [build, test, gui]
