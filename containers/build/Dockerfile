@@ -16,10 +16,18 @@ COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config git ca-certificates libxkbcommon-dev \
+    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
     && rustc --version && cargo --version
+
+# Size-optimized external dependencies only. Local workspace code remains
+# unoptimized, and assertions and overflow checks remain enabled.
+RUN printf '%s\n' \
+    '[profile.dev.package."*"]' 'opt-level = "s"' 'codegen-units = 1' \
+    'debug-assertions = true' 'overflow-checks = true' \
+    '[profile.test.package."*"]' 'opt-level = "s"' 'codegen-units = 1' \
+    'debug-assertions = true' 'overflow-checks = true' > /usr/local/cargo/config.toml
 
 # CI checks need debug assertions, not hundreds of MB of debugger symbols.
 # Local Cargo development outside this image keeps its normal debug profile.
@@ -38,6 +46,7 @@ RUN mkdir -p src crates/control/src crates/model-execution/src \
     && cargo test --locked --no-run \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \
     && rm -rf /work/src /work/crates /work/Cargo.toml /work/Cargo.lock \
-    && test ! -f /opt/remote-target/debug/cbpf-remote
+    && test ! -f /opt/remote-target/debug/cbpf-remote \
+    && rm -rf /usr/local/cargo/registry/src
 
 CMD ["cargo", "build", "--locked"]
