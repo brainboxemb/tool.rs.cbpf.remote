@@ -11,7 +11,7 @@ pub(super) struct Editor {
     pub(super) path: String,
     pub(super) text: String,
     saved: String,
-    notice: String,
+    pub(super) notice: String,
 }
 
 impl Editor {
@@ -31,9 +31,12 @@ impl Editor {
         Ok(())
     }
 
-    pub(super) fn open(&mut self) -> Result<(), String> {
+    pub(super) fn open_path(&mut self, path: &str) -> Result<(), String> {
         self.require_clean()?;
-        let text = read_source_file(&PathBuf::from(&self.path))?;
+        if path.trim().is_empty() { return Err("Choose a Python file first".into()); }
+        let text = read_source_file(&PathBuf::from(path))
+            .map_err(|error| format!("{path}: {error}"))?;
+        self.path = path.into();
         self.saved = text.clone();
         self.text = text;
         Ok(())
@@ -43,8 +46,14 @@ impl Editor {
         if self.path.trim().is_empty() {
             return Err("Enter a model filename".into());
         }
+        self.save_path(&self.path.clone())
+    }
+
+    pub(super) fn save_path(&mut self, path: &str) -> Result<(), String> {
+        if path.trim().is_empty() { return Err("Choose a model filename".into()); }
         validate_source(&self.text)?;
-        std::fs::write(&self.path, &self.text).map_err(|error| format!("Save: {error}"))?;
+        std::fs::write(path, &self.text).map_err(|error| format!("Save {path}: {error}"))?;
+        self.path = path.into();
         self.saved = self.text.clone();
         Ok(())
     }
@@ -72,38 +81,20 @@ impl Editor {
         })
     }
 
-    /// Return true when the user requests the ordinary Run action.
-    pub(super) fn draw(&mut self, ui: &mut egui::Ui, connected: bool) -> bool {
-        ui.heading("CBPF model");
-        ui.label("Trusted local source — not a sandbox");
-        ui.label("CPython executable");
-        ui.text_edit_singleline(&mut self.python);
-        ui.label("CBPF checkout");
-        ui.text_edit_singleline(&mut self.cbpf_source);
-        ui.label("Model filename");
-        ui.text_edit_singleline(&mut self.path);
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("New").clicked() {
-                self.notice = self.new_buffer().err().unwrap_or_default();
-            }
-            if ui.button("Open").clicked() {
-                self.notice = self.open().err().unwrap_or_default();
-            }
-            if ui.button("Save").clicked() {
-                self.notice = self.save().err().unwrap_or_default();
-            }
-            if ui.add_enabled(self.dirty(), egui::Button::new("Discard changes")).clicked() {
-                self.discard();
-                self.notice.clear();
+    pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) {
+        let title = if self.path.is_empty() { "Untitled" } else { &self.path };
+        ui.horizontal(|ui| {
+            ui.label(format!("{title}{}", if self.dirty() { " *" } else { "" }));
+            if !self.notice.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &self.notice);
             }
         });
-        if !self.notice.is_empty() {
-            ui.label(&self.notice);
-        }
-        ui.label(if self.dirty() { "Unsaved changes" } else { "No unsaved changes" });
-        ui.add(egui::TextEdit::multiline(&mut self.text).code_editor()
-            .desired_rows(20).desired_width(f32::INFINITY));
-        ui.add_enabled(connected && !self.text.trim().is_empty(),
-            egui::Button::new("Run model")).clicked()
+        ui.separator();
+        egui::ScrollArea::both().id_salt("model-source-scroll").show(ui, |ui| {
+            let height = ui.available_height().max(240.0);
+            let width = ui.available_width().max(200.0);
+            ui.add_sized([width, height], egui::TextEdit::multiline(&mut self.text)
+                .code_editor().desired_width(f32::INFINITY).desired_rows(20));
+        });
     }
 }

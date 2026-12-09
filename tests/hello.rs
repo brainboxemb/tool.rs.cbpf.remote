@@ -31,3 +31,15 @@ fn incomplete_model_invocations_fail_before_connecting() {
         assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn executable_uses_windows_gui_subsystem() {
+    let bytes = std::fs::read(env!("CARGO_BIN_EXE_cbpf-remote")).unwrap();
+    assert_eq!(&bytes[..2], b"MZ");
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[pe..pe + 4], b"PE\0\0");
+    let subsystem = pe + 24 + 68;
+    assert_eq!(u16::from_le_bytes(bytes[subsystem..subsystem + 2].try_into().unwrap()), 2,
+               "Windows GUI subsystem required for double-click launch");
+}
