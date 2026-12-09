@@ -49,6 +49,8 @@ def read_config(root: Path) -> dict:
             raise ValueError("Invalid application profile")
         if settings["command"][:3] != ["cargo", "build", "--locked"] or settings["test_command"][:3] != ["cargo", "test", "--locked"]:
             raise ValueError("Invalid application build or test command")
+    if configurations["runtime"]["reference_command"][:3] != ["cargo", "build", "--locked"]:
+        raise ValueError("Invalid reference build command")
     policy = config["policy"]
     for key in ("local_default", "unknown"):
         validate_tasks(policy[key], tasks)

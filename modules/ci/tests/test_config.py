@@ -166,6 +166,8 @@ class ConfigTests(unittest.TestCase):
         result = self.hosted(["crates/ui/src/lib.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "gui"])
         self.assertEqual(result["configuration"], "runtime")
+        self.assertEqual(self.hosted(["examples/model.py"])["tasks"], ["build", "test", "gui"])
+        self.assertEqual(self.hosted(["crates/control/src/windows.rs"])["platforms"], ["linux", "windows"])
         control = self.hosted(["crates/control/src/lib.rs"])
         self.assertEqual(control["tasks"], ["build", "test"])
         self.assertEqual(control["configuration"], "runtime")

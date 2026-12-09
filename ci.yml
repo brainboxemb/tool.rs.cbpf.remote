@@ -30,7 +30,7 @@ policy:
     - paths: [src/model_runtime.rs, src/model_runtime/**, examples/runtime_consumer.rs, modules/verification/src/cbpf_remote_verification/runtime.py, modules/build/src/cbpf_remote_build/runtime_input.py]
       tasks: [build, test, runtime]
       module_tests: true
-    - paths: [src/connection.rs, src/solidcraft.rs, src/editor.rs, src/gui.rs, src/main.rs, examples/model.py]
+    - paths: [src/connection.rs, src/solidcraft.rs, src/editor.rs, src/gui.rs, src/main.rs]
       tasks: [build, test, runtime]
       module_tests: true
     - paths: [crates/**, apps/**]
@@ -48,7 +48,7 @@ policy:
     - paths: [src/gui.rs, src/gui/**, src/main.rs]
       tasks: [build, test, gui]
       module_tests: true
-    - paths: [src/windows.rs, src/windows/**, src/**/windows.rs, src/**/windows/**, tests/windows/**]
+    - paths: [src/windows.rs, src/windows/**, src/**/windows.rs, src/**/windows/**, tests/windows/**, crates/**/windows.rs, crates/**/windows/**, apps/**/windows.rs, apps/**/windows/**]
       tasks: [build, test, gui]
       platforms: [linux, windows]
       module_tests: true
