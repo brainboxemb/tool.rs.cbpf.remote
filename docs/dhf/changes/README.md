@@ -32,3 +32,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I013 — Independent model execution architecture](0013-independent-execution.md) — supersedes the shared Runtime decisions in I010/I011.
 
 [I013b — First independent execution experiment](0013b-execution-experiment.md)
+
+[I013c — Standalone execution fixture library](0013c-execution-library.md)
