@@ -1,0 +1,37 @@
+# Temporary comparable fresh-runner pulls; no publication or CAD startup.
+name: Compare Docker transfer
+on:
+  push:
+    branches: [issue/58-i020-cad-comparison]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: solidcraft
+            image: ghcr.io/brainboxemb/cad-solidcraft@sha256:2c4335dd7124c03237e48006608fbdbc591e1a37636e9e37dd05bab011344849
+          - name: old-remote
+            image: ghcr.io/brainboxemb/cbpf-remote-build@sha256:8be528ba755dd31f7aed6437f6cd19b90fae7448c6e091e1867558aa2e6d4a5d
+          - name: lean-zstd
+            image: ghcr.io/brainboxemb/cbpf-remote-build@sha256:032d491f66c2ec9f0c7b9306d70529b498e71d1be1faa72cf8306ed395de55e5
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure registry size, pull and trivial process startup
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          PYTHONPATH=modules/build/src python3 -m cbpf_remote_build.image_inventory --registry "$IMAGE"
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+          docker image inspect "$IMAGE" --format 'IMAGE_BYTES {{.Size}}'
+          time -p docker run --rm --network none "$IMAGE" python -c 'print("Python process started")'
