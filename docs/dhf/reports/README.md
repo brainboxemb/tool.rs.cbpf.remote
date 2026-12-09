@@ -55,8 +55,8 @@ Use the same labels as CI. Historical names are retained in historical reports, 
 
 | CI label | Definition |
 | --- | --- |
-| Cold build / Existing-target build | Application Cargo build; target directory absent/present, not proof of cache hit |
-| Tests | Cargo test elapsed, includes test-harness compilation |
+| Application build (empty target / existing target) | Application Cargo build; target directory absent/present, not proof of cache hit |
+| Rust tests (including harness build) | Cargo test elapsed, includes test-harness compilation |
 | Runtime consumer build (historical) | Second Cargo build with Runtime feature and model profile; include in total compilation |
 | Runtime product tests (historical) | Cargo test with Runtime feature |
 | Runtime consumer execution | Process loading guest and running reference models against a stub |

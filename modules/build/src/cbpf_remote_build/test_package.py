@@ -32,8 +32,10 @@ def windows_test_package(checkout, settings, product):
         shutil.copytree(EVIDENCE / "runtime-guest", root / "runtime")
         shutil.copyfile("examples/model.py", root / "model.py")
         shutil.copyfile("docs/windows-test.md", root / "README.md")
-        assert sha(binary) == sha(product)
-        assert sha(root / "runtime/forge_unified.wasm") == settings["guest_sha256"]
+        if sha(binary) != sha(product):
+            raise ValueError("Packaged executable checksum mismatch")
+        if sha(root / "runtime/forge_unified.wasm") != settings["guest_sha256"]:
+            raise ValueError("Packaged guest checksum mismatch")
         result = measured("Windows test package executable", [str(binary), "--hello"],
                           capture_output=True, timeout=30)
         if result.stdout not in (b"Hello, world!\n", b"Hello, world!\r\n") or result.stderr:

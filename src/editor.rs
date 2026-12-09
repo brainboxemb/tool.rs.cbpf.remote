@@ -271,4 +271,41 @@ mod tests {
         *editor.source_mut() = "x\0".into();
         assert!(matches!(editor.snapshot(),Err(Error::InvalidSource)));
     }
+    #[test]
+    fn read_only_destination_preserves_file_and_dirty_source() {
+        let root = Directory::new();
+        let path = root.0.join("read-only.py");
+        fs::write(&path,"keep").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        let original_permissions = permissions.clone();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path,permissions).unwrap();
+        let mut editor = Editor::default();
+        editor.source_mut().push_str("# local");
+        let result = editor.save(&path,true);
+        fs::set_permissions(&path,original_permissions).unwrap();
+        assert!(matches!(result,Err(Error::Io(ref error)) if error.kind()==io::ErrorKind::PermissionDenied));
+        assert_eq!(fs::read_to_string(&path).unwrap(),"keep");
+        assert!(editor.dirty() && editor.path().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_open_and_save_are_refused() {
+        let root = Directory::new();
+        let target = root.0.join("target.py");
+        let link = root.0.join("link.py");
+        fs::write(&target,"keep").unwrap();
+        std::os::unix::fs::symlink(&target,&link).unwrap();
+        let mut editor = Editor::default();
+        editor.source_mut().push_str("# local");
+        let before = editor.source().to_owned();
+        assert!(matches!(editor.open(&link,true),Err(Error::NotRegularFile)));
+        assert!(matches!(editor.save(&link,true),Err(Error::NotRegularFile)));
+        assert_eq!(editor.source(),before);
+        assert!(editor.dirty() && editor.path().is_none());
+        assert_eq!(fs::read_to_string(&target).unwrap(),"keep");
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    }
+
 }

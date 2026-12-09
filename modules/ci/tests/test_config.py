@@ -249,7 +249,7 @@ class ExecutionTests(unittest.TestCase):
     def test_failed_build_blocks_dependents(self):
         def fail():
             raise ValueError("compile error")
-        result = execute(["build", "test", "runtime", "gui"], self.tasks, {"build": fail})
+        result = execute(["build", "test", "gui"], self.tasks, {"build": fail})
         self.assertEqual(result["build"]["status"], "failed")
         self.assertEqual(result["test"]["status"], "blocked")
         self.assertEqual(result["gui"]["status"], "blocked")

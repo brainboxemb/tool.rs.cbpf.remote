@@ -16,12 +16,21 @@ class BuildTests(unittest.TestCase):
         measured.assert_called_once()
         self.assertEqual(measured.call_args.args[1], settings["command"])
 
+    def test_runtime_build_is_one_command(self):
+        command = ["cargo", "build", "--locked", "--profile", "model",
+                   "--features", "model-runtime", "--bin", "cbpf-remote",
+                   "--example", "runtime_consumer"]
+        with patch("cbpf_remote_build.build.measured") as measured:
+            build({"profile": "model", "command": command})
+        measured.assert_called_once()
+        self.assertEqual(measured.call_args.args[1], command)
+
     def test_performance_restores_source_after_failure(self):
         previous = Path.cwd()
         with tempfile.TemporaryDirectory() as directory:
             try:
                 os.chdir(directory)
-                source = Path("src/main.rs")
+                source = Path("src/gui.rs")
                 source.parent.mkdir()
                 original = b"fn main() {}\n"
                 source.write_bytes(original)
