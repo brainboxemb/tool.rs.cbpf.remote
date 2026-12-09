@@ -294,3 +294,29 @@ fn rustpython_actual_primitive_callback_parity() {
             "elapsed_ms":result.elapsed.as_secs_f64()*1000.0, "reference_equal":true}));
     }
 }
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires pinned source and actual embedded worker"]
+fn rustpython_actual_large_source_frame() {
+    use cbpf_remote_model_execution::{run_embedded_model, MODEL_SOURCE_LIMIT};
+    let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").unwrap());
+    let stdlib = Path::new(rustpython_pylib::LIB_PATH);
+    let worker = Path::new(env!("CARGO_BIN_EXE_cbpf-model-worker"));
+    let source = format!("# {}\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", "é🧰".repeat(8192));
+    assert!(source.len() > 32768 && source.len() < MODEL_SOURCE_LIMIT);
+    let mut calls = 0;
+    let result = run_embedded_model(worker, stdlib, &root, "large.py", &source, Duration::from_secs(30),
+        |command, params, _| {
+            calls += 1;
+            assert_eq!(command, "solid.box");
+            assert!(equal_ir(params, &json!({"length":20,"width":30,"height":40,"center":[0,0,0],"operation":"new","body_name":"Box"})));
+            Ok(json!({"created_bodies":["Box"]}))
+        }).unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(result.value["bodies"], json!(["Box"]));
+    println!("I025_LARGE_SOURCE_EVIDENCE {}", json!({"source_bytes":source.len(),"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
+    let error = run_embedded_model(worker, stdlib, &root, "too-large.py", &"x".repeat(MODEL_SOURCE_LIMIT+1),
+        Duration::from_secs(30), |_,_,_| panic!("oversized source must not call CAD")).unwrap_err();
+    assert_eq!(error.kind, cbpf_remote_model_execution::FailureKind::InvalidInput);
+}

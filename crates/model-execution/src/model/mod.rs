@@ -7,6 +7,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 const ADAPTER: &str = include_str!("../python/model.py");
+/// Maximum UTF-8 model source bytes, shared with the application editor.
+pub const MODEL_SOURCE_LIMIT: usize = 128 * 1024;
 
 /// Load and execute trusted model source through CBPF's actual EmbeddedConnector.
 /// The caller supplies the explicit CBPF checkout and command handler.
@@ -37,6 +39,9 @@ pub fn run_embedded_model(
     handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
 ) -> Result<RunResult, Failure> {
     let start = Instant::now();
+    if source.len() > MODEL_SOURCE_LIMIT {
+        return Err(failure(FailureKind::InvalidInput, "model source exceeds byte limit", start));
+    }
     let fixture = model_fixture(cbpf_source, filename, source, start)?;
     run_worker_fixture(worker, stdlib, &fixture, timeout.saturating_sub(start.elapsed()), handler)
 }

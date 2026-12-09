@@ -69,7 +69,7 @@ def main():
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
-                 "primitive-cylinder_z-observations.json"):
+                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):

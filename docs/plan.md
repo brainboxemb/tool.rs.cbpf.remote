@@ -40,6 +40,8 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 
 | I018 | [Basic native primitives](dhf/changes/0018-primitives.md) | Real Box, Sphere, Cylinder; existing CBPF callbacks, exact measurement and preserved documents |
 
+| I025 | [Bounded worker source transfer](dhf/changes/0025-worker-source-frame.md) | Large UTF-8 source without OS argv, bounded initial transfer and actual CAD |
+
 ## Later milestones
 
 After I019, resume I018 to qualify broader model operations and define model/session import and parameter contracts; improve the editor based on actual use. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.

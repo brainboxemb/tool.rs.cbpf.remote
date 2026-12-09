@@ -118,3 +118,7 @@ The Windows runner retains the original bundle only after the relocated model an
 ## I018 primitive qualification
 
 The candidate supports new Box (center or corner), Sphere and Cylinder operations from CBPF. The host checks supported native command names and keys; it never implements their geometry. Parameter and boolean operations remain unsupported. The control task verifies the existing absolute box and unsaved editor, then centered Box, pinned absolute Sphere and Cylinder from the relocated package, checks closed body, name, analytic volume/bounds, exact independent measurement and all previous documents. The pinned parameter_box example is used only for the negative check. The embedded source test compares actual Sphere and Cylinder native callbacks to the pinned upstream connector fixtures. Native decimal JSON replies use serde_json's float_roundtrip feature; the regression checks the previously observed cylinder mass value without weakening the geometric verification.
+
+## I025 source capacity
+
+The embedded worker receives the bounded UTF-8 fixture through stdin before interpreter startup rather than operating-system argv. The editor/model source limit is 128 KiB, and the combined fixture frame limit is 1 MiB. The CPython reference retains its smaller fixture limit. Native callback limits and the trusted-source scope are unchanged.
