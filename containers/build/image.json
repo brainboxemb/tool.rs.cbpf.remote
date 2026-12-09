@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "image": "ghcr.io/brainboxemb/cbpf-remote-build@sha256:edcd43337a52c6f116da2b72e005a8dc1bd4996ce01d8cb5267aba24b2eb0e88",
+  "image": "ghcr.io/brainboxemb/cbpf-remote-build@sha256:7429ef8017914b8b1d75d5c6a75b67537af2dd5aa79b8e8ac6c28b79769240c1",
   "inputs": {
-    "Cargo.lock": "f01bd8c1a644d090ae3a9c6811a2f4cadcf5285e",
-    "Cargo.toml": "e1acad336e32dea3fef6fa61e4aae385dcb076b4",
+    "Cargo.lock": "4e421c866af10d5685debe5fe8a818b6ed540755",
+    "Cargo.toml": "1e16fc381738bf6d77856ed19393d81c5bbe8731",
     "containers/build/Dockerfile": "173ee4060015c2c3133d3f54fb6b4bf01356268b",
     "containers/build/Dockerfile.dockerignore": "cce340bd284c67848814dcf5573df7f31dcbd77f",
-    "crates/control/Cargo.toml": "aa367bdf78e73e6ae0072f88e85567649aeac13d",
-    "crates/model-execution/Cargo.toml": "bd3d23a65ced6434f4c88f60670cdd1dffc58e76",
+    "crates/control/Cargo.toml": "a5e781a53363eadef6bd81220abf96d3a6ba8310",
+    "crates/model-execution/Cargo.toml": "73e383296a6f455acc658fc0d6413ada2e3f4c8c",
     "rust-toolchain.toml": "0b8307a21c93e4335499c49321071e6c9353150e"
   }
 }
