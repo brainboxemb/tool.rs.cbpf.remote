@@ -162,3 +162,26 @@ fn executes_actual_cbpf_native_command() {
         "synthetic": true
     }));
 }
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires pinned CBPF source and explicit RustPython qualification"]
+fn rustpython_actual_ir_parity() {
+    // The upstream embedded interpreter needs more stack than libtest defaults.
+    std::thread::Builder::new().stack_size(32 * 1024 * 1024).spawn(|| {
+        use cbpf_remote_model_execution::embedded::load_ir;
+        let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").expect("Pinned source"));
+        let example = root.join("examples/absolute_box");
+        let source = std::fs::read_to_string(example.join("model.py")).unwrap();
+        let expected: Value = serde_json::from_slice(
+            &std::fs::read(example.join("expected-ir.yml")).unwrap()).unwrap();
+        let first = load_ir(&root, "absolute_box/model.py", &source).unwrap();
+        assert_ir(&first, &expected);
+        let invalid = load_ir(&root, "invalid.py", "from cbpf import Box\nmodel = Box(");
+        assert!(invalid.is_err(), "Invalid source succeeded");
+        let second = load_ir(&root, "absolute_box/model.py", &source).unwrap();
+        assert_ir(&second, &expected);
+        println!("I023_RUSTPYTHON_IR_PARITY {}", json!({"reference_equal":true,
+            "invalid_refused":true,"recovery_equal":true,"interpreter":"RustPython 0.6.1"}));
+    }).unwrap().join().unwrap();
+}

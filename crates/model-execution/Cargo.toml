@@ -6,3 +6,15 @@ publish = false
 
 [dependencies]
 serde_json = "=1.0.154"
+rustpython-vm = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler"] }
+rustpython-stdlib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler"] }
+rustpython-pylib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true }
+malachite-bigint = { version = "=0.12.0", optional = true }
+rustpython-ruff_python_ast = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_python_parser = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_python_trivia = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_source_file = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, optional = true }
+
+[features]
+embedded-python = ["dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]

@@ -1,0 +1,41 @@
+# Temporary isolated interpreter lock/compatibility experiment. Never merge this workflow.
+name: Embedded interpreter proof
+on:
+  push:
+    branches: [issue/66-i023-rustpython]
+permissions:
+  contents: read
+jobs:
+  rustpython:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate exact workspace lock once
+        run: |
+          cargo update --workspace
+          git diff --stat Cargo.lock
+          sha256sum Cargo.lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustpython-candidate-lock
+          path: Cargo.lock
+          if-no-files-found: error
+      - name: Obtain exact CBPF source
+        run: |
+          git init /tmp/cbpf-source
+          git -C /tmp/cbpf-source fetch --depth 1 https://github.com/brainboxemb/lib.py.cad.cbpf.git 543063d153e0f0b36a35adb1716dffb1efd66c16
+          git -C /tmp/cbpf-source checkout --detach FETCH_HEAD
+          git -C /tmp/cbpf-source rev-parse HEAD
+      - name: Standalone interpreter qualification
+        env:
+          CBPF_TEST_SOURCE: /tmp/cbpf-source
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          time -p cargo test --locked -p cbpf-remote-model-execution --features embedded-python --test cbpf_source rustpython_actual_ir_parity --no-run
+          time -p cargo test --locked -p cbpf-remote-model-execution --features embedded-python --test cbpf_source rustpython_actual_ir_parity -- --ignored --nocapture
+          time -p cargo test --locked -p cbpf-remote-model-execution --features embedded-python --test cbpf_source rustpython_actual_ir_parity --no-run

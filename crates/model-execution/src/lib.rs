@@ -2,6 +2,8 @@
 //! Fixtures must not start descendants or retain the output pipes.
 
 mod callback;
+#[cfg(feature = "embedded-python")]
+pub mod embedded;
 mod error;
 mod model;
 mod output;
