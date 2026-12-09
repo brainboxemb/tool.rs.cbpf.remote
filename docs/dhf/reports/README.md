@@ -33,6 +33,8 @@ Write a report after every work session. A report records results, not intended 
 | [I012-02](I012-02.md) | Dated review correction and automated acceptance evidence |
 | [I012a-01](I012a-01.md) | Single build and independent crates; first cache run |
 
+| [I012a-02](I012a-02.md) | Measured dev profile, cache-key correction and final acceptance status |
+
 ## Report format
 
 Preserve previous reports. Add dated corrections with the evidence that changed. Keep the summary to five lines; use plain engineering English.
