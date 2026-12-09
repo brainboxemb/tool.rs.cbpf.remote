@@ -90,10 +90,9 @@ Windows-specific source, DEV infrastructure integration, unknown change evidence
 
 ## 4. Local and hosted execution
 
-From the repository root:
+From the repository root, install the pinned external dependency and configure PYTHONPATH as shown in [build instructions](../build.md). Internal modules execute directly from checked-out source; the hosted planner and runner validate their actual import locations. The pyproject files remain optional package metadata.
 
 ```sh
-python -m pip install ./modules/build ./modules/verification ./modules/ci
 python -m cbpf_remote_ci
 python -m cbpf_remote_ci --tasks build,test
 python -m cbpf_remote_ci --full

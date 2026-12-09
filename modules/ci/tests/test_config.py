@@ -1,4 +1,5 @@
 import subprocess
+import tomllib
 import contextlib
 import io
 import tempfile
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 from cbpf_remote_ci.config import matrix, read_config, resolve
 from cbpf_remote_ci.event import changed_paths, event_base
-from cbpf_remote_ci.__main__ import execute
+from cbpf_remote_ci.__main__ import execute, module_origins
 
 
 class ConfigTests(unittest.TestCase):
@@ -39,6 +40,26 @@ class ConfigTests(unittest.TestCase):
     def hosted(self, paths, branch="issue/1", target="dev", event="pull_request"):
         return resolve(self.root, self.config, branch, target,
                        hosted=True, paths=paths, event=event)
+
+    def test_external_requirements_match_optional_package_metadata(self):
+        module = Path(__file__).resolve().parents[1]
+        metadata = tomllib.loads((module / "pyproject.toml").read_text(encoding="utf-8"))
+        external = [dep for dep in metadata["project"]["dependencies"]
+                    if not dep.startswith("cbpf-remote-")]
+        self.assertEqual((module / "requirements.txt").read_text(encoding="utf-8").splitlines(), external)
+
+    def test_import_locations_and_hosted_source_requirement(self):
+        from types import SimpleNamespace
+        def fake_import(name):
+            short = name.removeprefix("cbpf_remote_")
+            return SimpleNamespace(__file__=str(self.root / "modules" / short / "src" / name / "__init__.py"))
+        with patch("cbpf_remote_ci.__main__.importlib.import_module", side_effect=fake_import):
+            self.assertEqual(module_origins(self.root, True)["ci"],
+                             "modules/ci/src/cbpf_remote_ci/__init__.py")
+        with patch("cbpf_remote_ci.__main__.importlib.import_module",
+                   return_value=SimpleNamespace(__file__=str(self.root / "installed/__init__.py"))):
+            with self.assertRaisesRegex(ValueError, "must run directly"):
+                module_origins(self.root, True)
 
     def test_local_default(self):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "test"])

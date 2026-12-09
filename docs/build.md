@@ -18,10 +18,25 @@ The [application crate diagram](architecture/application-crates.md) defines depe
 
 ## 2. Shared local and hosted checks
 
-Install the three Python modules using Python 3.12:
+Install only the external Python dependency using Python 3.12. Run the internal modules directly from source; no local wheels are required.
+
+Linux shell:
 
 ```sh
-python -m pip install ./modules/build ./modules/verification ./modules/ci
+python -m pip install --only-binary=:all: -r modules/ci/requirements.txt
+export PYTHONPATH=modules/ci/src:modules/build/src:modules/verification/src
+```
+
+Windows PowerShell:
+
+```powershell
+python -m pip install --only-binary=:all: -r modules/ci/requirements.txt
+$env:PYTHONPATH = 'modules/ci/src;modules/build/src;modules/verification/src'
+```
+
+Then use the same commands on either platform:
+
+```sh
 python -m cbpf_remote_ci --plan
 python -m cbpf_remote_ci --tasks build,test
 python -m cbpf_remote_ci --tasks build,test,runtime,gui
@@ -73,7 +88,7 @@ Windows packaging verifies that the executable SHA-256 matches the real CAD evid
 
 Use [report guide](dhf/reports/README.md) for precise timing labels. The plan and package provenance use the Cargo profile name dev, with target_directory debug for the output directory. The runner records:
 
-- build-plan.json: selected configuration, packages, checkout, runner and cache state.
+- build-plan.json: selected configuration, packages, checkout, runner, cache state and actual Python module import locations.
 - task-results.json and timings.txt: checks and command durations.
 - workspace-dependencies.json: verified crate boundaries.
 - application-build.json and rebuild-check.json: actual compiled/fresh packages for explicit performance checks.

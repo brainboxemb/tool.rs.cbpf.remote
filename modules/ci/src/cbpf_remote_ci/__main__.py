@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import importlib
 import os
 import platform
 import subprocess
@@ -19,6 +20,20 @@ from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui
 from cbpf_remote_verification.runtime import runtime
+
+
+def module_origins(root, require_source=False):
+    """Report the actual imports and reject installed copies in hosted CI."""
+    origins = {}
+    root = Path(root).resolve()
+    for name in ("ci", "build", "verification"):
+        module = importlib.import_module("cbpf_remote_" + name)
+        origin = Path(module.__file__).resolve()
+        expected = root / "modules" / name / "src"
+        if require_source and not origin.is_relative_to(expected):
+            raise ValueError(f"{name} must run directly from checked-out source")
+        origins[name] = origin.relative_to(root).as_posix() if origin.is_relative_to(root) else str(origin)
+    return origins
 
 
 def write_json(name, value):
@@ -91,6 +106,7 @@ def main():
         "cargo_incremental": os.getenv("CARGO_INCREMENTAL") or "profile default",
     }
     try:
+        plan["python_module_origins"] = module_origins(Path.cwd(), require_source=args.ci)
         config = read_config(Path.cwd())
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
                            event=event, paths=paths, full=args.full,
