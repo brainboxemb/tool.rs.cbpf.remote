@@ -68,6 +68,12 @@ impl View {
                 self.box_result = None;
                 self.message = error.to_string();
             }
+            #[cfg(feature = "model-runtime")]
+            Outcome::ModelCreated(result) => {
+                self.snapshot = None;
+                self.box_result = None;
+                self.message = format!("Model created: {}", result["document_id"]);
+            }
             Outcome::Disconnected => {
                 self.snapshot = None;
                 self.box_result = None;

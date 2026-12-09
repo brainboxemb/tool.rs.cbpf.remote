@@ -2,4 +2,4 @@ schema: 1
 id: verification
 kind: python
 impact: full
-tasks: [test, gui, control]
+tasks: [test, runtime, gui, control]
