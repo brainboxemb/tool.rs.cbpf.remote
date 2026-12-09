@@ -9,6 +9,11 @@ import time
 EVIDENCE = Path("build-evidence")
 
 
+def target_directory() -> Path:
+    """Use Cargo\'s standard target-directory override in prepared environments."""
+    return Path(os.environ.get("CARGO_TARGET_DIR", "target"))
+
+
 def record(label: str, seconds: float, code: int = 0) -> None:
     line = f"{label}: {seconds:.3f} s (exit {code})"
     print(line, flush=True)
@@ -32,11 +37,11 @@ def measured(label, command, **kwargs):
 
 
 def build(settings: dict, benchmark: bool = False) -> None:
-    warm_target = Path("target/debug/deps").exists()
+    warm_target = (target_directory() / "debug/deps").exists()
     command = settings["timed_command"] if benchmark else settings["command"]
     measured("Existing-target build" if warm_target else "Cold build", command)
     if benchmark:
-        shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
+        shutil.copyfile(target_directory() / "cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
 
 
 def performance(settings: dict) -> None:

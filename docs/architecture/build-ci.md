@@ -22,6 +22,7 @@ Status: I005 design, implementation in I006, module and platform alignment in I0
 | modules/*/ci.yml | Module identity and task ownership |
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
+| containers/build/ | Dependency-only Docker recipe and qualified digest/input pin |
 
 Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
@@ -112,7 +113,7 @@ python -m cbpf_remote_ci --full
 
 Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test,transport. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
-The workflow invokes the same resolver and task functions directly from source via PYTHONPATH. Only pinned external PyYAML is installed. Internal wheel packaging is not required for normal CI. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
+The workflow invokes the same resolver and task functions directly from source via PYTHONPATH. Ordinary Linux application build scopes without desktop/source/benchmark tasks use the immutable prepared image when its exact tracked inputs match. Missing or stale pin falls back to native; small standalone checks remain native. The prepared runner binds the digest to the plan, uses the standard Cargo target-directory override and offline Cargo, and exports the actual binary. No SolidCraft or image construction in an ordinary prepared build. The image omits debugger symbols but retains assertions; native debug and full verification are unchanged. Only pinned external PyYAML is installed. Internal wheel packaging is not required for normal CI. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
 ## 5. Integration sequence
 

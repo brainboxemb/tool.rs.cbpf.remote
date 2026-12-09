@@ -4,6 +4,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 import yaml
 
+from .environment import prepared_image
+
 APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
 
 
@@ -130,8 +132,13 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         # Local execution uses the current host, never launches other platforms.
         platforms = set()
         module_tests = False
+    selected = [task for task in tasks if task in required]
+    image, image_reason = prepared_image(root, selected) if hosted and "linux" in platforms else (
+        "", "local or native-only environment")
     return {
-        "tasks": [task for task in tasks if task in required],
+        "prepared_image": image,
+        "image_reason": image_reason,
+        "tasks": selected,
         "platforms": [p for p in config["platforms"] if p in platforms],
         "module_tests": module_tests,
         "reason": reason + "; " + selection_reason,
@@ -141,4 +148,6 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
 def matrix(config, resolved):
     if not resolved["tasks"] and not resolved["module_tests"]:
         return []
-    return [{"platform": name, **config["runners"][name]} for name in resolved["platforms"]]
+    return [{"platform": name, **config["runners"][name],
+             "image": resolved["prepared_image"] if name == "linux" else ""}
+            for name in resolved["platforms"]]

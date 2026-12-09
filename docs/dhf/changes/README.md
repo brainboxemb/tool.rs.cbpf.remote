@@ -44,3 +44,9 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I016b — Trusted real model run](0016b-real-model.md)
 
 [I017 — Trusted desktop editor](0017-editor.md)
+
+[I019 — Prepared environment experiment](0019-prepared-environment.md)
+
+[I019a — Source tooling](0019a-source-ci.md)
+
+[I019b — Prepared ordinary CI](0019b-prepared-ci.md)
