@@ -11,7 +11,7 @@ platforms: [linux, windows]
 runners:
   linux: {os: ubuntu-latest, binary: target/debug/cbpf-remote}
   windows: {os: windows-latest, binary: target/debug/cbpf-remote.exe}
-tasks: [build, test, runtime, gui, control, performance]
+tasks: [build, performance, test, runtime, gui, control]
 policy:
   local_default: [build, test]
   unknown: [build, test, runtime, gui, control]

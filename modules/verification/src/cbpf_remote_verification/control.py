@@ -122,6 +122,8 @@ def check_model(port, token, binary, token_file, original, before, original_geom
         if document is not None:
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
+    with binary.open("rb") as stream:
+        product_sha = hashlib.file_digest(stream, "sha256").hexdigest()
     inventory = execute("document.list", {})
     source = Path("examples/model.py").read_text(encoding="utf-8")
     assert source.count("Box(20,") == 1
@@ -168,7 +170,10 @@ def check_model(port, token, binary, token_file, original, before, original_geom
     assert read_revision(port, token) == before
     execute("document.activate", {"document_id": targets[-1]})
     assert execute("document.list", {})["active_document_id"] == targets[-1]
-    evidence = {"models": observed, "original_revision": before, "original_preserved": True,
+    with binary.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != product_sha:
+            raise ValueError("Executable changed during CAD verification")
+    evidence = {"product_sha256": product_sha, "models": observed, "original_revision": before, "original_preserved": True,
                 "separate_unsaved_tabs": True, "compiled_runtime_reused": True}
     (EVIDENCE / "runtime-cad-check.json").write_text(
         json.dumps(evidence, indent=2) + "\n", encoding="utf-8")

@@ -35,7 +35,7 @@ python -m cbpf_remote_ci --full
 | runtime | Verify guest and execute compiled reference example with stub callbacks |
 | gui | Start and close the selected executable's actual window |
 | control | Start one SolidCraft desktop and independently check connection/model geometry |
-| performance | Deliberate same-command warm, GUI-edit and restored-source builds |
+| performance | Deliberate same-command warm, GUI-edit and restored-source builds, before product checks |
 
 The planner resolves ordinary or Runtime-enabled configuration, task scope and runner platforms. The Runtime check never compiles a second application. Local default build/test is feature-off; select runtime or gui for the feature-enabled editor. Hosted source-only checks select affected packages and reverse dependencies; shared configuration and full acceptance select all packages. Linux is the normal development platform. Select control for real CAD evidence and Windows for final platform acceptance. See [CI policy](architecture/build-ci.md).
 
@@ -67,7 +67,7 @@ cbpf-remote --solidcraft-models PORT TOKEN_FILE GUEST_DIR SOURCE_A SOURCE_B
 
 The last two require the Runtime feature. The desktop verifier uses a 2 s TCP connect deadline and 10 s reply deadline; it independently seeds and measures an original document, then verifies each new model and revision. Negative checks require explicit refusal, not a timeout. Local control tests require SOLIDCRAFT_DESKTOP; hosted tests install the checksum-pinned desktop only when selected. The GUI uses OpenGL (Glow); Linux hosted window checks use Xvfb, Windows hosted checks use a verified software OpenGL driver.
 
-Windows acceptance with runtime,gui,control produces build-evidence/windows-test.zip from the selected executable and matching guest. This is a development package, not a release.
+Windows packaging verifies that the executable SHA-256 matches the real CAD evidence. Acceptance with runtime,gui,control produces build-evidence/windows-test.zip from the selected executable and matching guest. This is a development package, not a release.
 
 ## 4. Evidence and performance
 

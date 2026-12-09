@@ -38,7 +38,8 @@ class PackageTests(unittest.TestCase):
                          "revision": "runtime", "cbpf_revision": "cbpf"}
         (self.evidence / "runtime-check.json").write_text(json.dumps(self.settings))
         (self.evidence / "runtime-cad-check.json").write_text(json.dumps(
-            {"compiled_runtime_reused": True, "original_preserved": True}))
+            {"compiled_runtime_reused": True, "original_preserved": True,
+             "product_sha256": hashlib.sha256(self.product.read_bytes()).hexdigest()}))
         (self.evidence / "timings.txt").write_text("")
 
     @patch("cbpf_remote_build.test_package.measured")
@@ -70,6 +71,14 @@ class PackageTests(unittest.TestCase):
     def test_mismatching_guest_refused(self, run):
         (self.evidence / "runtime-guest/forge_unified.wasm").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "guest checksum"):
+            windows_test_package("checkout", self.settings, self.product, "debug")
+        run.assert_not_called()
+        self.assertFalse((self.evidence / "windows-test.zip").exists())
+
+    @patch("cbpf_remote_build.test_package.measured")
+    def test_changed_executable_refused(self, run):
+        self.product.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "does not match desktop evidence"):
             windows_test_package("checkout", self.settings, self.product, "debug")
         run.assert_not_called()
         self.assertFalse((self.evidence / "windows-test.zip").exists())

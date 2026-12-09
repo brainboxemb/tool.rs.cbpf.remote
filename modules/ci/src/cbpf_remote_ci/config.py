@@ -25,7 +25,7 @@ def read_config(root: Path) -> dict:
     if config["schema"] != 1:
         raise ValueError("Unsupported CI schema")
     modules, tasks = config["modules"], config["tasks"]
-    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "runtime", "gui", "control", "performance"]:
+    if modules != ["ci", "build", "verification"] or tasks != ["build", "performance", "test", "runtime", "gui", "control"]:
         raise ValueError("Unsupported project module or task configuration")
     owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "runtime", "gui", "control"]}
     for module in modules:

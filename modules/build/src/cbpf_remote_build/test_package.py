@@ -24,6 +24,8 @@ def windows_test_package(checkout, settings, product, profile):
         raise ValueError("Missing I012 desktop evidence")
     if evidence["guest_sha256"] != settings["guest_sha256"]:
         raise ValueError("Test package requires the exact qualified guest")
+    if geometry.get("product_sha256") != sha(product):
+        raise ValueError("Executable does not match desktop evidence")
     destination = EVIDENCE / "windows-test.zip"
     with tempfile.TemporaryDirectory(prefix="cbpf-test-package-") as directory:
         root = Path(directory)
@@ -42,7 +44,8 @@ def windows_test_package(checkout, settings, product, profile):
             raise ValueError("Packaged executable did not start")
         provenance = {"checkout": checkout, "runtime_revision": settings["revision"],
                       "cbpf_revision": settings["cbpf_revision"], "guest_sha256": settings["guest_sha256"],
-                      "solidcraft": "0.57.0", "profile": profile, "manual_test": "pending"}
+                      "solidcraft": "0.57.0", "profile": profile, "product_sha256": geometry["product_sha256"],
+                      "manual_test": "pending"}
         (root / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
         paths = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS.txt").write_text("".join(

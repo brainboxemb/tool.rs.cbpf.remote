@@ -28,7 +28,7 @@ class ConfigTests(unittest.TestCase):
         self.product = ["build", "test", "runtime", "gui", "control"]
         self.focus = ["build", "test", "runtime"]
         self.tooling = self.focus
-        self.full = ["build", "test", "runtime", "gui", "control", "performance"]
+        self.full = ["build", "performance", "test", "runtime", "gui", "control"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
         (self.root / "build.yml").write_text(
@@ -283,6 +283,15 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(calls, ["build", "control"])
         self.assertEqual(result["test"]["status"], "failed")
         self.assertEqual(result["control"]["status"], "passed")
+
+    def test_failed_performance_blocks_executable_checks(self):
+        def fail():
+            raise ValueError("restored build failed")
+        result = execute(["build", "performance", "test", "gui"], self.tasks,
+                         {"build": lambda: None, "performance": fail})
+        self.assertEqual(result["performance"]["status"], "failed")
+        self.assertEqual(result["test"]["status"], "blocked")
+        self.assertEqual(result["gui"]["status"], "blocked")
 
     def test_failed_module_tests_block_build(self):
         def fail():

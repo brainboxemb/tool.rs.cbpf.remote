@@ -45,7 +45,9 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
         run("module_tests", module_tests)
     for task in tasks:
         if (results["module_tests"]["status"] == "failed"
-                or (task != "build" and results["build"]["status"] != "passed")):
+                or (task != "build" and results["build"]["status"] != "passed")
+                or (task not in {"build", "performance"}
+                    and results.get("performance", {}).get("status") == "failed")):
             results[task] = {"status": "blocked", "reason": "prerequisite failed"}
             on_result(results)
         else:
