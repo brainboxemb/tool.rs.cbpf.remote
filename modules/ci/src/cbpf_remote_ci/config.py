@@ -27,9 +27,9 @@ def read_config(root: Path) -> dict:
     if config["schema"] != 1:
         raise ValueError("Unsupported CI schema")
     modules, tasks = config["modules"], config["tasks"]
-    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "transport", "execution", "gui", "control", "performance"]:
+    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance"]:
         raise ValueError("Unsupported project module or task configuration")
-    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "transport", "execution", "gui", "control"]}
+    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "transport", "execution", "cbpf-source", "gui", "control"]}
     for module in modules:
         owner = yaml.safe_load(
             (root / config["roots"]["modules"] / module / "ci.yml").read_text(encoding="utf-8")

@@ -23,7 +23,7 @@ class ConfigTests(unittest.TestCase):
             owner.write_bytes((project / "modules" / module / "ci.yml").read_bytes())
         self.owner = self.root / "modules/ci/ci.yml"
         self.config = read_config(self.root)
-        self.product = ["build", "test", "transport", "execution", "gui", "control"]
+        self.product = ["build", "test", "transport", "execution", "cbpf-source", "gui", "control"]
         self.full = self.product + ["performance"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
@@ -104,7 +104,7 @@ class ConfigTests(unittest.TestCase):
             ("src/connection/worker.rs", ["build", "test"]),
             ("tests/hello.rs", ["build", "test"]),
             ("src/main.rs", ["build", "test", "gui"]),
-            ("crates/model-execution/src/lib.rs", ["execution"]),
+            ("crates/model-execution/src/lib.rs", ["execution", "cbpf-source"]),
             ("crates/control/src/lib.rs", ["build", "test", "transport"]),
             ("crates/control/src/tests.rs", ["transport"]),
             ("unknown.txt", self.product),
@@ -120,7 +120,7 @@ class ConfigTests(unittest.TestCase):
                          ["build", "test", "gui"])
         self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.full)
         self.assertEqual(self.hosted(["src/gui.rs", "crates/model-execution/src/lib.rs"])["tasks"],
-                         ["build", "test", "execution", "gui"])
+                         ["build", "test", "execution", "cbpf-source", "gui"])
 
     def test_invalid_tasks(self):
         for tasks in ("[unknown]", "[build, build]", "[test]", "[execution, gui]", "build"):
@@ -156,13 +156,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["crates/control/Cargo.toml"])["platforms"],
                          ["linux", "windows"])
         self.assertEqual(self.hosted(["crates/control/src/lib.rs", "crates/model-execution/src/lib.rs"])["tasks"],
-                         ["build", "test", "transport", "execution"])
+                         ["build", "test", "transport", "execution", "cbpf-source"])
         self.assertEqual(resolve(self.root, self.config, explicit=["transport"])["tasks"], ["transport"])
 
     def test_execution_scope(self):
         result = self.hosted(["crates/model-execution/src/lib.rs"])
-        self.assertEqual(result["tasks"], ["execution"])
+        self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
         self.assertEqual(result["platforms"], ["linux"])
+        self.assertEqual(self.hosted(["crates/model-execution/src/tests.rs"])["tasks"], ["execution"])
+        self.assertEqual(self.hosted(["crates/model-execution/tests/cbpf_source.rs"])["tasks"], ["execution", "cbpf-source"])
+        self.assertEqual(resolve(self.root, self.config, explicit=["cbpf-source"])["tasks"], ["cbpf-source"])
         self.assertEqual(self.hosted(["crates/model-execution/Cargo.toml"])["platforms"],
                          ["linux", "windows"])
         self.select("[execution]")
@@ -244,7 +247,7 @@ class EventTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
-    tasks = ["build", "test", "transport", "execution", "gui", "control", "performance"]
+    tasks = ["build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance"]
 
     def test_docs_only_runs_nothing(self):
         result = execute([], self.tasks, {})

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.execution import execution
+from cbpf_remote_verification.execution import execution, cbpf_source
 
 
 class ExecutionTests(unittest.TestCase):
@@ -39,6 +39,32 @@ class ExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dependency graph"):
                 execution(self.settings, False)
         measure.assert_not_called()
+
+
+    def test_explicit_source_verification_checks_pin_and_runs_only_package(self):
+        settings = {**self.settings, "repository": "https://example.invalid/repo.git",
+                    "revision": "a" * 40}
+        with patch("cbpf_remote_verification.execution.measured") as checkout, \
+                patch("cbpf_remote_verification.execution.subprocess.check_output",
+                      return_value=settings["revision"] + "\n"), \
+                patch("cbpf_remote_verification.execution.verify_package") as verify:
+            cbpf_source(settings, True)
+            self.assertEqual(checkout.call_count, 3)
+            self.assertIn(settings["revision"], checkout.call_args_list[1].args[1])
+            self.assertEqual(verify.call_args.kwargs["name"], "cbpf-source")
+            self.assertEqual(verify.call_args.kwargs["env"]["CBPF_TEST_PYTHON"], sys.executable)
+            self.assertIn("CBPF_TEST_SOURCE", verify.call_args.kwargs["env"])
+
+    def test_wrong_source_pin_blocks_execution(self):
+        settings = {**self.settings, "repository": "https://example.invalid/repo.git",
+                    "revision": "a" * 40}
+        with patch("cbpf_remote_verification.execution.measured"), \
+                patch("cbpf_remote_verification.execution.subprocess.check_output",
+                      return_value="b" * 40), \
+                patch("cbpf_remote_verification.execution.verify_package") as verify:
+            with self.assertRaisesRegex(ValueError, "source revision"):
+                cbpf_source(settings, True)
+            verify.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ python -m unittest discover -s modules/ci/tests
 python -m cbpf_remote_ci
 python -m cbpf_remote_ci --tasks build,test
 python -m cbpf_remote_ci --tasks execution
+python -m cbpf_remote_ci --tasks cbpf-source
 python -m cbpf_remote_ci --tasks transport
 python -m cbpf_remote_ci --full
 python -m cbpf_remote_ci --plan
@@ -46,7 +47,7 @@ tasks: [build, test]
 platforms: [linux]
 ```
 
-The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test,transport or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,transport,execution,gui,control on both platforms. Known source changes normally use Linux and run Rust tests including the existing TCP stub tests. A matching temporary-branch build.yml can add tasks and platforms. Explicitly add control for real SolidCraft geometry verification and windows for cross-platform checks. DEV ignores stale selections; release checks run all seven tasks. Documentation-only changes record a plan without product commands. All three module test suites run for code, tooling and selection changes. The lightweight Linux planning job starts only selected platform runners; documentation-only events finish on the planner. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
+The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test,transport or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,transport,execution,cbpf-source,gui,control on both platforms. Known source changes normally use Linux and run Rust tests including the existing TCP stub tests. A matching temporary-branch build.yml can add tasks and platforms. Explicitly add control for real SolidCraft geometry verification and windows for cross-platform checks. DEV ignores stale selections; release checks run all eight tasks. Documentation-only changes record a plan without product commands. All three module test suites run for code, tooling and selection changes. The lightweight Linux planning job starts only selected platform runners; documentation-only events finish on the planner. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
 
 See build-evidence/build-plan.json, task-results.json and timings.txt for scope, reasons, task results and command times. The module records failed, skipped and blocked tasks. Ordinary development can still use Cargo directly. An existing target directory is not a cold build. Do not edit the benchmarked source concurrently with a performance run.
 
@@ -73,3 +74,7 @@ The app remains the default Cargo workspace member. The separate trusted-fixture
 ## Independent SolidCraft transport library (I015)
 
 `cargo test --locked -p cbpf-remote-control` tests the protocol only, without GUI, model execution or a real SolidCraft desktop. The `transport` CI task also checks the actual dependency graph. A transport production source edit selects transport and dependent app build/test; transport-test-only edits select only transport. Real desktop verification remains the separate `control` task. The fixed test box is an application verification fixture, not a feature of the transport library. Its existing CLI output and geometry checks remain unchanged.
+
+## Real CBPF source experiment (I014)
+
+`python -m cbpf_remote_ci --tasks cbpf-source` acquires the exact S125 public source revision in ci.yml into a temporary directory, then runs the explicit source test through the independent execution crate. No wheel or app build. Ordinary `execution` tests do not acquire CBPF. The real source fixture verifies full backend-neutral ModelIR, not native CAD geometry. Production execution changes select both tasks. Prioritize incremental builds and targeted checks; cold build is a reference measurement.

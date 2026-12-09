@@ -17,10 +17,9 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I011 | [Shared Runtime integration](dhf/changes/0011-cbpf-runtime.md) | Merged historically; recovery required |
 | I012/I012a | Editor / build experiments | Open experimental PRs; selectively review independent work |
 | I013 | [Independent execution architecture](dhf/changes/0013-independent-execution.md) | Restore baseline, audit, then qualify a standalone experiment |
-
-| I014 | [Source-only CBPF experiment](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/37) | Prove qualified source loading without CAD |
+| I014 | [Source-only CBPF experiment](dhf/changes/0014-cbpf-source.md) | Prove qualified source loading without CAD |
 | I015 | [Separate transport and verification](dhf/changes/0015-control-separation.md) | Independent protocol library and preserved fixture regression |
 
 ## Later milestones
 
-Number the next integrations after the I013 work is scoped. Prove actual CBPF execution with synthetic CAD requests, then independent SolidCraft geometry and original-document preservation. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
+Next, prove one actual CBPF native command across the execution boundary with a synthetic Rust handler; then run the same model through the existing SolidCraft worker and independently verify geometry and original-document preservation. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
