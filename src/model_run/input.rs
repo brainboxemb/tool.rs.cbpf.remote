@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-pub const SOURCE_FILE_LIMIT: usize = 4096;
+pub const SOURCE_FILE_LIMIT: usize = cbpf_remote_model_execution::MODEL_SOURCE_LIMIT;
 
 pub struct ModelInput {
     pub source: ModelSource,

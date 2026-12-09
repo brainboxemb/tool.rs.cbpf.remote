@@ -62,3 +62,9 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I023 — Embedded RustPython and portable resources](0023-rustpython.md)
 
 [I018 — Basic native primitives](0018-primitives.md)
+
+[I024 — Independent editor tabs](0024-editor-tabs.md)
+
+[I025 — Bounded worker source transfer](0025-worker-source-frame.md)
+
+[I026 — One executable](0026-single-executable.md)

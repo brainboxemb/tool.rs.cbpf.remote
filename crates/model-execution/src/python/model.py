@@ -3,14 +3,21 @@ import sys
 import time
 from pathlib import Path
 
-root = Path(cbpf_source).resolve()
-sys.path.insert(0, str(root / "src"))
+if cbpf_source is None:
+    # Production imports come from the RustPython frozen-module registry.
+    import _imp
+    assert _imp.is_frozen("cbpf")
+    sys.path.clear()
+else:
+    root = Path(cbpf_source).resolve()
+    sys.path.insert(0, str(root / "src"))
 start = time.perf_counter()
 import cbpf
 from cbpf.forge import Forge
 from cbpf.backend.solidcraft import EmbeddedConnector, SolidCraftBackend
 import_ms = (time.perf_counter() - start) * 1000
-assert Path(cbpf.__file__).resolve().is_relative_to(root / "src")
+if cbpf_source is not None:
+    assert Path(cbpf.__file__).resolve().is_relative_to(root / "src")
 
 forge = Forge()
 forge.configure_backend(SolidCraftBackend(connector=EmbeddedConnector(call)))

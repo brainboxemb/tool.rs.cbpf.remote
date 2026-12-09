@@ -3355,6 +3355,8 @@ version = "0.6.1"
 source = "git+https://github.com/RustPython/RustPython.git?rev=a38bf3b54f78e3346f5a64e8b1201caeea4cc14b#a38bf3b54f78e3346f5a64e8b1201caeea4cc14b"
 dependencies = [
  "glob",
+ "rustpython-compiler-core",
+ "rustpython-derive",
 ]
 
 [[package]]

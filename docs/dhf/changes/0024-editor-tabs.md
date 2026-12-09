@@ -1,0 +1,11 @@
+# I024 — Independent editor tabs (#71)
+
+## Goal
+Restore ordinary multi-file editing from the previous Remote UX without bringing back its Runtime or project/assistant framework. I023 provides the independent execution and connection path; I018 is a separate geometry change.
+
+## Design and acceptance
+- Separate document state from rendering in src/gui/editor. One blank initial tab, stable non-reused numeric identity, path, source and saved text per tab. New creates another tab; Open reuses the initial pristine blank or creates a tab. Opening a file already open selects its existing tab without reloading or discarding edits. Canonical existing paths (and canonical parent for a new file) prevent ordinary duplicate paths/symlink aliases; hard-link and external concurrent file changes are not covered by this step.
+- Save and Save As affect only the active tab; validate the source first and reject another open file identity before writing. Retain the native Windows overwrite prompt; Linux retains its explicit path dialog and existing no-overwrite behavior for a different file. Failed/cancelled actions must preserve tabs and dirty state.
+- Close active clean tab or explicitly discard then close; if last tab is closed, create a fresh blank with a new ID. App close checks every dirty tab. Tab strip uses unique per-tab editor and scroll IDs. Ctrl+N/O/S/W plus visible New/Open/Save/Close. No hidden file or CAD operation on selecting a tab.
+- While CAD work, settings, close prompt or file dialog is active, disable file/tab/source edit actions. Model Run captures the current source and its tab identity; the output names that source and marks changed/closed/inactive tabs instead of implying it belongs to whichever source is currently selected. No parameter/editor project import, new dependencies or source-limit change.
+- Pure state tests cover independent dirty buffers, duplicate open, invalid open, collision-safe Save As, close, last-tab replacement and immutable run origin. First PR scope build/test/GUI on both platforms, without SolidCraft. Before merge select the existing real CLI and unsaved GUI regressions on both platforms and verify a run from a second tab while the first remains dirty. No change to native geometry or worker architecture. Manual Windows dialogs/appearance remain user acceptance.
