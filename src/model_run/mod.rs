@@ -1,6 +1,8 @@
 //! Trusted model-run coordination. No hardcoded model dimensions or translations.
 
 mod document;
+mod input;
+pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
 #[cfg(test)]
 mod tests;
 
@@ -8,21 +10,10 @@ use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_model};
 use document::{NewDocument, command};
 use serde_json::Value;
-use std::fs::File;
-use std::io::Read;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const MODEL_BUDGET: Duration = Duration::from_secs(30);
-const SOURCE_FILE_LIMIT: u64 = 4096;
-
-pub struct ModelInput {
-    pub python: PathBuf,
-    pub cbpf_source: PathBuf,
-    pub model_file: PathBuf,
-}
-
 #[derive(Debug)]
 pub struct ModelResult {
     pub document_id: String,
@@ -51,23 +42,13 @@ pub fn execute(
 ) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
-    let file = File::open(&input.model_file).map_err(|error| format!("Model file: {error}"))?;
-    if !file.metadata().map_err(|error| error.to_string())?.is_file() {
-        return Err("Model path is not a regular file".into());
-    }
-    let mut source = String::new();
-    file.take(SOURCE_FILE_LIMIT + 1).read_to_string(&mut source)
-        .map_err(|error| format!("Model source: {error}"))?;
-    if source.len() as u64 > SOURCE_FILE_LIMIT {
-        return Err("Model source exceeds fixture limit".into());
-    }
-    let filename = input.model_file.to_str().ok_or("Model filename must be UTF-8")?;
+    let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
     let execution = run_model(
-        &input.python, &input.cbpf_source, filename, &source,
+        &input.python, &input.cbpf_source, &filename, &source,
         deadline.saturating_duration_since(Instant::now()),
         |name, params, left| {
             if stop.load(Ordering::Acquire) {
