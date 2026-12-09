@@ -72,7 +72,7 @@ impl NewDocument {
     pub(super) fn finish(
         &self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
     ) -> Result<Value, String> {
-        let measured = command(client, "inspect.measure", json!({}), Some(&self.id), deadline, stop, false)?;
+        let measured = command(client, "inspect.measure", json!({}), Some(self.id.as_str()), deadline, stop, false)?;
         let bodies = measured["bodies"].as_array().filter(|bodies| !bodies.is_empty())
             .ok_or("Missing measured bodies")?;
         if measured["body_count"].as_u64() != Some(bodies.len() as u64) {
@@ -84,10 +84,10 @@ impl NewDocument {
         let ids = identifiers(client, &inventory)?;
         let mut expected = self.before.clone();
         expected.insert(self.id.clone());
-        if ids != expected || inventory["active_document_id"].as_str() != Some(&self.id)
+        if ids != expected || inventory["active_document_id"].as_str() != Some(self.id.as_str())
             || inventory["start_page"] != false
             || !inventory["documents"].as_array().unwrap().iter().any(|row|
-                row["document_id"].as_str() == Some(&self.id)
+                row["document_id"].as_str() == Some(self.id.as_str())
                 && row.get("path").is_some_and(Value::is_null)) {
             return Err("New target is not an active separate unsaved tab".into());
         }

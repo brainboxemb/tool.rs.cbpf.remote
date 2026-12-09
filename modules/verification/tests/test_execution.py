@@ -67,5 +67,13 @@ class ExecutionTests(unittest.TestCase):
             verify.assert_not_called()
 
 
+    def test_existing_checkout_is_reused_without_fetch(self):
+        with patch("cbpf_remote_verification.execution.measured") as checkout, \
+                patch("cbpf_remote_verification.execution.verify_package") as verify:
+            cbpf_source(self.settings, False, self.evidence)
+            checkout.assert_not_called()
+            self.assertEqual(verify.call_args.kwargs["env"]["CBPF_TEST_SOURCE"], str(self.evidence))
+
+
 if __name__ == "__main__":
     unittest.main()

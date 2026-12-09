@@ -104,7 +104,7 @@ class ConfigTests(unittest.TestCase):
             ("src/connection/worker.rs", ["build", "test"]),
             ("tests/hello.rs", ["build", "test"]),
             ("src/main.rs", ["build", "test", "gui"]),
-            ("crates/model-execution/src/lib.rs", ["execution", "cbpf-source"]),
+            ("crates/model-execution/src/lib.rs", ["build", "test", "execution", "cbpf-source"]),
             ("crates/control/src/lib.rs", ["build", "test", "transport"]),
             ("crates/control/src/tests.rs", ["transport"]),
             ("unknown.txt", self.product),
@@ -161,9 +161,11 @@ class ConfigTests(unittest.TestCase):
 
     def test_execution_scope(self):
         result = self.hosted(["crates/model-execution/src/lib.rs"])
-        self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
+        self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source"])
         self.assertEqual(result["platforms"], ["linux"])
         self.assertEqual(self.hosted(["crates/model-execution/src/tests.rs"])["tasks"], ["execution"])
+        self.assertEqual(self.hosted(["crates/model-execution/tests/callback.rs"])["tasks"], ["execution"])
+        self.assertEqual(self.hosted(["src/model_run/document.rs"])["tasks"], ["build", "test", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/cbpf_source.rs"])["tasks"], ["execution", "cbpf-source"])
         self.assertEqual(resolve(self.root, self.config, explicit=["cbpf-source"])["tasks"], ["cbpf-source"])
         self.assertEqual(self.hosted(["crates/model-execution/Cargo.toml"])["platforms"],
