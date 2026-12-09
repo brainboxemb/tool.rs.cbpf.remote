@@ -90,7 +90,8 @@ impl Smoke {
                 }
             }
             Kind::Model => {
-                if self.phase > 0 && client.state() == State::Failed {
+                if self.phase > 0 && (client.state() == State::Failed ||
+                    (client.state() == State::Disconnected && !view.message.is_empty())) {
                     eprintln!("GUI model smoke failed: {}", view.message);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;

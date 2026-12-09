@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -203,7 +204,8 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     if packaged:
         args = [str(binary), "--portable-model-smoke"]
         env = dict(portable.isolated_environment(), LIBGL_ALWAYS_SOFTWARE="1",
-                   SOLIDCRAFT_CONTROL_DIR=str(token_file.parent))
+                   LOCALAPPDATA=str(token_file.parent.parent.parent))
+        env.pop("SOLIDCRAFT_CONTROL_DIR", None)
     try:
         result = measured("Actual portable GUI model" if packaged else "Actual GUI model command",
                           args, capture_output=True, timeout=60, env=env)
@@ -255,14 +257,16 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        control_dir = root / "control"
-        control_dir.mkdir()
+        control_dir = (root / "data/SolidCraft/control" if os.name == "nt" else root / "control")
+        control_dir.mkdir(parents=True)
         token_file = control_dir / f"{port}.token"
         env = dict(os.environ, SOLIDCRAFT_CONTROL_DIR=str(control_dir),
                    XDG_CONFIG_HOME=str(root / "config"), XDG_DATA_HOME=str(root / "data"),
                    XDG_CACHE_HOME=str(root / "cache"), WINIT_UNIX_BACKEND="x11")
         env.pop("SOLIDCRAFT_CONTROL_TOKEN", None)
         if os.name == "nt":
+            # Exercise SolidCraft\'s standard Windows per-user discovery, not a test-only location.
+            env.pop("SOLIDCRAFT_CONTROL_DIR", None)
             env["APPDATA"] = str(root / "config")
             env["LOCALAPPDATA"] = str(root / "data")
         started = time.monotonic()
