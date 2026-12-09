@@ -214,7 +214,15 @@ dependencies = [
 name = "cbpf-remote"
 version = "0.1.0"
 dependencies = [
+ "cbpf-remote-control",
  "eframe",
+ "serde_json",
+]
+
+[[package]]
+name = "cbpf-remote-control"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 

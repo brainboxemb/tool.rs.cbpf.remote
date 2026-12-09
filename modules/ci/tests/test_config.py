@@ -23,7 +23,7 @@ class ConfigTests(unittest.TestCase):
             owner.write_bytes((project / "modules" / module / "ci.yml").read_bytes())
         self.owner = self.root / "modules/ci/ci.yml"
         self.config = read_config(self.root)
-        self.product = ["build", "test", "execution", "gui", "control"]
+        self.product = ["build", "test", "transport", "execution", "gui", "control"]
         self.full = self.product + ["performance"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
@@ -37,7 +37,7 @@ class ConfigTests(unittest.TestCase):
                        hosted=True, paths=paths, event=event)
 
     def test_local_default(self):
-        self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "test"])
+        self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "test", "transport"])
 
     def test_local_explicit_and_full(self):
         self.select("[build, control]")
@@ -105,6 +105,8 @@ class ConfigTests(unittest.TestCase):
             ("tests/hello.rs", ["build", "test"]),
             ("src/main.rs", ["build", "test", "gui"]),
             ("crates/model-execution/src/lib.rs", ["execution"]),
+            ("crates/control/src/lib.rs", ["build", "test", "transport"]),
+            ("crates/control/src/tests.rs", ["transport"]),
             ("unknown.txt", self.product),
             ("Cargo.lock", self.full),
             ("modules/ci/src/buildctl/config.py", self.full),
@@ -143,6 +145,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None, event="workflow_dispatch")["platforms"], ["linux", "windows"])
+
+    def test_transport_scope(self):
+        result = self.hosted(["crates/control/src/lib.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "transport"])
+        self.assertEqual(result["platforms"], ["linux"])
+        result = self.hosted(["crates/control/src/tests.rs"])
+        self.assertEqual(result["tasks"], ["transport"])
+        self.assertEqual(result["platforms"], ["linux"])
+        self.assertEqual(self.hosted(["crates/control/Cargo.toml"])["platforms"],
+                         ["linux", "windows"])
+        self.assertEqual(self.hosted(["crates/control/src/lib.rs", "crates/model-execution/src/lib.rs"])["tasks"],
+                         ["build", "test", "transport", "execution"])
+        self.assertEqual(resolve(self.root, self.config, explicit=["transport"])["tasks"], ["transport"])
 
     def test_execution_scope(self):
         result = self.hosted(["crates/model-execution/src/lib.rs"])
@@ -229,7 +244,7 @@ class EventTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
-    tasks = ["build", "test", "execution", "gui", "control", "performance"]
+    tasks = ["build", "test", "transport", "execution", "gui", "control", "performance"]
 
     def test_docs_only_runs_nothing(self):
         result = execute([], self.tasks, {})
@@ -267,6 +282,16 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(calls, ["execution", "execution"])
         self.assertEqual(result["test"]["status"], "blocked")
         self.assertEqual(result["execution"]["status"], "passed")
+
+    def test_transport_independent_of_build(self):
+        calls = []
+        def fail():
+            raise ValueError("app compile error")
+        result = execute(["build", "test", "transport"], self.tasks,
+                         {"build": fail, "transport": lambda: calls.append("transport")})
+        self.assertEqual(calls, ["transport"])
+        self.assertEqual(result["test"]["status"], "blocked")
+        self.assertEqual(result["transport"]["status"], "passed")
 
     def test_failed_module_tests_block_build(self):
         def fail():
