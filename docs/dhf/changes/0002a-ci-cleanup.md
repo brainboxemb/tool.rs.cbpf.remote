@@ -1,19 +1,23 @@
-# I002 follow-up — Simplify CI
+# I002a — Simplify the CI workflow (#6)
 
-Issue #6.
+## 1. Purpose
 
-## Purpose
+Make the workflow readable and allow build and GUI checks to run outside GitHub Actions.
 
-The workflow grew to include build measurements, driver installation and GUI test code. This makes the CI sequence hard to read. Keep these tasks in ordinary scripts that can also be run from a checkout.
+## 2. Change and requirements
 
-## Change
+At this stage, move build measurements and GUI preparation into ordinary PowerShell scripts. Keep platform selection, the command sequence and artifact upload in the workflow. Install test prerequisites only for explicit CI runs.
 
-- Keep platform selection, the sequence of commands and artifact upload in .github/workflows/ci.yml.
-- Put Cargo builds, tests, measurements and the CLI check in scripts/build.ps1.
-- Put GUI test setup and execution in scripts/test-gui.ps1. Install test prerequisites only when explicitly requested with -Ci. Local use checks the installed graphics driver.
-- Keep one workflow, no new configuration file or framework. Preserve the existing checks, lockfile, app code and dependencies.
-- Measure GUI setup separately from the GUI test. Keep successful application artifacts separate from failed test evidence.
+This was an intermediate implementation choice. I002b replaces the scripts with the repository's Python module structure.
 
-## Acceptance
+## 3. Acceptance criteria
 
-The workflow is readable without opening its scripts. Both Linux and Windows run the existing locked build, warm build, source-edit build, restored build, tests, dependency check, CLI and real GUI checks. The source and lockfile remain unchanged by the build. The Windows test driver remains outside the application artifact. Record build times and the DEV result after merge. I003 remains the next product change.
+- The same locked builds, measurements, tests and GUI checks pass on both platforms.
+- Source and lockfile remain unchanged. The test graphics driver is not shipped with the application.
+- Record GUI setup separately from GUI execution and retain failure evidence.
+
+## 4. Status and verification history
+
+Superseded by [I002b](0002b-module-ci.md). See the [I002 reports](../reports/README.md).
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0002a-ci-cleanup.md).

@@ -1,22 +1,23 @@
-# I005 — Build, CI and integration architecture
+# I005 — Design the build and CI architecture (#13)
 
-Issue #13. Design change only. See [Build and CI architecture](../../architecture/build-ci.md).
+## 1. Purpose
 
-## Purpose
+Use the same build tools locally and on hosted runners, and avoid blocking development on unrelated checks.
 
-Use the same build module locally and on hosted runners. Keep build, verification and performance measurements separate. A DEV run must not block work on the next PR. A report-only commit must not launch product tests or cancel useful evidence.
+## 2. Change and requirements
 
-## Scope
+Define task ownership, dependencies, configuration precedence, changed-path selection, platform policy and PR/DEV/main integration in [Build and CI architecture](../../architecture/build-ci.md).
 
-Document the current problems, permanent configuration, work selection, execution order, PR/DEV/main policy, evidence, and the integration lifecycle. Update the development plan. Do not change Rust, dependencies, the workflow or execution code in this design step. The current build instructions remain valid until the implementation lands.
+Separate normal builds from performance experiments and real desktop checks. Documentation-only changes must not cancel product qualification. This step changes documentation only.
 
-## Acceptance
+## 3. Acceptance criteria
 
-- The architecture specifies file ownership, explicit task dependencies, defaults and precedence, including local use.
-- It defines how document-only changes, ordinary code changes, CAD changes, build changes and stable promotion are checked.
-- It defines what allows a PR merge, when a next branch may start, what happens if DEV fails, and when a report is final.
-- It states which parts of CBPF library and catalog conventions are reused and which are not.
-- A follow-up implementation has executable acceptance cases and no new framework or standalone scripts.
-- I004 evidence is preserved; no result is inferred from cancelled runs.
+- The design explains file and task ownership, local usage, selection and failure behavior.
+- It distinguishes routine code, CAD, tooling and stable-release checks.
+- It defines merge prerequisites, independent DEV verification and final reporting. Cancelled runs do not count as passing evidence.
 
-I006 is the proposed implementation of this design. Product work resumes after the build process is implemented and verified.
+## 4. Status and verification history
+
+Design step. I006 implements it and I008 refines module boundaries. See [I005-02](../reports/I005-02.md).
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0005-build-architecture.md).

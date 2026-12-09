@@ -1,23 +1,21 @@
-# I001 — Hello World baseline
+# I001 — First Rust application (#1)
 
-Issue #1. Establish a small Rust application and measure its build time before adding dependencies.
+## 1. Purpose
 
-## Scope
+Create a minimal Rust program to establish a build-time baseline before adding libraries.
 
-One Rust package, one workspace, one lockfile, no third-party dependencies. The executable prints Hello, world! and exits successfully. Use standard Cargo and one integration test. Linux and Windows CI build and run the binary, record timings and upload it.
+## 2. Change and requirements
 
-## Acceptance
+Use one Cargo workspace and one lockfile. Do not add third-party libraries. The program prints `Hello, world!` and exits. Add an integration test and build the program on Linux and Windows. GUI, CAD, Python and Docker are outside this change.
 
-1. cargo build --locked and cargo test --locked pass on both platforms.
-2. The executable prints Hello, world! and exits zero.
-3. Cargo.lock contains only the application package.
-4. Record cold and immediate warm unchanged build, test, setup, upload and job time separately. Do not infer cross-run cache or source-edit speed.
-5. Record the final dev commit, CI and artifact identities after integration.
+## 3. Acceptance criteria
 
-## Out of scope
+- Build and test with locked Cargo on both platforms.
+- The program prints the expected text and exits with code 0. The lockfile contains only the application package.
+- Record cold and unchanged warm builds, tests, setup, upload and job time separately. Record the merged commit and artifacts.
 
-GUI, CAD, Python, WASM, Docker and third-party dependencies.
+## 4. Status and verification history
 
-## Design notes
+Historical baseline. See [I001-01](../reports/I001-01.md) and [I001-02](../reports/I001-02.md).
 
-2026-12-08: the maintainer requested separate DHF changes and session reports, independent continuation and plain engineering English. These rules are in AGENTS.md. No source, dependency or workflow changes are needed for this documentation correction.
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0001-hello-world.md).
