@@ -32,6 +32,8 @@ pub enum Command {
     Connect(Config),
     Check,
     CreateBox,
+    #[cfg(feature = "model-runtime")]
+    RunFixedModel(PathBuf),
     Disconnect,
 }
 
@@ -80,6 +82,8 @@ pub enum Outcome {
     Connected(Snapshot),
     Checked(Snapshot),
     BoxCreated(BoxResult),
+    #[cfg(feature = "model-runtime")]
+    ModelCreated(Value),
     BoxFailed(BoxFailure),
     Disconnected,
     Failed(String),
@@ -127,6 +131,8 @@ impl Client {
             (Command::Connect(_), State::Disconnected | State::Failed) => State::Connecting,
             (Command::Check, State::Connected) => State::Checking,
             (Command::CreateBox, State::Connected) => State::Modeling,
+            #[cfg(feature = "model-runtime")]
+            (Command::RunFixedModel(_), State::Connected) => State::Modeling,
             (Command::Disconnect, State::Connected | State::Failed) => State::Disconnecting,
             _ => return Err(io::Error::other("Command not allowed in current connection state")),
         };
@@ -155,6 +161,8 @@ impl Client {
         self.pending = None;
         self.state = match &event.outcome {
             Outcome::Connected(_) | Outcome::Checked(_) | Outcome::BoxCreated(_) => State::Connected,
+            #[cfg(feature = "model-runtime")]
+            Outcome::ModelCreated(_) => State::Connected,
             Outcome::Disconnected => State::Disconnected,
             Outcome::Failed(_) | Outcome::BoxFailed(_) => State::Failed,
         };
@@ -332,6 +340,8 @@ fn open(config: Config, stop: &AtomicBool) -> io::Result<(Connection, Snapshot)>
 
 fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBool) {
     let mut connection = None;
+    #[cfg(feature = "model-runtime")]
+    let mut model_worker: Option<crate::model_runtime::Worker> = None;
     while running(stop).is_ok() {
         let Ok(Request::Run(id, command)) = requests.recv() else { break };
         if running(stop).is_err() {
@@ -365,6 +375,29 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 },
                 None => Outcome::Failed("Connection is not open".into()),
             },
+            #[cfg(feature = "model-runtime")]
+            Command::RunFixedModel(directory) => {
+                match connection.as_mut() {
+                    Some(client) => {
+                        if model_worker.is_none() {
+                            match crate::model_runtime::Worker::start() {
+                                Ok(worker) => model_worker = Some(worker),
+                                Err(error) => {
+                                    connection.take();
+                                    if events.send(Event { id, outcome: Outcome::Failed(error.to_string()) }).is_err() { break; }
+                                    continue;
+                                }
+                            }
+                        }
+                        match client.fixed_model(model_worker.as_ref().expect("model worker"), directory,
+                            || stop.load(Ordering::Acquire)) {
+                            Ok(result) => Outcome::ModelCreated(result),
+                            Err(error) => Outcome::BoxFailed(error),
+                        }
+                    }
+                    None => Outcome::Failed("Connection is not open".into()),
+                }
+            }
             Command::Disconnect => {
                 connection.take();
                 Outcome::Disconnected
@@ -436,6 +469,29 @@ pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
         stopped?;
         Ok(value)
     })
+}
+
+#[cfg(feature = "model-runtime")]
+pub fn model_once(config: Config, directory: PathBuf) -> Result<Value, Box<dyn std::error::Error>> {
+    let (mut client, worker) = Worker::start()?;
+    let result = (|| -> Result<Value, Box<dyn std::error::Error>> {
+        if !matches!(command_result(&mut client, Command::Connect(config))?, Outcome::Connected(_)) {
+            return Err("Unexpected connect result".into());
+        }
+        client.submit(Command::RunFixedModel(directory))?;
+        let value = match client.wait(Duration::from_secs(260))?.outcome {
+            Outcome::ModelCreated(value) => value,
+            Outcome::BoxFailed(error) => return Err(Box::new(error)),
+            Outcome::Failed(error) => return Err(error.into()),
+            _ => return Err("Unexpected model result".into()),
+        };
+        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
+            return Err("Unexpected disconnect result".into());
+        }
+        Ok(value)
+    })();
+    let stopped = worker.shutdown();
+    result.and_then(|value| { stopped?; Ok(value) })
 }
 
 #[cfg(test)]
