@@ -423,6 +423,13 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
         manifest["relocated_gui_verified"] = gui_binary is not None
         (EVIDENCE / "portable-manifest.json").write_text(
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if ci and os.name == "nt" and gui_binary is not None:
+            # Upload the exact original, verified file contents, not the
+            # extracted test directory with its software OpenGL driver.
+            preview = Path("build-preview/windows")
+            if preview.exists():
+                shutil.rmtree(preview)
+            shutil.copytree(root / "original", preview)
 
 
 def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
