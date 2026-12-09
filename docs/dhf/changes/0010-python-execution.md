@@ -23,6 +23,16 @@ See the existing [Runtime API](https://github.com/brainboxemb/lib.rs.cad.forge.r
 
 No final execution technology has been selected. An installed-Python reference experiment is not a decision to ship a subprocess controller. The current dependency exclusions remain unless a numbered change explicitly revises them.
 
+## Reference test contract
+
+Keep this experiment in tests/python_reference.rs, outside the application. No new Rust dependency, CLI option, background service or CI task. The existing cargo test --locked runs it with the installed Python interpreter (python3 on Linux, python on Windows; CBPF_TEST_PYTHON may identify an alternate installed interpreter). Hosted setup already provides Python 3.12.
+
+Run only fixed strings using Python -I -S -B -c. The success case calculates dimensions [20,30,40] and volume 24000 using Python arithmetic, then prints one JSON object. Verify the parsed result, exit code zero and empty stderr. Record one first launch and ten further launches (each is a new process, not a warm interpreter); record version, process durations and current Remote debug binary size. Record five additional no-op launches to distinguish basic process startup from JSON/import work. OS cache state is not controlled.
+
+Negative cases: invalid Python syntax, deliberate RuntimeError, an absolute missing executable in a temporary directory, and a fixed 30-second sleep terminated after a 100 ms deadline. Normal fixed cases have a 5-second deadline. Poll the child, kill and reap it on timeout; output is small by construction. This is not a general process supervisor and does not accept user source, descendants or unbounded output. Report exact status and safe diagnostic markers; no permission or sandbox claim.
+
+Print a single JSON evidence line to the test log using the standard output handle so successful cargo tests retain measurements. Use the existing Linux build/test selection; no changes to permanent CI, GUI or real CAD checks.
+
 ## Acceptance
 
 - Fixed script produces exact structured data; syntax/runtime errors, missing interpreter and timeout behavior are observable.
