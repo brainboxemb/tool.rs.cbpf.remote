@@ -5,12 +5,12 @@ mod frame;
 
 use crate::error::{Failure, FailureKind, Stream, failure};
 use crate::output::{bounded_text, join_reader, reader};
-use crate::process::{RunResult, SOURCE_LIMIT, stop_child, wait_child};
+use crate::process::{RunResult, SOURCE_LIMIT, python_command, stop_child, wait_child};
 use frame::{Fault, MAX_CALLS, Message, protocol, read_frames, write_frame};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError}};
 use std::time::{Duration, Instant};
 
@@ -92,8 +92,8 @@ pub fn run_callback_fixture(
     if timeout.is_zero() || source.len() > SOURCE_LIMIT || source.contains('\0') {
         return Err(failure(FailureKind::InvalidInput, "invalid source size, NUL or timeout", start));
     }
-    let mut child = Command::new(python)
-        .args(["-I", "-S", "-B", "-c", WRAPPER, source])
+    let mut command = python_command(python);
+    let mut child = command.args(["-I", "-S", "-B", "-c", WRAPPER, source])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|error| failure(FailureKind::Start, error.to_string(), start))?;
     let input = child.stdin.take().expect("piped stdin");

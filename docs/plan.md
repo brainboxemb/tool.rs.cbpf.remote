@@ -33,6 +33,8 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 
 | I020 | [Lean prepared build image](dhf/changes/0020-lean-image.md) | Measured layer inventory, no graphics drivers, archive reconstruction and standard compression |
 
+| I021 | [Desktop workbench corrections](dhf/changes/0021-workbench.md) | Windows no console, working file chooser, editor-first layout, manual acceptance |
+
 ## Later milestones
 
 After I019, resume I018 to qualify broader model operations and define model/session import and parameter contracts; improve the editor based on actual use. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.

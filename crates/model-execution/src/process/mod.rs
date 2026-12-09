@@ -14,6 +14,19 @@ pub(crate) const SOURCE_LIMIT: usize = 4096;
 const POLL: Duration = Duration::from_millis(2);
 const WRAPPER: &str = include_str!("../python/fixture.py");
 
+pub(crate) fn python_command(python: &Path) -> Command {
+    let command = Command::new(python);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = command;
+        // CREATE_NO_WINDOW: retain piped handles without a console flash.
+        command.creation_flags(0x0800_0000);
+        command
+    };
+    command
+}
+
 #[derive(Debug)]
 pub struct RunResult {
     pub value: Value,
@@ -90,8 +103,8 @@ pub fn run_fixture(
             start,
         ));
     }
-    let mut child = Command::new(python)
-        .args(["-I", "-S", "-B", "-c", WRAPPER, source])
+    let mut command = python_command(python);
+    let mut child = command.args(["-I", "-S", "-B", "-c", WRAPPER, source])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

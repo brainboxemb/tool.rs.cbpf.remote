@@ -3,6 +3,8 @@
 mod editor;
 mod smoke;
 mod view;
+#[cfg(windows)]
+mod windows;
 
 pub use smoke::Mode;
 use view::View;
@@ -26,7 +28,7 @@ pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Err
     eframe::run_ui_native("CBPF Remote", options, move |ui, _frame| {
         if let Some(event) = client.poll() { view.apply(event); }
         if let Some(smoke) = &mut smoke { smoke.advance(&mut view, &mut client, ui.ctx()); }
-        egui::CentralPanel::default().show(ui, |ui| view.draw(ui, &mut client));
+        view.draw(ui, &mut client, checking);
         if client.pending() || checking {
             ui.ctx().request_repaint_after(Duration::from_millis(30));
         }

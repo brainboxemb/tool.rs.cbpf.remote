@@ -37,13 +37,13 @@ fn editor_captures_unsaved_text_and_protects_it() {
     let path = std::env::temp_dir().join(format!("cbpf-editor-test-{}.py", std::process::id()));
     std::fs::write(&path, "original = 60").unwrap();
     let mut view = View::default();
-    view.editor.path = path.to_string_lossy().into_owned();
+    let filename = path.to_string_lossy().into_owned();
     view.editor.python = "python".into();
     view.editor.cbpf_source = "checkout".into();
-    view.editor.open().unwrap();
+    view.editor.open_path(&filename).unwrap();
     view.editor.text = "edited = 45".into();
     assert!(view.editor.dirty());
-    assert!(view.editor.open().is_err());
+    assert!(view.editor.open_path(&filename).is_err());
     assert!(view.editor.new_buffer().is_err());
     let input = view.editor.input().unwrap();
     view.editor.text = "later edit".into();
@@ -73,4 +73,25 @@ fn model_run_is_unavailable_without_connection() {
     assert!(!client.pending());
     assert_eq!(client.state(), State::Disconnected);
     worker.shutdown().unwrap();
+}
+
+#[test]
+fn failed_open_does_not_replace_current_filename_or_source() {
+    let path = std::env::temp_dir().join(format!("cbpf-editor-open-{}.py", std::process::id()));
+    std::fs::write(&path, "original = 60").unwrap();
+    let mut editor = super::editor::Editor::default();
+    let filename = path.to_string_lossy();
+    editor.open_path(&filename).unwrap();
+    let missing = path.join("missing.py");
+    assert!(editor.open_path("").is_err());
+    assert!(editor.open_path(&missing.to_string_lossy()).is_err());
+    assert_eq!(editor.path, filename);
+    assert_eq!(editor.text, "original = 60");
+    editor.text = "edited = 45".into();
+    assert!(editor.save_path(&missing.to_string_lossy()).is_err());
+    assert_eq!(editor.path, filename);
+    assert!(editor.dirty());
+    editor.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "edited = 45");
+    std::fs::remove_file(path).unwrap();
 }

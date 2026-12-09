@@ -11,6 +11,10 @@ serde_json = "=1.0.154"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution" }
 
+# Native Windows file selection; this version is already present in Cargo.lock.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
+
 [workspace]
 resolver = "3"
 members = ["crates/model-execution", "crates/control"]
