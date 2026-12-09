@@ -14,7 +14,7 @@ import time
 import urllib.request
 import zipfile
 
-from .build import EVIDENCE, measured, record
+from cbpf_remote_build.build import EVIDENCE, measured, record
 
 
 class ReferenceRefused(ValueError):
@@ -268,7 +268,7 @@ def control(settings: dict, binary: Path, ci: bool) -> None:
             fixture(desktop, binary)
         else:
             measured("SolidCraft desktop fixture",
-                     ["xvfb-run", "-a", sys.executable, "-m", "buildctl.control",
+                     ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary)], timeout=120)
 
 

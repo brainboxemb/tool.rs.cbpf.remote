@@ -9,11 +9,12 @@ import sys
 import time
 from pathlib import Path
 
-from .build import EVIDENCE, build, measured, performance, test
+from cbpf_remote_build.build import EVIDENCE, build, measured, performance
+from cbpf_remote_verification.product import test
 from .config import read_config, resolve
-from .control import control
+from cbpf_remote_verification.control import control
 from .event import hosted_context
-from .verification import gui
+from cbpf_remote_verification.gui import gui
 
 
 def write_json(name, value):
