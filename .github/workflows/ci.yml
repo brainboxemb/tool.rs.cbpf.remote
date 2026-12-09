@@ -1,4 +1,4 @@
-# Temporary I019 environment probe; never merge this workflow.
+# Temporary image qualification, not an ordinary product build.
 name: CI
 on:
   pull_request:
@@ -6,24 +6,29 @@ on:
 permissions:
   contents: read
 jobs:
-  prepared-environment:
+  build-image-experiment:
     if: github.head_ref == 'issue/48-i019-prepared-environment'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      CAD_IMAGE: ghcr.io/brainboxemb/cad-solidcraft:v0.3.13
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Pull released CAD environment
-        run: time -p docker pull "$CAD_IMAGE"
-      - name: Record actual environment
+      - name: Construct dependency-only Remote build image once
         run: |
-          docker image inspect "$CAD_IMAGE" --format '{{json .RepoDigests}} {{.Size}}'
-          time -p docker run --rm "$CAD_IMAGE" python -c 'import os, shutil, sys, yaml, pathlib, subprocess; print("Python:", sys.version, "PyYAML:", yaml.__version__); print("SolidCraft:", os.getenv("SOLIDCRAFT_VERSION")); print("Executables:", {n: shutil.which(n) for n in ("solidcraft", "solidcraft-cli", "cargo", "rustc", "Xvfb", "xvfb-run", "xauth", "gcc", "pkg-config")}); p=pathlib.Path("/opt/solidcraft/bin/solidcraft"); print("Desktop present:", p.is_file()); print(subprocess.run(["ldd",str(p)],capture_output=True,text=True).stdout if p.is_file() else "No desktop binary")'
-      - name: Run existing Python tooling tests from source
+          time -p docker build -f containers/build/Dockerfile -t remote-build-experiment .
+          docker image inspect remote-build-experiment --format 'Image bytes: {{.Size}}'
+      - name: Build and test real mounted application
         run: |
-          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/ci/tests
-          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/build/tests
-          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/verification/tests
+          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work remote-build-experiment sh -ec '
+            command -v solidcraft && exit 1
+            rustc --version
+            cargo --version
+            python --version
+            python -m unittest discover -s modules/ci/tests
+            python -m unittest discover -s modules/build/tests
+            python -m unittest discover -s modules/verification/tests
+            python -c "import subprocess,time,json; start=time.monotonic(); p=subprocess.run([\"cargo\",\"build\",\"--locked\",\"--message-format=json\"],stdout=subprocess.PIPE,text=True,check=True); rows=[json.loads(line) for line in p.stdout.splitlines()]; artifacts=[r for r in rows if r.get(\"reason\")==\"compiler-artifact\"]; print(\"PREPARED_BUILD_SECONDS\",time.monotonic()-start,\"FRESH\",sum(r[\"fresh\"] for r in artifacts),\"REBUILT\",[r[\"package_id\"] for r in artifacts if not r[\"fresh\"]])"
+            python -c "import subprocess,time; start=time.monotonic(); subprocess.run([\"cargo\",\"test\",\"--locked\"],check=True); print(\"PREPARED_TEST_SECONDS\",time.monotonic()-start)"
+            /opt/remote-target/debug/cbpf-remote --hello
+          '

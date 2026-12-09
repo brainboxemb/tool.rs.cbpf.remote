@@ -17,3 +17,11 @@ Native Windows remains separate and qualified; a Linux Docker container is not W
 ## Acceptance
 
 Record actual clean image pull, startup, tool/version inventory, missing desktop dependencies and source-based module test result. Subsequent prepared-environment experiment must execute actual Rust build/test and measure total CI cost, with no claimed 10-second hosted result until observed. No application behavior changes in this investigation.
+
+## Owner correction — independent build image
+
+The ordinary Rust application build must not acquire SolidCraft. Separate a minimal Remote build image from native desktop qualification. Use the existing CAD image only for an explicitly selected integration check after its desktop contract is proven. Stable promotion and changes to actual CAD behavior still require the appropriate geometry checks. Do not select CAD checks for unrelated changes simply because the application uses CAD.
+
+Probe 48330651263 pulled v0.3.13 in 7.29 s (digest sha256:2c4335dd7124c03237e48006608fbdbc591e1a37636e9e37dd05bab011344849); the first container inventory took 6.60 s. Desktop binary exists; Rust, compiler and Xvfb are absent. Source-based module tests ran but one test required installed project package metadata. This is a tooling assumption, not a CAD failure.
+
+Create an independent Remote build image, based on Python 3.12 and a pinned Rust toolchain, without SolidCraft, Mesa desktop setup or CBPF checkout. Bake only stable compiler/dependencies and workspace manifests, not actual Remote sources or tests. Precompile external locked Cargo dependencies with disposable empty workspace targets, remove all local compiled packages, then mount real source and run normal locked Cargo build/test. Inspect Cargo compiler-artifact fresh flags; no claim of cross-run reuse until measured. Measure image construction separately from a prepared run, then measure published-image pull separately before selecting it for ordinary CI. The experimental workflow builds once to qualify the image recipe, not as the eventual application workflow. No package publication yet. Windows stays native. Source package dependency contract is checked against pyproject.toml and actual imports, without requiring wheel metadata; packaging qualification is separate.
