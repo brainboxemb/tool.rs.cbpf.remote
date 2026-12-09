@@ -219,6 +219,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cbpf-remote-model-execution"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

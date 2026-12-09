@@ -11,10 +11,10 @@ platforms: [linux, windows]
 runners:
   linux: {os: ubuntu-latest, binary: target/debug/cbpf-remote}
   windows: {os: windows-latest, binary: target/debug/cbpf-remote.exe}
-tasks: [build, test, gui, control, performance]
+tasks: [build, test, execution, gui, control, performance]
 policy:
   local_default: [build, test]
-  unknown: [build, test, gui, control]
+  unknown: [build, test, execution, gui, control]
   default_platforms: [linux]
   unknown_platforms: [linux, windows]
   paths:
@@ -25,7 +25,14 @@ policy:
       tasks: []
       module_tests: true
     - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
-      tasks: [build, test, gui, control, performance]
+      tasks: [build, test, execution, gui, control, performance]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [crates/model-execution/**]
+      tasks: [execution]
+      module_tests: true
+    - paths: [crates/model-execution/Cargo.toml, crates/model-execution/**/windows.rs]
+      tasks: [execution]
       platforms: [linux, windows]
       module_tests: true
     - paths: [src/**, tests/**]
@@ -46,7 +53,11 @@ actions:
     command: [cargo, build, --locked]
   test:
     command: [cargo, test, --locked]
-    excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
+    excluded_packages: [wgpu, rustpython, wasmtime, cranelift, forge-wasmtime-probe, cbpf-remote-model-execution]
+  execution:
+    package: cbpf-remote-model-execution
+    allowed_packages: [cbpf-remote-model-execution, serde_json, serde_core, itoa, memchr, zmij]
+    command: [cargo, test, --locked, -p, cbpf-remote-model-execution, --, --test-threads=1, --nocapture]
   gui:
     linux:
       packages: [libxkbcommon-x11-0]

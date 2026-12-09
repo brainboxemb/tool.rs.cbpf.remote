@@ -4,6 +4,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 import yaml
 
+APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
+
 
 def validate_list(chosen, allowed, label, *, allow_empty=False):
     if (not isinstance(chosen, list) or (not chosen and not allow_empty)
@@ -15,7 +17,7 @@ def validate_list(chosen, allowed, label, *, allow_empty=False):
 
 def validate_tasks(chosen, tasks, *, allow_empty=False):
     validate_list(chosen, tasks, "task", allow_empty=allow_empty)
-    if chosen and "build" not in chosen:
+    if APP_DEPENDENT_TASKS.intersection(chosen) and "build" not in chosen:
         raise ValueError("Build is required before product checks")
     return chosen
 
@@ -25,9 +27,9 @@ def read_config(root: Path) -> dict:
     if config["schema"] != 1:
         raise ValueError("Unsupported CI schema")
     modules, tasks = config["modules"], config["tasks"]
-    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "gui", "control", "performance"]:
+    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "execution", "gui", "control", "performance"]:
         raise ValueError("Unsupported project module or task configuration")
-    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "gui", "control"]}
+    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "execution", "gui", "control"]}
     for module in modules:
         owner = yaml.safe_load(
             (root / config["roots"]["modules"] / module / "ci.yml").read_text(encoding="utf-8")
