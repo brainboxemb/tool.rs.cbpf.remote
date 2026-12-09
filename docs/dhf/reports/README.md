@@ -52,6 +52,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I021-01](I021-01.md) | First Windows acceptance repairs, PR both OS green and test artifact available; DEV pending |
 
+| [I022a-01](I022a-01.md) | Automatic session discovery, PR both OS green; DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
