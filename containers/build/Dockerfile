@@ -1,5 +1,12 @@
 # Remote build environment: no SolidCraft, desktop fixture or product sources.
 FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS rust
+# Drop optional Rust tools in the source stage, before copying any layers.
+RUN rustup component list --installed \
+    && for component in rust-docs clippy rustfmt; do \
+         if rustup component list --installed | grep -q "^$component-"; then \
+           rustup component remove "$component"; \
+         fi; \
+       done
 FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
 
 ENV RUSTUP_HOME=/usr/local/rustup \
@@ -16,7 +23,7 @@ COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential pkg-config git ca-certificates libxkbcommon-dev libgl1 \
+    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config git ca-certificates libxkbcommon-dev \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
     && rustc --version && cargo --version
@@ -38,6 +45,7 @@ RUN mkdir -p src crates/control/src crates/model-execution/src \
     && cargo test --locked --no-run \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \
     && rm -rf /work/src /work/crates /work/Cargo.toml /work/Cargo.lock \
-    && test ! -f /opt/remote-target/debug/cbpf-remote
+    && test ! -f /opt/remote-target/debug/cbpf-remote \
+    && rm -rf /usr/local/cargo/registry/cache
 
 CMD ["cargo", "build", "--locked"]
