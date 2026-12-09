@@ -264,9 +264,41 @@ dependencies = [
 name = "cbpf-remote"
 version = "0.1.0"
 dependencies = [
- "eframe",
+ "cbpf-remote-core",
+ "cbpf-remote-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "cbpf-remote-control"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "cbpf-remote-core"
+version = "0.1.0"
+dependencies = [
+ "cbpf-remote-control",
+ "cbpf-remote-model-execution",
+ "serde_json",
+]
+
+[[package]]
+name = "cbpf-remote-model-execution"
+version = "0.1.0"
+dependencies = [
  "forge-wasmtime-probe",
  "serde_json",
+]
+
+[[package]]
+name = "cbpf-remote-ui"
+version = "0.1.0"
+dependencies = [
+ "cbpf-remote-core",
+ "eframe",
 ]
 
 [[package]]

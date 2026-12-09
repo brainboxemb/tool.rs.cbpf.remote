@@ -68,7 +68,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip", "workspace-dependencies.json"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip", "workspace-dependencies.json", "rebuild-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")

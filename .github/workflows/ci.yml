@@ -55,18 +55,26 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Temporary resolution-only experiment; remove before product qualification.
-      - name: Generate workspace lock candidate
-        run: |
-          cargo update --workspace
-          cargo metadata --locked --format-version 1 --no-deps > workspace-metadata.json
-          echo WORKSPACE_LOCK_BEGIN
-          cat Cargo.lock
-          echo WORKSPACE_LOCK_END
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build modules
+        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
+      - name: Build and verify
+        env:
+          CBPF_ARTIFACT_TOKEN: ${{ github.token }}
+          CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
+        run: python -m cbpf_remote_ci --ci
       - uses: actions/upload-artifact@v4
         with:
-          name: workspace-lock-candidate
+          name: cbpf-remote-${{ matrix.os }}
           path: |
-            Cargo.lock
-            workspace-metadata.json
+            ${{ matrix.binary }}
+            build-evidence/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-checks-${{ matrix.os }}
+          path: build-evidence/
+          if-no-files-found: ignore

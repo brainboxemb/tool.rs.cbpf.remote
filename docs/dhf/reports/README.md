@@ -60,6 +60,7 @@ Use the same labels as CI. Historical names are retained in historical reports, 
 | Runtime consumer build (historical) | Second Cargo build with Runtime feature and model profile; include in total compilation |
 | Runtime product tests (historical) | Cargo test with Runtime feature |
 | Runtime consumer execution | Process loading guest and running reference models against a stub |
+| Warm unchanged / GUI source-edit / Restored-source build | Explicit performance experiment with same selected Cargo command; records compiled/fresh package names |
 | Module tests | Sum of three Python unittest commands |
 | Setup | First runner-version log to invocation of the CI module |
 | Artifact upload | Upload step start to artifact finalization |

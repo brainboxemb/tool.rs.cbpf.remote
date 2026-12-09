@@ -1,5 +1,5 @@
 schema: 1
 branch: issue/30-i012-build-correction
 modules: [ci, build, verification]
-tasks: [build, test, runtime, gui]
+tasks: [build, test, runtime, gui, performance]
 platforms: [linux]

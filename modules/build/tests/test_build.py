@@ -1,5 +1,6 @@
 import os
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -34,7 +35,9 @@ class BuildTests(unittest.TestCase):
                 source.parent.mkdir(parents=True)
                 original = b"fn main() {}\n"
                 source.write_bytes(original)
-                with patch("cbpf_remote_build.build.measured", side_effect=[None, ValueError("rebuild failed")]):
+                Path("build-evidence").mkdir()
+                first = subprocess.CompletedProcess([], 0, "", "Fresh cbpf-remote-control v0.1.0")
+                with patch("cbpf_remote_build.build.measured", side_effect=[first, ValueError("rebuild failed")]):
                     with self.assertRaisesRegex(ValueError, "rebuild failed"):
                         performance({"command": ["cargo", "build"]})
                 self.assertEqual(source.read_bytes(), original)
