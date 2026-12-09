@@ -10,7 +10,7 @@ use frame::{Fault, MAX_CALLS, Message, protocol, read_frames, write_frame};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{Receiver, RecvTimeoutError}};
 use std::time::{Duration, Instant};
 
@@ -88,13 +88,35 @@ pub fn run_callback_fixture(
     timeout: Duration,
     handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
 ) -> Result<RunResult, Failure> {
+    let mut command = python_command(python);
+    command.args(["-I", "-S", "-B", "-c", WRAPPER, source]);
+    supervise(command, source, timeout, handler)
+}
+
+/// Use the bundled Rust executable, not an installed Python interpreter.
+pub fn run_worker_fixture(
+    worker: &Path,
+    stdlib: &Path,
+    source: &str,
+    timeout: Duration,
+    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
+) -> Result<RunResult, Failure> {
+    let mut command = python_command(worker);
+    command.arg("--callback").arg(stdlib).arg(source);
+    supervise(command, source, timeout, handler)
+}
+
+fn supervise(
+    mut command: Command,
+    source: &str,
+    timeout: Duration,
+    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
+) -> Result<RunResult, Failure> {
     let start = Instant::now();
     if timeout.is_zero() || source.len() > SOURCE_LIMIT || source.contains('\0') {
         return Err(failure(FailureKind::InvalidInput, "invalid source size, NUL or timeout", start));
     }
-    let mut command = python_command(python);
-    let mut child = command.args(["-I", "-S", "-B", "-c", WRAPPER, source])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|error| failure(FailureKind::Start, error.to_string(), start))?;
     let input = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");

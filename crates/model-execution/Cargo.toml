@@ -18,3 +18,8 @@ rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, op
 
 [features]
 embedded-python = ["dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
+
+[[bin]]
+name = "cbpf-model-worker"
+path = "src/bin/model_worker.rs"
+required-features = ["embedded-python"]
