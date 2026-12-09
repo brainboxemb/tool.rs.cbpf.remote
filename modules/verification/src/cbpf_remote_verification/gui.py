@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 import time
 import urllib.request
 
@@ -17,11 +18,12 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def gui(settings: dict, binary: Path, ci: bool) -> None:
-    env = os.environ.copy()
+@contextmanager
+def prepare_gui(settings: dict, binary: Path, ci: bool):
+    """Prepare one executable/driver copy shared by GUI checks."""
     with tempfile.TemporaryDirectory(prefix="cbpf-gui-") as directory:
         root = Path(directory)
-        command = [str(binary), "--gui-smoke"]
+        prepared = binary
         if ci:
             started = time.monotonic()
             if os.name == "nt":
@@ -42,16 +44,26 @@ def gui(settings: dict, binary: Path, ci: bool) -> None:
                 shutil.copyfile(binary, copy)
                 if sha256(copy) != sha256(binary):
                     raise ValueError("GUI test executable changed")
-                command = [str(copy), "--gui-smoke"]
+                prepared = copy
             else:
                 subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends",
                                 *settings["linux"]["packages"]], check=True)
-                command = ["xvfb-run", "-a", *command]
-            env["LIBGL_ALWAYS_SOFTWARE"] = "1"
             record("GUI setup", time.monotonic() - started)
-        with (EVIDENCE / "gui-out.txt").open("wb") as out, (EVIDENCE / "gui-error.txt").open("wb") as err:
-            measured("GUI smoke", command, stdout=out, stderr=err, timeout=30, env=env)
-        output = (EVIDENCE / "gui-out.txt").read_text(encoding="utf-8").strip()
-        print(output)
-        if output != "GUI smoke passed":
-            raise ValueError("GUI check failed")
+        yield prepared
+
+def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) -> None:
+    if prepared is None:
+        with prepare_gui(settings, binary, ci) as executable:
+            return gui(settings, binary, ci, executable)
+    command = [str(prepared), "--gui-smoke"]
+    env = os.environ.copy()
+    if ci:
+        if os.name != "nt":
+            command = ["xvfb-run", "-a", *command]
+        env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+    with (EVIDENCE / "gui-out.txt").open("wb") as out, (EVIDENCE / "gui-error.txt").open("wb") as err:
+        measured("GUI smoke", command, stdout=out, stderr=err, timeout=30, env=env)
+    output = (EVIDENCE / "gui-out.txt").read_text(encoding="utf-8").strip()
+    print(output)
+    if output != "GUI smoke passed":
+        raise ValueError("GUI check failed")

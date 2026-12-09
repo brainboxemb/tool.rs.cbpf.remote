@@ -1,0 +1,39 @@
+//! Native window and UI event loop. No CAD or Python execution in a frame.
+
+mod editor;
+mod smoke;
+mod view;
+
+pub use smoke::Mode;
+use view::View;
+use crate::connection::Client;
+use eframe::egui;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
+    let mut view = View::default();
+    let completed = Rc::new(Cell::new(false));
+    let mut smoke = smoke::Smoke::prepare(mode, &mut view, Rc::clone(&completed))?;
+    let checking = smoke.is_some();
+    let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Glow,
+        viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),
+        ..Default::default()
+    };
+
+    eframe::run_ui_native("CBPF Remote", options, move |ui, _frame| {
+        if let Some(event) = client.poll() { view.apply(event); }
+        if let Some(smoke) = &mut smoke { smoke.advance(&mut view, &mut client, ui.ctx()); }
+        egui::CentralPanel::default().show(ui, |ui| view.draw(ui, &mut client));
+        if client.pending() || checking {
+            ui.ctx().request_repaint_after(Duration::from_millis(30));
+        }
+    })?;
+    if checking && !completed.get() { return Err("GUI smoke did not complete".into()); }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

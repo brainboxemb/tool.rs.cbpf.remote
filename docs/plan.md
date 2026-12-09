@@ -23,6 +23,8 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I016a | [Actual native callback](dhf/changes/0016-native-callback.md) | Real CBPF command through Rust with upstream synthetic response |
 | I016b | [Real native model run](dhf/changes/0016b-real-model.md) | Trusted source file to actual CAD, independent geometry and original preservation |
 
+| I017 | [Trusted desktop editor](dhf/changes/0017-editor.md) | Run edited unsaved text through actual CAD worker and verify geometry |
+
 ## Later milestones
 
-After I016b, provide the same trusted run action from a minimal editor, then qualify broader model operations and define model/session import and parameter contracts. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
+After I017, qualify broader model operations and define model/session import and parameter contracts; improve the editor based on actual use. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.

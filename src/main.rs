@@ -13,17 +13,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    if argument.as_deref() == Some("--run-model") {
-        let mut args = std::env::args().skip(2);
-        let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
-        let token_file = args.next().ok_or("Missing token file")?.into();
-        let python = args.next().ok_or("Missing CPython executable")?.into();
-        let cbpf_source = args.next().ok_or("Missing CBPF checkout")?.into();
-        let model_file = args.next().ok_or("Missing model file")?.into();
-        if args.next().is_some() { return Err("Unexpected model-run argument".into()); }
-        let value = cli::run_model_once(connection::Config { port, token_file },
-            model_run::ModelInput { python, cbpf_source, model_file })?;
-        println!("{value}");
+    if matches!(argument.as_deref(), Some("--run-model" | "--gui-model-smoke")) {
+        let (config, input) = model_args()?;
+        if argument.as_deref() == Some("--gui-model-smoke") {
+            return run_gui(gui::Mode::ModelSmoke { config, input });
+        }
+        println!("{}", cli::run_model_once(config, input)?);
         return Ok(());
     }
 
@@ -53,9 +48,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    run_gui(if argument.as_deref() == Some("--gui-smoke") {
+        gui::Mode::ConnectionSmoke
+    } else { gui::Mode::Normal })
+}
+
+fn model_args() -> Result<(connection::Config, model_run::ModelInput), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(2);
+    let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
+    let token_file = args.next().ok_or("Missing token file")?.into();
+    let python = args.next().ok_or("Missing CPython executable")?.into();
+    let cbpf_source = args.next().ok_or("Missing CBPF checkout")?.into();
+    let model_file = args.next().ok_or("Missing model file")?.into();
+    if args.next().is_some() { return Err("Unexpected model-run argument".into()); }
+    Ok((connection::Config { port, token_file }, model_run::ModelInput {
+        python, cbpf_source, source: model_run::ModelSource::File(model_file),
+    }))
+}
+
+fn run_gui(mode: gui::Mode) -> Result<(), Box<dyn std::error::Error>> {
     let (client, worker) = connection::Worker::start()?;
-    let result = gui::run(client, argument.as_deref() == Some("--gui-smoke"));
-    // The application, not the GUI, owns the worker and joins it after the event loop.
+    let result = gui::run(client, mode);
+    // The application owns the worker and joins it after the event loop.
     let stopped = worker.shutdown();
     result?;
     stopped?;

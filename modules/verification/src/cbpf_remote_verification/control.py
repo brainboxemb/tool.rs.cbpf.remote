@@ -179,7 +179,69 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
-def fixture(desktop: Path, binary: Path, cbpf_source: Path) -> None:
+def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
+                    cbpf_source: Path, original: str, before: dict) -> None:
+    """Run an unsaved editor change through the actual window and CAD worker."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    path = cbpf_source / "examples" / "absolute_box" / "model.py"
+    saved = path.read_bytes()
+    assert b"Box(60," in saved
+    inventory = execute("document.list", {})
+    original_ids = {row["document_id"] for row in inventory["documents"]}
+    previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
+    args = [str(binary), "--gui-model-smoke", str(port), str(token_file),
+            sys.executable, str(cbpf_source), str(path)]
+    try:
+        result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
+                          env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
+    except subprocess.CalledProcessError as error:
+        (EVIDENCE / "gui-model-out.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", error.stdout or b"", flags=re.I))
+        (EVIDENCE / "gui-model-error.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", error.stderr or b"", flags=re.I))
+        raise
+    (EVIDENCE / "gui-model-out.txt").write_bytes(
+        re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
+    (EVIDENCE / "gui-model-error.txt").write_bytes(
+        re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
+    # Exactly one JSON object. Extra frames are a smoke protocol failure.
+    observed = json.loads(result.stdout)
+    assert observed["unsaved_source"] is True and path.read_bytes() == saved
+    target = observed["document_id"]
+    assert target not in original_ids
+    after = execute("document.list", {})
+    assert after["active_document_id"] == target and after["start_page"] is False
+    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
+    row = next(row for row in after["documents"] if row["document_id"] == target)
+    assert row["path"] is None and row["active"] is True
+    geometry = execute("inspect.measure", {}, target)
+    assert geometry == observed["measurement"] and geometry["body_count"] == 1
+    body = geometry["bodies"][0]
+    assert body["closed"] is True and abs(body["volume_mm3"] - 18000) <= 0.001
+    for actual, expected in zip(body["bbox"]["min"], [-22.5, -20, 20], strict=True):
+        assert abs(actual - expected) <= 0.001
+    for actual, expected in zip(body["bbox"]["max"], [22.5, 20, 30], strict=True):
+        assert abs(actual - expected) <= 0.001
+    assert observed["design"]["bodies"] == [body["name"]]
+    assert observed["native_calls"] == 1
+    for document, preserved in previous.items():
+        assert execute("inspect.measure", {}, document) == preserved
+    execute("document.activate", {"document_id": original})
+    assert read_revision(port, token) == before
+    execute("document.activate", {"document_id": target})
+    assert execute("document.list", {})["active_document_id"] == target
+    observed.update(independent_measurement=geometry, source_file_unchanged=True,
+                    previous_documents_preserved=True, new_tab_active=True)
+    (EVIDENCE / "gui-model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+
+
+def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None) -> None:
     with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
@@ -264,6 +326,9 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path) -> None:
                     observed["box_check_completed"] = True
                     check_model(port, token, binary, token_file, cbpf_source, original, before, original_geometry)
                     observed["model_check_completed"] = True
+                    if gui_binary is not None:
+                        check_gui_model(port, token, gui_binary, token_file, cbpf_source, original, before)
+                        observed["gui_model_check_completed"] = True
                 finally:
                     if host.poll() is None:
                         host.terminate()
@@ -291,12 +356,13 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path) -> None:
             raise
 
 
-def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path) -> None:
+def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
+            gui_binary: Path | None = None) -> None:
     if not ci:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
-        fixture(Path(desktop).resolve(), binary, cbpf_source)
+        fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
     started = time.monotonic()
@@ -331,12 +397,14 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path) -> None:
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
         if os.name == "nt":
-            fixture(desktop, binary, cbpf_source)
+            fixture(desktop, binary, cbpf_source, gui_binary)
         else:
             measured("SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
-                      str(desktop), str(binary), str(cbpf_source)], timeout=180)
+                      str(desktop), str(binary), str(cbpf_source),
+                      str(gui_binary) if gui_binary is not None else ""], timeout=240)
 
 
 if __name__ == "__main__":
-    fixture(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    fixture(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
+            Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None)
