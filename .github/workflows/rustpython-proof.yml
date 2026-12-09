@@ -16,6 +16,11 @@ jobs:
       - name: Generate exact workspace lock once
         run: |
           cargo update --workspace
+          # pymath 0.2.0 accepts multiple incompatible BigInt versions; use the known compatible resolution.
+          if cargo tree -p cbpf-remote-model-execution --features embedded-python -i malachite-bigint@0.14.0 > /dev/null 2>&1; then
+            cargo update -p malachite-bigint@0.14.0 --precise 0.12.0
+          fi
+          cargo tree -p cbpf-remote-model-execution --features embedded-python -i malachite-bigint@0.12.0
           git diff --stat Cargo.lock
           sha256sum Cargo.lock
       - uses: actions/upload-artifact@v4
