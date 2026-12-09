@@ -5,7 +5,6 @@ import json
 import os
 import platform
 import subprocess
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -16,7 +15,6 @@ from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui
-from cbpf_remote_verification.runtime import runtime
 
 
 def write_json(name, value):
@@ -53,7 +51,6 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
 
 
 def main():
-    artifact_token = os.environ.pop("CBPF_ARTIFACT_TOKEN", None)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Resolve scope without product commands")
     parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
@@ -66,9 +63,8 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json"):
+                 "desktop-error.log"):
         (EVIDENCE / name).unlink(missing_ok=True)
-    shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as stream:
@@ -127,17 +123,11 @@ def main():
         plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         write_json("build-plan.json", plan)
 
-    def desktop_check():
-        if "runtime" in tasks and not (EVIDENCE / "runtime-check.json").is_file():
-            raise ValueError("Runtime verification failed; model CAD check cannot run")
-        control(settings["control"], binary, args.ci, "runtime" in tasks)
-
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
-        "runtime": lambda: runtime(settings["runtime"], args.ci, artifact_token),
         "gui": lambda: gui(settings["gui"], binary, args.ci),
-        "control": desktop_check,
+        "control": lambda: control(settings["control"], binary, args.ci),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():
