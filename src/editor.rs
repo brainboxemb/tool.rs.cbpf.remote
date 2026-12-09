@@ -92,6 +92,9 @@ impl Editor {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
+        if existing.as_ref().is_some_and(|metadata| metadata.permissions().readonly()) {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Destination is read-only").into());
+        }
         if existing.is_some() && !overwrite {
             // Saving the currently opened file is permitted only while its
             // bytes still match the saved baseline. Other destinations need
