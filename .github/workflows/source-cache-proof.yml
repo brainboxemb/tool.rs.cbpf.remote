@@ -1,0 +1,35 @@
+# Temporary read-only candidate probe; no package publication.
+name: Cargo source cache proof
+on:
+  push:
+    branches: [issue/58-i020-source-cache-proof]
+permissions:
+  contents: read
+jobs:
+  source-cache:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 10
+    env:
+      IMAGE: ghcr.io/brainboxemb/cbpf-remote-build@sha256:8be528ba755dd31f7aed6437f6cd19b90fae7448c6e091e1867558aa2e6d4a5d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pull qualified baseline
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+      - name: Test if extracted crate sources can be reconstructed offline
+        run: |
+          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" -w /work "$IMAGE" sh -ec '
+            du -sh /usr/local/cargo/registry/src /usr/local/cargo/registry/cache
+            rm -rf /usr/local/cargo/registry/src
+            python -m cbpf_remote_build.image_check
+            du -sh /usr/local/cargo/registry/src
+          '
