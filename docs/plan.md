@@ -1,5 +1,7 @@
 # Integration plan
 
+I001–I009 are accepted direct-control foundations. I010–I012a retain experimental evidence; their shared Runtime direction is withdrawn by [issue #33](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/33). Do not merge the stacked I012/I012a branches as they stand.
+
 | Step | Goal | Acceptance |
 | --- | --- | --- |
 | I001 | [Hello World](dhf/changes/0001-hello-world.md) | Linux and Windows binary, test and timing baseline |
@@ -11,15 +13,11 @@
 | I007 | [SolidCraft connection from GUI](dhf/changes/0007-gui-connection.md) | GUI configures and triggers connection; independent worker owns transport; show state without blocking UI |
 | I008 | [Align build, CI and verification modules](dhf/changes/0008-module-layout.md) | Separate tooling packages; Linux-first CI; stub-first development; explicit desktop/platform checks |
 | I009 | [CAD commands from GUI](dhf/changes/0009-gui-cad-command.md) | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
-| I010 | [Python execution investigation](dhf/changes/0010-python-execution.md) | Measure feasibility and cost of executing a small Python model |
-| I011 | [CBPF integration](dhf/changes/0011-cbpf-runtime.md) | First prove the pinned Runtime with a stub; then generate and independently verify a CBPF model in SolidCraft |
-| I012 | Model editor and first manual test | Open and edit a simple CBPF model, run it against SolidCraft, display result/errors; provide a Windows test build with the matching guest and instructions |
-| I013 | Parameters | Edit and apply parameters |
-| I014 | Sandbox | Enforce agreed file and execution permissions |
-| I015 | Assistant | Integrate the agreed agent workflow |
+| I010 | [Python reference investigation](dhf/changes/0010-python-execution.md) | Historical evidence; Runtime selection withdrawn |
+| I011 | [Shared Runtime integration](dhf/changes/0011-cbpf-runtime.md) | Merged historically; recovery required |
+| I012/I012a | Editor / build experiments | Open experimental PRs; selectively review independent work |
+| I013 | [Independent execution architecture](dhf/changes/0013-independent-execution.md) | Restore baseline, audit, then qualify a standalone experiment |
 
-I001–I010 are completed integration steps. I011–I015 are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.
+## Later milestones
 
-## First maintainer test
-
-At I012, provide a downloadable Windows test build (not a production release) with the matching verified Runtime guest, a simple editable CBPF example, connection and Run controls, visible errors, and short installation/run instructions. Verify the actual model and preserved existing documents. Stop at this checkpoint for the maintainer's manual test before adding parameters or Assistant features. The initial test is for trusted local model source only; do not imply that the later file-permission and sandbox acceptance is complete.
+Number the next integrations after the I013 work is scoped. Prove actual CBPF execution with synthetic CAD requests, then independent SolidCraft geometry and original-document preservation. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
