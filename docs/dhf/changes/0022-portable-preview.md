@@ -1,0 +1,13 @@
+# I022 — Self-contained Windows preview (#64)
+
+The first test version still asks users for a control port, token file, CPython executable and CBPF checkout. Normal operation must not require these. The installed SolidCraft desktop remains the separate CAD application; it is not redistributed in this first Remote preview.
+
+## Design
+
+Resolve bundled runtime relative to the actual executable: runtime/python/python.exe and runtime/cbpf/src/cbpf. No dependency on working directory, PATH, a Git checkout or Python installation. Bundle the exact Windows CPython 3.12 interpreter from the existing verification environment, including DLLs and standard library, exclude site-packages and tests; use isolated python312._pth to prevent importing installed Python packages. Include Python license, exact version, CBPF source revision, Remote checkout identity and SHA256 file inventory. Copy only actual CBPF package source and a qualified example. Pinned CBPF source has no standalone license at this revision; project-internal preview only, no public redistribution claim. Reuse existing CI source acquisition and existing verified build; no extra Rust dependency.
+
+Discovery follows SolidCraft v0.57.0 source at 7e2995b7b28dc8bde00ff9159c191839a95634f6, docs/control-protocol.md and crates/control/src/auth.rs: SOLIDCRAFT_CONTROL_DIR overrides user data; Windows LOCALAPPDATA/SolidCraft/control, Linux XDG_DATA_HOME/solidcraft/control or HOME/.local/share/solidcraft/control. Read bounded current.port and corresponding token filename; do not scan arbitrary ports or log token content. Explicit Connect refreshes discovery, uses existing worker authentication, reports when the desktop/control channel is unavailable. Advanced explicit fields remain optional. No automatic CAD write. No claim of Store/MSIX path support at this stage.
+
+## Acceptance
+
+Unit tests for discovery malformed/missing/valid port, bundle-relative runtime resolution and absent runtime; no changes to native geometry protocol. Windows selected real CAD verification creates the package from the already acquired source and already built binary, tests Python in isolation, extracts ZIP to a different directory with spaces and runs actual GUI model smoke with automatic settings, no explicit Python/CBPF/port/token arguments. Reuse existing independent geometry and file/document preservation assertions. Mesa test DLL is placed only in the verification copy, not shipped. Publish the exact qualified ZIP only after success, with manifest and example. Ordinary build/test does not acquire SolidCraft or package runtime; future preview distribution reuse can be optimized separately. Native Linux existing verification stays unchanged. Manual Windows acceptance is still required.
