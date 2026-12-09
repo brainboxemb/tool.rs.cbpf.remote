@@ -1,6 +1,7 @@
-//! Independent, read-only SolidCraft connection service.
+//! Independent SolidCraft connection and command service.
 
 use crate::solidcraft::Connection;
+pub use crate::solidcraft::{BoxFailure, BoxResult};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -17,6 +18,7 @@ pub enum State {
     Connecting,
     Connected,
     Checking,
+    Modeling,
     Disconnecting,
     Failed,
 }
@@ -29,6 +31,7 @@ pub struct Config {
 pub enum Command {
     Connect(Config),
     Check,
+    CreateBox,
     Disconnect,
 }
 
@@ -76,6 +79,8 @@ impl Snapshot {
 pub enum Outcome {
     Connected(Snapshot),
     Checked(Snapshot),
+    BoxCreated(BoxResult),
+    BoxFailed(BoxFailure),
     Disconnected,
     Failed(String),
 }
@@ -121,6 +126,7 @@ impl Client {
         let next = match (&command, self.state) {
             (Command::Connect(_), State::Disconnected | State::Failed) => State::Connecting,
             (Command::Check, State::Connected) => State::Checking,
+            (Command::CreateBox, State::Connected) => State::Modeling,
             (Command::Disconnect, State::Connected | State::Failed) => State::Disconnecting,
             _ => return Err(io::Error::other("Command not allowed in current connection state")),
         };
@@ -148,9 +154,9 @@ impl Client {
         }
         self.pending = None;
         self.state = match &event.outcome {
-            Outcome::Connected(_) | Outcome::Checked(_) => State::Connected,
+            Outcome::Connected(_) | Outcome::Checked(_) | Outcome::BoxCreated(_) => State::Connected,
             Outcome::Disconnected => State::Disconnected,
-            Outcome::Failed(_) => State::Failed,
+            Outcome::Failed(_) | Outcome::BoxFailed(_) => State::Failed,
         };
         Some(event)
     }
@@ -352,12 +358,19 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 },
                 None => Outcome::Failed("Connection is not open".into()),
             },
+            Command::CreateBox => match connection.as_mut() {
+                Some(client) => match client.first_box(|| stop.load(Ordering::Acquire)) {
+                    Ok(result) => Outcome::BoxCreated(result),
+                    Err(error) => Outcome::BoxFailed(error),
+                },
+                None => Outcome::Failed("Connection is not open".into()),
+            },
             Command::Disconnect => {
                 connection.take();
                 Outcome::Disconnected
             }
         };
-        if matches!(&outcome, Outcome::Failed(_)) {
+        if matches!(&outcome, Outcome::Failed(_) | Outcome::BoxFailed(_)) {
             connection.take();
         }
         if running(stop).is_err() || events.send(Event { id, outcome }).is_err() {
@@ -371,6 +384,7 @@ fn command_result(client: &mut Client, command: Command) -> io::Result<Outcome> 
     client.submit(command)?;
     match client.wait(Duration::from_secs(10))?.outcome {
         Outcome::Failed(error) => Err(io::Error::other(error)),
+        Outcome::BoxFailed(error) => Err(io::Error::other(error)),
         outcome => Ok(outcome),
     }
 }
@@ -389,6 +403,33 @@ pub fn check_once(config: Config) -> io::Result<Value> {
             return Err(io::Error::other("Document state changed or invalid control response"));
         }
         Ok(state.cli_result())
+    })();
+    let stopped = worker.shutdown();
+    result.and_then(|value| {
+        stopped?;
+        Ok(value)
+    })
+}
+
+/// Execute the fixed CAD operation through the same authenticated worker as the GUI.
+pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
+    let (mut client, worker) = Worker::start()?;
+    let result = (|| -> Result<Value, Box<dyn std::error::Error>> {
+        let Outcome::Connected(state) = command_result(&mut client, Command::Connect(config))? else {
+            return Err("Unexpected connect result".into());
+        };
+        let connect_ms = state.connect_ms.ok_or("Missing connection timing")?;
+        client.submit(Command::CreateBox)?;
+        let result = match client.wait(Duration::from_secs(45))?.outcome {
+            Outcome::BoxCreated(result) => result,
+            Outcome::BoxFailed(error) => return Err(Box::new(error)),
+            Outcome::Failed(error) => return Err(error.into()),
+            _ => return Err("Unexpected CAD result".into()),
+        };
+        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
+            return Err("Unexpected disconnect result".into());
+        }
+        Ok(result.cli_result(connect_ms))
     })();
     let stopped = worker.shutdown();
     result.and_then(|value| {

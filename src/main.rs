@@ -3,7 +3,6 @@ mod gui;
 mod solidcraft;
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argument = std::env::args().nth(1);
@@ -26,15 +25,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{result}");
             return Ok(());
         }
-        let token = std::fs::read_to_string(path)?;
-        let started = Instant::now();
-        let mut client = solidcraft::Connection::connect(port, token.trim().to_owned())?;
-        let connect_ms = started.elapsed().as_secs_f64() * 1000.0;
-        let mut result = client.first_box().map_err(|error| {
-            format!("Box command stopped: {error}. A partial new tab may remain.")
-        })?;
-        result["connect_ms"] = serde_json::json!(connect_ms);
-        println!("{result}");
+        match connection::box_once(connection::Config {
+            port, token_file: PathBuf::from(path),
+        }) {
+            Ok(result) => println!("{result}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         return Ok(());
     }
 
