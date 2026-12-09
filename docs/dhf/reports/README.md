@@ -46,6 +46,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I019c-01](I019c-01.md) | Independent image maintenance proof and PR green; DEV pending |
 
+| [I019c-02](I019c-02.md) | Final DEV native qualification passed on both platforms |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

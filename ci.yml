@@ -25,11 +25,12 @@ policy:
       tasks: []
       module_tests: true
     # Shared policy and dependency changes require full product checks, not benchmarks.
-    - paths: [ci.yml, .github/workflows/ci.yml, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs, modules/ci/src/**, modules/build/src/**, modules/*/ci.yml, modules/*/pyproject.toml]
+    - paths: [ci.yml, .github/workflows/ci.yml, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs, modules/ci/src/**, modules/build/src/cbpf_remote_build/build.py, modules/build/src/cbpf_remote_build/__init__.py, modules/*/ci.yml, modules/*/pyproject.toml]
       tasks: [build, test, transport, execution, cbpf-source, gui, control]
       platforms: [linux, windows]
       module_tests: true
-    - paths: [.github/workflows/build-environment.yml]
+    # Image maintenance is separately qualified; it does not change native CAD behavior.
+    - paths: [.github/workflows/build-environment.yml, modules/build/src/cbpf_remote_build/image_check.py, modules/build/src/cbpf_remote_build/image_inventory.py, modules/build/src/cbpf_remote_build/image_publish.py]
       tasks: []
       module_tests: true
     - paths: [modules/*/tests/**]
