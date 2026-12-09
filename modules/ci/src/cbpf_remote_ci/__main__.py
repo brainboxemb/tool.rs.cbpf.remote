@@ -11,7 +11,8 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_verification.product import test
-from .config import matrix, read_config, resolve
+from cbpf_remote_verification.execution import execution
+from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui
@@ -41,7 +42,7 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
         run("module_tests", module_tests)
     for task in tasks:
         if (results["module_tests"]["status"] == "failed"
-                or (task != "build" and results["build"]["status"] != "passed")):
+                or (task in APP_DEPENDENT_TASKS and results["build"]["status"] != "passed")):
             results[task] = {"status": "blocked", "reason": "prerequisite failed"}
             on_result(results)
         else:
@@ -62,7 +63,7 @@ def main():
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
+                 "cargo-tree.txt", "execution-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
                  "desktop-error.log"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -118,14 +119,23 @@ def main():
     binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
     settings = config["actions"]
 
+    def record_rustc():
+        if "rustc" not in plan:
+            plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
+            write_json("build-plan.json", plan)
+
     def compile_product():
+        record_rustc()
         build(settings["build"], "performance" in tasks)
-        plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
-        write_json("build-plan.json", plan)
+
+    def verify_execution():
+        record_rustc()
+        execution(settings["execution"], args.ci)
 
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
+        "execution": verify_execution,
         "gui": lambda: gui(settings["gui"], binary, args.ci),
         "control": lambda: control(settings["control"], binary, args.ci),
         "performance": lambda: performance(settings["performance"]),

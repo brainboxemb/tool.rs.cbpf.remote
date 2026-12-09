@@ -163,9 +163,6 @@ fn wait_child(
     stop: &AtomicBool,
 ) -> io::Result<(ExitStatus, bool)> {
     loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok((status, false));
-        }
         if stop.load(Ordering::Acquire) {
             return stop_child(child).map(|status| (status, false));
         }
@@ -173,13 +170,27 @@ fn wait_child(
         if remaining.is_zero() {
             return stop_child(child).map(|status| (status, true));
         }
+        if let Some(status) = child.try_wait()? {
+            return Ok((status, false));
+        }
         thread::sleep(POLL.min(remaining));
     }
 }
 
-fn cleanup_error(child: &mut Child, error: io::Error, start: Instant) -> Failure {
+fn cleanup_error(
+    child: &mut Child,
+    error: io::Error,
+    readers: impl IntoIterator<Item = Reader>,
+    start: Instant,
+) -> Failure {
     let diagnostic = match stop_child(child) {
-        Ok(_) => error.to_string(),
+        Ok(_) => {
+            for reader in readers {
+                let _ = join_reader(reader);
+            }
+            error.to_string()
+        }
+        // Do not block on a pipe still owned by an unstoppable process.
         Err(cleanup) => format!("{error}; could not stop/reap child: {cleanup}"),
     };
     failure(FailureKind::Io, diagnostic, start)
@@ -216,37 +227,15 @@ pub fn run_fixture(
     let stderr = child.stderr.take().expect("piped stderr");
     let stop = Arc::new(AtomicBool::new(false));
     let out_reader = reader(stdout, Arc::clone(&stop))
-        .map_err(|error| cleanup_error(&mut child, error, start))?;
+        .map_err(|error| cleanup_error(&mut child, error, [], start))?;
     let err_reader = match reader(stderr, Arc::clone(&stop)) {
         Ok(reader) => reader,
-        Err(error) => {
-            // If cleanup fails, do not block on a pipe still owned by the child.
-            let cleaned = stop_child(&mut child);
-            if cleaned.is_ok() {
-                let _ = join_reader(out_reader);
-            }
-            let message = match cleaned {
-                Ok(_) => error.to_string(),
-                Err(cleanup) => format!("{error}; could not stop/reap child: {cleanup}"),
-            };
-            return Err(failure(FailureKind::Io, message, start));
-        }
+        Err(error) => return Err(cleanup_error(&mut child, error, [out_reader], start)),
     };
-
-    let waited = wait_child(&mut child, start, timeout, &stop);
-    if let Err(error) = waited {
-        let cleaned = stop_child(&mut child);
-        if cleaned.is_ok() {
-            let _ = join_reader(out_reader);
-            let _ = join_reader(err_reader);
-        }
-        let message = match cleaned {
-            Ok(_) => error.to_string(),
-            Err(cleanup) => format!("{error}; could not stop/reap child: {cleanup}"),
-        };
-        return Err(failure(FailureKind::Io, message, start));
-    }
-    let (status, timed_out) = waited.expect("handled wait error");
+    let (status, timed_out) = match wait_child(&mut child, start, timeout, &stop) {
+        Ok(observation) => observation,
+        Err(error) => return Err(cleanup_error(&mut child, error, [out_reader, err_reader], start)),
+    };
 
     // Join both readers even if one failed. A fixed fixture owns no descendants.
     let stdout = join_reader(out_reader);

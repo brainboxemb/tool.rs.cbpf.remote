@@ -1,45 +1,78 @@
-# Temporary I013c lock-generation and standalone experiment only. Restore before merge.
 name: CI
+
 on:
+  push:
+    branches: [main, dev]
   pull_request:
-    branches: [dev]
+    branches: [main, dev]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  standalone-experiment:
-    if: github.head_ref == 'issue/33-i013c-execution'
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      binding: ${{ steps.plan.outputs.binding }}
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Generate workspace lock and measure isolated package
-        run: |
-          set -eu
-          rustc --version
-          cargo --version
-          python --version
-          export CBPF_TEST_PYTHON="$(python -c 'import sys; print(sys.executable)')"
-          cargo update --workspace
-          git diff -- Cargo.lock
-          sha256sum Cargo.lock
-          cargo tree --locked -p cbpf-remote-model-execution
-          test ! -d target
-          time -p cargo build --locked -p cbpf-remote-model-execution --timings
-          time -p cargo test --locked -p cbpf-remote-model-execution -- --test-threads=1 --nocapture
-          time -p cargo build --locked -p cbpf-remote-model-execution
-          printf '\n// temporary measurement edit\n' >> crates/model-execution/src/lib.rs
-          time -p cargo build --locked -p cbpf-remote-model-execution
-          git restore crates/model-execution/src/lib.rs
-          time -p cargo build --locked -p cbpf-remote-model-execution
-          ls -l target/debug/libcbpf_remote_model_execution.rlib
+      - name: Install CI module
+        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
+      - name: Resolve verification scope
+        id: plan
+        run: python -m cbpf_remote_ci --ci --plan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-plan
+          path: build-evidence/
+          if-no-files-found: warn
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build modules
+        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
+      - name: Build and verify
+        env:
+          CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
+        run: python -m cbpf_remote_ci --ci
       - uses: actions/upload-artifact@v4
         with:
-          name: generated-lock-and-timings
+          name: cbpf-remote-${{ matrix.os }}
           path: |
-            Cargo.lock
-            target/cargo-timings/
+            ${{ matrix.binary }}
+            build-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-checks-${{ matrix.os }}
+          path: build-evidence/
+          if-no-files-found: ignore

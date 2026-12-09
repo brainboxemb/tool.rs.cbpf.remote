@@ -30,6 +30,7 @@ python -m unittest discover -s modules/verification/tests
 python -m unittest discover -s modules/ci/tests
 python -m cbpf_remote_ci
 python -m cbpf_remote_ci --tasks build,test
+python -m cbpf_remote_ci --tasks execution
 python -m cbpf_remote_ci --full
 python -m cbpf_remote_ci --plan
 ```
@@ -44,7 +45,7 @@ tasks: [build, test]
 platforms: [linux]
 ```
 
-The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,gui,control on both platforms. Known source changes normally use Linux and run Rust tests including the existing TCP stub tests. A matching temporary-branch build.yml can add tasks and platforms. Explicitly add control for real SolidCraft geometry verification and windows for cross-platform checks. DEV ignores stale selections; release checks run all five tasks. Documentation-only changes record a plan without product commands. All three module test suites run for code, tooling and selection changes. The lightweight Linux planning job starts only selected platform runners; documentation-only events finish on the planner. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
+The [architecture](architecture/build-ci.md) defines required hosted tasks. The local default is build,test or the exact matching build.yml selection. Explicit local --tasks and --full take precedence. Hosted CI reads changed paths from the exact event base and checkout; unknown impact selects build,test,gui,control on both platforms. Known source changes normally use Linux and run Rust tests including the existing TCP stub tests. A matching temporary-branch build.yml can add tasks and platforms. Explicitly add control for real SolidCraft geometry verification and windows for cross-platform checks. DEV ignores stale selections; release checks run all six tasks. Documentation-only changes record a plan without product commands. All three module test suites run for code, tooling and selection changes. The lightweight Linux planning job starts only selected platform runners; documentation-only events finish on the planner. The workflow invokes the same module and does not cancel DEV runs when a report is pushed.
 
 See build-evidence/build-plan.json, task-results.json and timings.txt for scope, reasons, task results and command times. The module records failed, skipped and blocked tasks. Ordinary development can still use Cargo directly. An existing target directory is not a cold build. Do not edit the benchmarked source concurrently with a performance run.
 
@@ -63,3 +64,7 @@ Start the Remote executable without arguments. Enter the SolidCraft loopback con
 The independent Python desktop verifier uses a 2 s TCP connect deadline and a 10 s reply deadline, logs each reference request duration, and never retries a write. This is separate from the Rust product's unchanged 2 s read/10 s model command deadlines. If the fixture fails, it retains the last 64 KiB of the desktop log with long hexadecimal identifiers redacted and any completed connection evidence. An unknown-target check passes only on an explicit matching refusal, not on a timeout or malformed response.
 
 The real desktop fixture seeds one 5 × 6 × 7 mm body before the worker-based connection check and compares its geometry and revision across both the connection check and first-box regression. It uses one desktop process and one seeded original, not a second fixture startup.
+
+## Independent execution experiment (I013c)
+
+The app remains the default Cargo workspace member. The separate trusted-fixture experiment is not an app dependency. Run `cargo test --locked -p cbpf-remote-model-execution -- --test-threads=1 --nocapture` with CBPF_TEST_PYTHON identifying an installed CPython 3.12, or use `python -m cbpf_remote_ci --tasks execution` to select the CI module's interpreter and verify the dependency graph. This task does not build the GUI or require an app binary. Source-only changes under crates/model-execution select it on Linux; its manifest and shared Cargo/tooling changes require the applicable both-platform checks. The experiment is not a product runner or sandbox. See [I013b](dhf/changes/0013b-execution-experiment.md).

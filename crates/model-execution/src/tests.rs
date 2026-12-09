@@ -48,6 +48,7 @@ fn distinct_errors_and_recovery() {
             .diagnostic
             .contains("fixture failure")
     );
+    rejected("raise SystemExit(7)", FailureKind::UnexpectedExit);
     rejected("result = [1,2,3]", FailureKind::InvalidResult);
     rejected("pass", FailureKind::InvalidResult);
     rejected("result = {'x': float('nan')}", FailureKind::InvalidResult);
@@ -97,6 +98,24 @@ fn timeout_and_recovery() {
     assert!(error.elapsed < Duration::from_secs(5));
     println!("timeout_ms={:.3}", error.elapsed.as_secs_f64() * 1000.0);
     model();
+}
+
+#[test]
+fn direct_child_is_reaped_on_deadline() {
+    let start = Instant::now();
+    let mut child = Command::new(python())
+        .args(["-I", "-S", "-B", "-c", "import time; time.sleep(30)"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (status, timed_out) = wait_child(
+        &mut child, start, Duration::from_millis(100), &AtomicBool::new(false),
+    ).unwrap();
+    assert!(timed_out);
+    assert!(!status.success());
+    assert_eq!(child.try_wait().unwrap(), Some(status));
 }
 
 #[test]
