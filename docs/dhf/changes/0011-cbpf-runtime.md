@@ -1,0 +1,39 @@
+# I011 — CBPF integration through the shared Runtime (#26)
+
+## Goal
+
+Generate a fixed CBPF Box through the shared Runtime, first with a synthetic CAD handler and then with a real SolidCraft document. Keep the existing Remote build fast and the GUI independent of execution and CAD communication.
+
+## Part A — Direct consumer
+
+Use the immutable Runtime revision and ABI 4 guest identified in I010: Runtime `dbab968bc8585b8cf6a42dfb6933fabbd8b1f797`, CBPF S117 `ff4778db8c7898c5bb766b2ff242d473e50cf3be`. S117 is the qualified snapshot in that pair, not a claim that it is the latest CBPF revision. The Linux guest from upstream run 47893073998 has SHA-256 `a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151`; use the matching manifest and host revision, never relabel an artifact. Verify the Windows pair separately when required.
+
+The upstream Cargo package is `forge-wasmtime-probe`, with feature `execution` (not `staged-abi`, `qualification` or the embedded interpreter). Use a normal optional Git/rev Cargo dependency under an opt-in model-runtime feature. Default builds must not compile Wasmtime or Cranelift. Preserve one workspace and one reviewed Cargo.lock. Compare every existing and newly resolved package identity with the prior Remote and upstream locks; report changes before compiling the new feature. Do not copy upstream source or hand-write dependency resolution.
+
+The available local environment has no Cargo and cannot resolve github.com. For the one-time lock candidate only, use a temporary Rust test on this draft branch: copy the current manifest and lock to an isolated temporary directory, add the proposed optional dependency, run standard `cargo update --workspace --manifest-path <temporary Cargo.toml>`, retain the candidate lock in the CI log and compare it with both existing locks. Remove this temporary fixture after collecting the lock. It is not a permanent test or a new CI task. Do not modify the ordinary workflow or permanent build configuration merely to generate the lock. All later builds use --locked.
+
+The actual consumer experiment uses a single fixed source:
+
+```python
+from cbpf import Box
+
+model = Box(20, 30, 40, name="FixtureBody")
+```
+
+Use the Runtime's public `Runtime::load` and `Runtime::run` on an execution thread with the upstream qualified 32 MiB stack. Load one exact guest and reuse the compiled Runtime; each run uses a fresh bounded store. The synthetic handler accepts only the expected Box creation and measurement requests, returns fixture responses, and refuses all other commands. Verify the exact named command sequence, dimensions, reported volume and denial/recovery; no geometry claim. Record preparation time, first and repeated run time, callback counts, build time and executable size. Use a single opt-in example or test, no GUI and no SolidCraft. The guest is an explicit verified input. Prefer reusing an existing trusted artifact or upstream pinned guest build; no copy of its build pipeline and no secret in the repository. Resolve how hosted CI obtains the exact pair before claiming hosted acceptance.
+
+## Part B — Real CAD
+
+Only after Part A is green, add a small consumer adapter to the existing connection owner. The execution thread owns Runtime, not the socket. The CAD worker reserves one run and new document for the fixed source, receives at most one bounded callback at a time, verifies the run/document identity and uses the smaller of the remaining Runtime deadline and the CAD command deadline. The GUI is not involved in callbacks. Reject concurrent ordinary CAD commands until the reservation ends. Do not let guest parameters select an existing document, save files, or activate arbitrary tabs. Verify the independent original geometry/revision and new 20 × 30 × 40 mm closed body; volume 24000 mm³. Scope and expected bounds must be derived from the exact CBPF source and actual SolidCraft behavior, not copied from the raw I004 coordinate convention. On failure stop, report the first cause and uncertain writes; do not retry or automatically publish a partial model. No automatic rollback or arbitrary script execution in this step.
+
+## Acceptance
+
+| Check | Expected |
+| --- | --- |
+| Ordinary Linux build/test | Existing tests pass; no Runtime engine, guest download, GUI or SolidCraft for ordinary source-only checks |
+| Dependency resolution | Exact Git revision, reviewed single lock, no unrelated identity updates silently accepted |
+| Opt-in consumer | Exact ABI 4 pair loaded, fixed Box command and measurement delivered in order, refusal and fresh recovery; actual measurements recorded |
+| Real desktop | Independent measurement of new closed 24000 mm³ body and preserved original; no existing-document writes |
+| Platform | Linux first; Windows only for actual consumer integration acceptance |
+
+No release, general model runner, editor, new sandbox permission, guest distribution system or arbitrary host-command API. If the exact dependency/guest cannot be obtained, record the blocker instead of substituting an unqualified pair.

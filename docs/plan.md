@@ -12,7 +12,7 @@
 | I008 | [Align build, CI and verification modules](dhf/changes/0008-module-layout.md) | Separate tooling packages; Linux-first CI; stub-first development; explicit desktop/platform checks |
 | I009 | [CAD commands from GUI](dhf/changes/0009-gui-cad-command.md) | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
 | I010 | [Python execution investigation](dhf/changes/0010-python-execution.md) | Measure feasibility and cost of executing a small Python model |
-| I011 | CBPF integration | First prove the pinned Runtime with a stub; then generate and independently verify a CBPF model in SolidCraft |
+| I011 | [CBPF integration](dhf/changes/0011-cbpf-runtime.md) | First prove the pinned Runtime with a stub; then generate and independently verify a CBPF model in SolidCraft |
 | I012 | Model editor | Open and edit model files |
 | I013 | Parameters | Edit and apply parameters |
 | I014 | Sandbox | Enforce agreed file and execution permissions |
