@@ -41,6 +41,14 @@ def read_config(root: Path) -> dict:
     for runner in config["runners"].values():
         if set(runner) != {"os", "binary"} or not all(isinstance(v, str) and v for v in runner.values()):
             raise ValueError("Invalid runner configuration")
+    configurations = config["actions"]["build"]["configurations"]
+    if set(configurations) != {"ordinary", "runtime"}:
+        raise ValueError("Invalid application build configurations")
+    for name, settings in configurations.items():
+        if settings["profile"] != ("debug" if name == "ordinary" else "model"):
+            raise ValueError("Invalid application profile")
+        if settings["command"][:3] != ["cargo", "build", "--locked"] or settings["test_command"][:3] != ["cargo", "test", "--locked"]:
+            raise ValueError("Invalid application build or test command")
     policy = config["policy"]
     for key in ("local_default", "unknown"):
         validate_tasks(policy[key], tasks)
@@ -109,6 +117,9 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         required, platforms, module_tests, reason = required_scope(config, paths)
         if event == "workflow_dispatch" or target == config["branches"]["stable"]:
             required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "full or stable promotion"
+        elif branch == config["branches"]["development"] and paths is not None and any(
+                any(fnmatchcase(path, pattern) for pattern in ("ci.yml", "modules/**", ".github/**", "Cargo.toml", "Cargo.lock", ".cargo/**")) for path in paths):
+            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "build infrastructure integration"
         elif branch == config["branches"]["stable"] and (required or paths is None):
             required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "stable product push"
         if chosen is not None:
@@ -130,6 +141,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         module_tests = False
     return {
         "tasks": [task for task in tasks if task in required],
+        "configuration": "runtime" if "runtime" in required else "ordinary",
         "platforms": [p for p in config["platforms"] if p in platforms],
         "module_tests": module_tests,
         "reason": reason + "; " + selection_reason,
@@ -139,4 +151,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
 def matrix(config, resolved):
     if not resolved["tasks"] and not resolved["module_tests"]:
         return []
-    return [{"platform": name, **config["runners"][name]} for name in resolved["platforms"]]
+    profile = config["actions"]["build"]["configurations"][resolved["configuration"]]["profile"]
+    return [{"platform": name, **config["runners"][name],
+             "binary": config["runners"][name]["binary"].replace("target/debug/", f"target/{profile}/"),
+             "configuration": resolved["configuration"]} for name in resolved["platforms"]]

@@ -46,7 +46,7 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 | control | Start one SolidCraft desktop; I003 connection and I004 geometry checks | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
 
-Run selected tasks in this order. The runtime task adds the opt-in example build; ordinary builds remain engine-free. Build once. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
+Run selected tasks in this order. The planner selects one configuration: ordinary or Runtime-enabled. Build the selected application and reference example in one Cargo command, then reuse the executable for every selected check. The runtime task only executes the compiled example. Ordinary feature-off builds remain available explicitly. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
 Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
@@ -74,7 +74,8 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Known
 | Runtime consumer or adapter | build, test, runtime |
 | Shared GUI entry point | build, test, gui |
 | Unknown product impact | build, test, gui, control |
-| Build tooling, dependencies or CI policy | build, test, gui, control, performance |
+| Build tooling, dependencies or CI policy on temporary PR | build, test, runtime; explicit additional checks for final acceptance |
+| DEV build infrastructure integration | All six tasks on both platforms |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
 | PR to main / main product push | All six tasks |
 | Explicit full run | All six tasks |
@@ -85,7 +86,7 @@ A matching build.yml may add tasks and platforms but cannot remove required chec
 
 Linux is the ordinary development platform. The existing Rust mock TCP servers verify the real protocol, authentication, request sequence, threading and error paths without downloading SolidCraft. Select control explicitly when geometry evidence is required. No stub result constitutes CAD geometry acceptance.
 
-Windows-specific source, tooling/dependency changes, unknown change evidence, stable promotion and manual full runs add Windows. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
+Windows-specific source, DEV infrastructure integration, unknown change evidence, stable promotion and manual full runs add Windows. Temporary tooling PRs develop on Linux first. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
 
 ## 4. Local and hosted execution
 
@@ -135,7 +136,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | GUI-only or CAD-only change | GUI smoke or stub tests respectively, real CAD only when explicitly selected |
 | Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
-| Build configuration change | All required tasks and performance |
+| Build configuration change | Focused development; full DEV integration and explicit final acceptance |
 | Stable promotion | All six tasks |
 | Failed build | Dependent tasks blocked; evidence retained; run fails |
 | Failed performance rebuild | Source restored; failure recorded |

@@ -12,10 +12,10 @@ def package_names(tree: str) -> set[str]:
 
 
 def test(settings: dict, binary: Path, ci: bool) -> None:
-    measured("Tests", settings["command"])
+    measured("Rust tests (including harness build)", settings["test_command"])
     tree = subprocess.check_output(
         ["cargo", "tree", "--locked", "--prefix", "none", "--format", "{p}",
-         "--edges", "normal,build"], text=True, encoding="utf-8"
+         "--edges", "normal,build", *settings["tree_args"]], text=True, encoding="utf-8"
     )
     (EVIDENCE / "cargo-tree.txt").write_text(tree, encoding="utf-8")
     packages = package_names(tree)

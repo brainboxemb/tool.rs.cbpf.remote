@@ -259,8 +259,7 @@ def fixture(desktop: Path, binary: Path, model=False) -> None:
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
                     if model:
-                        model_binary = Path("target/model", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
-                        check_model(port, token, model_binary, token_file, original, before, original_geometry,
+                        check_model(port, token, binary, token_file, original, before, original_geometry,
                                     (EVIDENCE / "runtime-guest").resolve())
                 finally:
                     if host.poll() is None:

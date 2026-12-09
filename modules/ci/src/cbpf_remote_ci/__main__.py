@@ -84,7 +84,6 @@ def main():
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
         "platform": platform.platform(), "python": platform.python_version(),
-        "initial_target_exists": Path("target/debug/deps").exists(),
     }
     try:
         config = read_config(Path.cwd())
@@ -92,7 +91,9 @@ def main():
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+        selected = config["actions"]["build"]["configurations"][resolved["configuration"]]
+        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"],
+                    profile=selected["profile"], initial_target_exists=Path("target", selected["profile"], "deps").exists())
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
@@ -104,7 +105,7 @@ def main():
     # Bind the runner's recomputed selection to the planner output. Host-specific
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
-        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules"
+        "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules", "configuration", "profile"
     )}
     if args.plan:
         runners = matrix(config, resolved)
@@ -120,11 +121,11 @@ def main():
         host = "windows" if os.name == "nt" else "linux"
         if expected is None or json.loads(expected) != binding or host not in resolved["platforms"]:
             raise ValueError("Runner scope does not match the hosted plan")
-    binary = Path("target/debug", "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
+    binary = Path("target", selected["profile"], "cbpf-remote.exe" if os.name == "nt" else "cbpf-remote").resolve()
     settings = config["actions"]
 
     def compile_product():
-        build(settings["build"], "performance" in tasks)
+        build(selected, "performance" in tasks)
         plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         write_json("build-plan.json", plan)
 
@@ -134,20 +135,17 @@ def main():
         control(settings["control"], binary, args.ci, "runtime" in tasks)
 
     def gui_check():
-        executable = binary
-        if "runtime" in tasks:
-            if not (EVIDENCE / "runtime-check.json").is_file():
-                raise ValueError("Runtime verification failed; model GUI check cannot run")
-            executable = Path("target/model", binary.name).resolve()
-        gui(settings["gui"], executable, args.ci)
+        if "runtime" in tasks and not (EVIDENCE / "runtime-check.json").is_file():
+            raise ValueError("Runtime verification failed; model GUI check cannot run")
+        gui(settings["gui"], binary, args.ci)
 
     runners = {
         "build": compile_product,
-        "test": lambda: test(settings["test"], binary, args.ci),
-        "runtime": lambda: runtime(settings["runtime"], args.ci, artifact_token),
+        "test": lambda: test(selected, binary, args.ci),
+        "runtime": lambda: runtime(settings["runtime"], binary, args.ci, artifact_token),
         "gui": gui_check,
         "control": desktop_check,
-        "performance": lambda: performance(settings["performance"]),
+        "performance": lambda: performance(selected),
     }
     def unit():
         failed = []
@@ -165,7 +163,7 @@ def main():
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
     if os.name == "nt" and {"runtime", "gui", "control"}.issubset(tasks):
-        windows_test_package(head, settings["runtime"])
+        windows_test_package(head, settings["runtime"], binary)
 
 
 if __name__ == "__main__":

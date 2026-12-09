@@ -16,7 +16,7 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def windows_test_package(checkout, settings):
+def windows_test_package(checkout, settings, product):
     started = time.monotonic()
     evidence = json.loads((EVIDENCE / "runtime-check.json").read_text(encoding="utf-8"))
     geometry = json.loads((EVIDENCE / "runtime-cad-check.json").read_text(encoding="utf-8"))
@@ -28,11 +28,11 @@ def windows_test_package(checkout, settings):
     with tempfile.TemporaryDirectory(prefix="cbpf-test-package-") as directory:
         root = Path(directory)
         binary = root / "cbpf-remote.exe"
-        shutil.copyfile("target/model/cbpf-remote.exe", binary)
+        shutil.copyfile(product, binary)
         shutil.copytree(EVIDENCE / "runtime-guest", root / "runtime")
         shutil.copyfile("examples/model.py", root / "model.py")
         shutil.copyfile("docs/windows-test.md", root / "README.md")
-        assert sha(binary) == sha(Path("target/model/cbpf-remote.exe"))
+        assert sha(binary) == sha(product)
         assert sha(root / "runtime/forge_unified.wasm") == settings["guest_sha256"]
         result = measured("Windows test package executable", [str(binary), "--hello"],
                           capture_output=True, timeout=30)

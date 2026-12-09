@@ -14,7 +14,7 @@ runners:
 tasks: [build, test, runtime, gui, control, performance]
 policy:
   local_default: [build, test]
-  unknown: [build, test, gui, control]
+  unknown: [build, test, runtime, gui, control]
   default_platforms: [linux]
   unknown_platforms: [linux, windows]
   paths:
@@ -25,13 +25,12 @@ policy:
       tasks: []
       module_tests: true
     - paths: [ci.yml, modules/**, .github/**, Cargo.toml, Cargo.lock, rust-toolchain, rust-toolchain.toml, .cargo/**, build.rs]
-      tasks: [build, test, gui, control, performance]
-      platforms: [linux, windows]
-      module_tests: true
-    - paths: [Cargo.toml, Cargo.lock]
       tasks: [build, test, runtime]
       module_tests: true
     - paths: [src/model_runtime.rs, src/model_runtime/**, examples/runtime_consumer.rs, modules/verification/src/cbpf_remote_verification/runtime.py, modules/build/src/cbpf_remote_build/runtime_input.py]
+      tasks: [build, test, runtime]
+      module_tests: true
+    - paths: [src/connection.rs, src/solidcraft.rs, src/editor.rs, src/gui.rs, src/main.rs, examples/model.py]
       tasks: [build, test, runtime]
       module_tests: true
     - paths: [src/**, tests/**]
@@ -46,16 +45,20 @@ policy:
       module_tests: true
 actions:
   build:
-    command: [cargo, build, --locked]
-    timed_command: [cargo, build, --locked, --timings]
-  performance:
-    command: [cargo, build, --locked]
-  test:
-    command: [cargo, test, --locked]
-    excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
+    configurations:
+      ordinary:
+        profile: debug
+        command: [cargo, build, --locked]
+        test_command: [cargo, test, --locked]
+        tree_args: []
+        excluded_packages: [wgpu, rustpython, wasmtime, cranelift]
+      runtime:
+        profile: model
+        command: [cargo, build, --locked, --profile, model, --features, model-runtime, --bin, cbpf-remote, --example, runtime_consumer]
+        test_command: [cargo, test, --locked, --profile, model, --features, model-runtime]
+        tree_args: [--features, model-runtime]
+        excluded_packages: [wgpu, rustpython]
   runtime:
-    command: [cargo, build, --locked, --profile, model, --features, model-runtime, --bin, cbpf-remote, --example, runtime_consumer]
-    test_command: [cargo, test, --locked, --profile, model, --features, model-runtime, --bin, cbpf-remote]
     repository: brainboxemb/lib.rs.cad.forge.runtime
     revision: dbab968bc8585b8cf6a42dfb6933fabbd8b1f797
     cbpf_revision: ff4778db8c7898c5bb766b2ff242d473e50cf3be

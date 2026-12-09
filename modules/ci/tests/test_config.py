@@ -23,8 +23,9 @@ class ConfigTests(unittest.TestCase):
             owner.write_bytes((project / "modules" / module / "ci.yml").read_bytes())
         self.owner = self.root / "modules/ci/ci.yml"
         self.config = read_config(self.root)
-        self.product = ["build", "test", "gui", "control"]
-        self.tooling = self.product + ["performance"]
+        self.product = ["build", "test", "runtime", "gui", "control"]
+        self.focus = ["build", "test", "runtime"]
+        self.tooling = self.focus
         self.full = ["build", "test", "runtime", "gui", "control", "performance"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
@@ -57,20 +58,20 @@ class ConfigTests(unittest.TestCase):
     def test_matching_selection_adds_to_minimum(self):
         self.select("[test, build]")
         result = self.hosted(["src/gui.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "gui"])
+        self.assertEqual(result["tasks"], ["build", "test", "runtime", "gui"])
         self.select("[build, control]")
         self.assertEqual(self.hosted(["src/gui.rs"])["tasks"], self.product)
 
     def test_stale_selection(self):
         self.select(tasks="[unknown]")
         result = self.hosted(["src/gui.rs"], branch="issue/2")
-        self.assertEqual(result["tasks"], ["build", "test", "gui"])
+        self.assertEqual(result["tasks"], ["build", "test", "runtime", "gui"])
         self.assertIn("stale", result["reason"])
 
     def test_dev_ignores_selection(self):
         self.select("[build, gui, performance]", branch="dev")
         self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="dev",
-                                     target="", event="push")["tasks"], ["build", "test"])
+                                     target="", event="push")["tasks"], self.focus)
 
     def test_main_promotion_and_manual(self):
         self.select("[build]")
@@ -101,12 +102,12 @@ class ConfigTests(unittest.TestCase):
     def test_known_paths(self):
         for path, tasks in (
             ("src/gui/window.rs", ["build", "test", "gui"]),
-            ("src/solidcraft.rs", ["build", "test"]),
+            ("src/solidcraft.rs", self.focus),
             ("src/connection/worker.rs", ["build", "test"]),
             ("tests/hello.rs", ["build", "test"]),
-            ("src/main.rs", ["build", "test", "gui"]),
+            ("src/main.rs", ["build", "test", "runtime", "gui"]),
             ("unknown.txt", self.product),
-            ("Cargo.lock", self.full),
+            ("Cargo.lock", self.focus),
             ("modules/ci/src/cbpf_remote_ci/config.py", self.tooling),
             (".github/workflows/ci.yml", self.tooling),
         ):
@@ -115,7 +116,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_mixed_paths(self):
         self.assertEqual(self.hosted(["docs/plan.md", "src/gui.rs", "src/solidcraft.rs"])["tasks"],
-                         ["build", "test", "gui"])
+                         ["build", "test", "runtime", "gui"])
         self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.tooling)
 
     def test_invalid_tasks(self):
@@ -136,7 +137,7 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("control", result["tasks"])
             self.assertNotIn("performance", result["tasks"])
             self.assertEqual([r["platform"] for r in matrix(self.config, result)], ["linux"])
-        for path in ("src/windows.rs", "src/platform/windows.rs", "Cargo.lock", "unknown.txt"):
+        for path in ("src/windows.rs", "src/platform/windows.rs", "unknown.txt"):
             self.assertEqual(self.hosted([path])["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
@@ -146,14 +147,28 @@ class ConfigTests(unittest.TestCase):
         result = self.hosted(["examples/runtime_consumer.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "runtime"])
         self.assertEqual(result["platforms"], ["linux"])
-        self.assertNotIn("runtime", self.hosted(["src/connection.rs"])["tasks"])
+        self.assertIn("runtime", self.hosted(["src/connection.rs"])["tasks"])
         self.select("[build, test, runtime]")
         self.assertEqual(self.hosted(["src/connection.rs"])["tasks"], ["build", "test", "runtime"])
+
+    def test_selected_configuration_and_runner_binary(self):
+        ordinary = self.hosted(["tests/hello.rs"])
+        self.assertEqual(ordinary["configuration"], "ordinary")
+        self.assertEqual(matrix(self.config, ordinary)[0]["binary"], "target/debug/cbpf-remote")
+        runtime = self.hosted(["src/gui.rs"])
+        self.assertEqual(runtime["configuration"], "runtime")
+        self.assertEqual(matrix(self.config, runtime)[0]["binary"], "target/model/cbpf-remote")
+        self.assertEqual(matrix(self.config, runtime)[0]["configuration"], "runtime")
+
+    def test_build_infrastructure_dev_integration_is_full(self):
+        result = self.hosted(["ci.yml"], branch="dev", target="", event="push")
+        self.assertEqual(result["tasks"], self.full)
+        self.assertEqual(result["platforms"], ["linux", "windows"])
 
     def test_explicit_control_and_windows(self):
         self.select("[build, test, control]", platforms="[windows]")
         result = self.hosted(["src/connection.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "control"])
+        self.assertEqual(result["tasks"], ["build", "test", "runtime", "control"])
         self.assertEqual(result["platforms"], ["linux", "windows"])
         self.select("[build, test]", platforms="[linux]")
         self.assertEqual(self.hosted(["src/windows.rs"])["platforms"], ["linux", "windows"])
@@ -234,7 +249,7 @@ class ExecutionTests(unittest.TestCase):
     def test_failed_build_blocks_dependents(self):
         def fail():
             raise ValueError("compile error")
-        result = execute(["build", "test", "gui"], self.tasks, {"build": fail})
+        result = execute(["build", "test", "runtime", "gui"], self.tasks, {"build": fail})
         self.assertEqual(result["build"]["status"], "failed")
         self.assertEqual(result["test"]["status"], "blocked")
         self.assertEqual(result["gui"]["status"], "blocked")

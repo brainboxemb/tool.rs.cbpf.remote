@@ -32,9 +32,9 @@ def measured(label, command, **kwargs):
 
 
 def build(settings: dict, benchmark: bool = False) -> None:
-    warm_target = Path("target/debug/deps").exists()
-    command = settings["timed_command"] if benchmark else settings["command"]
-    measured("Existing-target build" if warm_target else "Cold build", command)
+    warm_target = Path("target", settings.get("profile", "debug"), "deps").exists()
+    command = [*settings["command"], "--timings"] if benchmark else settings["command"]
+    measured("Application build (existing target)" if warm_target else "Application build (empty target)", command)
     if benchmark:
         shutil.copyfile("target/cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
 
@@ -42,7 +42,7 @@ def build(settings: dict, benchmark: bool = False) -> None:
 def performance(settings: dict) -> None:
     command = settings["command"]
     measured("Warm unchanged build", command)
-    source = Path("src/main.rs")
+    source = Path(settings.get("benchmark_source", "src/gui.rs"))
     original = source.read_bytes()
     edited = original + b"\n// Measure a source edit.\n"
     try:

@@ -40,3 +40,5 @@ Separate branch based on qualified I012 head 5294f99 while manual acceptance is 
 ## References
 
 [SolidCraft workspace](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/Cargo.toml), [layers](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/docs/layers.md), [affected packages](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/scripts/ci/affected.py), [CI](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/.github/workflows/ci.yml). See issue #30 for review and baseline.
+
+First-stage policy: known build infrastructure changes on temporary PRs select Linux build/test/runtime, with explicit GUI/control/performance/Windows added as needed. DEV infrastructure integration and stable/full runs retain all checks on both platforms. Unknown paths remain conservative and now include runtime. Known product entrypoint/connection/editor changes select runtime so the feature-enabled product is exercised. This changes minimum development scope, not final migration acceptance. Existing explicit local feature-off build/test remains available. No change to the optimized profile in this first measurement.

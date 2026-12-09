@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/28-i012-model-editor
+branch: issue/30-i012-build-correction
 modules: [ci, build, verification]
-tasks: [build, test, runtime, gui, control]
-platforms: [linux, windows]
+tasks: [build, test, runtime, gui]
+platforms: [linux]
