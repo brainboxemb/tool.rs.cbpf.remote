@@ -63,6 +63,11 @@ impl View {
                 self.box_result = Some(result);
                 self.message.clear();
             }
+            Outcome::ModelExecuted(result) => {
+                self.snapshot = None;
+                self.box_result = None;
+                self.message = format!("Model executed in document {}", result.document_id);
+            }
             Outcome::BoxFailed(error) => {
                 self.snapshot = None;
                 self.box_result = None;
@@ -112,7 +117,7 @@ impl View {
             State::Connecting => "Connecting",
             State::Connected => "Connected (last check succeeded)",
             State::Checking => "Checking",
-            State::Modeling => "Creating test box",
+            State::Modeling => "Executing CAD command",
             State::Disconnecting => "Disconnecting",
             State::Failed => "Failed",
         };

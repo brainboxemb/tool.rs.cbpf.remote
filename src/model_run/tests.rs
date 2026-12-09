@@ -1,0 +1,101 @@
+use super::*;
+use cbpf_remote_control::Connection;
+use serde_json::json;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::thread;
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+fn server(handler: impl FnOnce(BufReader<TcpStream>) + Send + 'static)
+    -> (u16, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let worker = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        handler(BufReader::new(socket));
+    });
+    (port, worker)
+}
+
+fn request(stream: &mut BufReader<TcpStream>, name: &str, target: Option<&str>, result: Value) {
+    let mut line = String::new();
+    stream.read_line(&mut line).unwrap();
+    let message: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(message["params"]["command"], name);
+    assert_eq!(message["params"]["document"].as_str(), target);
+    if message["id"] == 1 { assert_eq!(message["token"], TOKEN); }
+    writeln!(stream.get_mut(), "{}", json!({"id": message["id"], "ok": true, "result": result})).unwrap();
+}
+
+fn inventory(new: bool) -> Value {
+    let mut rows = vec![json!({"document_id":"original", "path":null})];
+    if new { rows.push(json!({"document_id":"new-tab", "path":null})); }
+    json!({"documents": rows, "active_document_id": if new {"new-tab"} else {"original"}, "start_page":false})
+}
+
+#[test]
+fn fresh_document_uses_explicit_target_and_checks_inventory() {
+    let (port, worker) = server(|mut stream| {
+        request(&mut stream, "document.list", None, inventory(false));
+        request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
+        request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":1,"bodies":[{"name":"actual"}]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, inventory(true));
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    let stop = AtomicBool::new(false);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let target = NewDocument::create(&mut client, deadline, &stop).unwrap();
+    assert_eq!(target.id, "new-tab");
+    assert_eq!(target.finish(&mut client, deadline, &stop).unwrap()["body_count"], 1);
+    worker.join().unwrap();
+}
+
+#[test]
+fn reused_or_unsafe_id_never_reaches_a_targeted_command() {
+    for id in ["original", "", TOKEN] {
+        let (port, worker) = server(move |mut stream| {
+            request(&mut stream, "document.list", None, inventory(false));
+            request(&mut stream, "file.new", None, json!({"document_id":id}));
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        let error = NewDocument::create(&mut client, Instant::now() + Duration::from_secs(5),
+            &AtomicBool::new(false)).err().unwrap();
+        assert!(error.contains("write outcome uncertain"));
+        client.close();
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn lost_native_write_reports_uncertainty_without_retry() {
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        stream.read_line(&mut line).unwrap();
+        let message: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(message["params"]["command"], "solid.box");
+        assert_eq!(message["params"]["document"], "new-tab");
+        // Close before the reply; the operation may already have occurred.
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    let error = command(&mut client, "solid.box", json!({"length":4}), Some("new-tab"),
+        Instant::now() + Duration::from_secs(5), &AtomicBool::new(false), true).unwrap_err();
+    assert!(error.contains("PossiblySent") && error.contains("write outcome uncertain"));
+    worker.join().unwrap();
+}
+
+#[test]
+fn rejects_document_and_unsupported_commands_before_transport() {
+    assert!(validate_native("solid.box", &json!({"operation":"new","length":4})).is_ok());
+    for name in ["file.new", "document.activate", "solid.sphere"] {
+        assert!(validate_native(name, &json!({})).is_err());
+    }
+    for params in [json!({"operation":"cut"}), json!({"operation":"new","document":"original"}), json!([])] {
+        assert!(validate_native("solid.box", &params).is_err());
+    }
+}

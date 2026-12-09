@@ -1,6 +1,7 @@
 //! Command-line adapters for the application connection worker.
 
 use crate::connection::{BoxResult, Client, Command, Config, Outcome, Worker};
+use crate::model_run::ModelInput;
 use serde_json::{Value, json};
 use std::io;
 use std::time::Duration;
@@ -78,3 +79,39 @@ pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
     })
 }
 
+
+/// Run explicit trusted model source through the same sole-owner worker.
+pub fn run_model_once(config: Config, input: ModelInput) -> io::Result<Value> {
+    let (mut client, worker) = Worker::start()?;
+    let result = (|| {
+        let Outcome::Connected(state) = command_result(&mut client, Command::Connect(config))? else {
+            return Err(io::Error::other("Unexpected connect result"));
+        };
+        if !state.stable() { return Err(io::Error::other("Unstable document state")); }
+        client.submit(Command::RunModel(input))?;
+        let result = match client.wait(Duration::from_secs(45))?.outcome {
+            Outcome::ModelExecuted(result) => result,
+            Outcome::Failed(error) => return Err(io::Error::other(error)),
+            _ => return Err(io::Error::other("Unexpected model-run result")),
+        };
+        if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
+            return Err(io::Error::other("Unexpected disconnect result"));
+        }
+        Ok(json!({
+            "document_id": result.document_id,
+            "design": result.execution.value,
+            "diagnostic": result.execution.diagnostic,
+            "execution_ms": result.execution.elapsed.as_secs_f64() * 1000.0,
+            "measurement": result.measurement,
+            "native_calls": result.native_calls,
+            "native_ms": result.native_duration.as_secs_f64() * 1000.0,
+            "total_ms": result.elapsed.as_secs_f64() * 1000.0,
+            "connect_ms": state.connect_ms
+        }))
+    })();
+    let stopped = worker.shutdown();
+    result.and_then(|value| {
+        stopped?;
+        Ok(value)
+    })
+}
