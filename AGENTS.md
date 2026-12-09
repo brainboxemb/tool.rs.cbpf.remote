@@ -10,6 +10,10 @@ Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the curre
 - Do not ask for approval again for work already agreed. Stop for a real design decision, missing access, manual acceptance, or a session limit. State the reason. Do not promise background work, pad time, or count unattended CI as active development.
 - Merge qualified changes into dev by squash. Promote dev to main at agreed checkpoints. Do not merge a failed build or claim a test passed without evidence.
 
+## Independent model execution
+
+Forge Runtime is reference material only. Do not depend on it directly or transitively, or copy its host, guest, ABI or artifact acquisition as the default. Follow [I013](docs/dhf/changes/0013-independent-execution.md). Justify new dependencies against measured requirements; keep execution independent of UI and SolidCraft. Historical qualification is not acceptance of the withdrawn architecture.
+
 ## Keep the build simple
 
 - One repository, one Cargo workspace and one lockfile. Use ordinary Rust modules. Add a dependency only when a specific requirement needs it.
