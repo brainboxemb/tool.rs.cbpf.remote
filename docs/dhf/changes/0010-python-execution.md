@@ -9,7 +9,7 @@ Establish the cost and interface of executing one small deterministic Python mod
 | Approach | What exists | Constraint |
 | --- | --- | --- |
 | Installed CPython | Host Python 3.12 is already used by the build environment | Baseline only, trusted script, external process; not a sandbox or bundled interpreter |
-| Forge Runtime native interpreter | Existing library with opt-in RustPython interpreter | Trusted-only; compile and binary cost must be measured before adding it |
+| Forge Runtime embedded interpreter | Existing library with opt-in RustPython interpreter | Trusted-only; compile and binary cost must be measured before adding it |
 | Forge Runtime isolated execution | Public Runtime::load/run, CommandHandler and EventSink with a paired trusted guest | Use an immutable qualified runtime/guest pair; no independent CAD schema registry or native fallback |
 
 See the existing [Runtime API](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/blob/main/docs/api.md) and [previous Remote](https://github.com/brainboxemb/tool.cad.forge.remote). The old Remote has a fast profile that excludes interpreter, GUI and real CAD. It also has expensive optional interpreter/WASM paths. Do not copy its controller or add the heavyweight dependencies to this product merely to repeat an existing experiment.
@@ -40,6 +40,18 @@ Print a single JSON evidence line to the test log using the standard output hand
 - Record exact interpreter, runtime revision/guest identity where applicable, commands, build cost, executable size and cold/warm execution measurements. No unsupported comparison or security claim.
 - Document the proposed implementation boundary and a decision based on measured results before adding a new interpreter dependency.
 - Preserve I009 and existing CI behavior. No general source editor, arbitrary untrusted execution, packaging or sandbox grant.
+
+## Decision after the reference test
+
+The Linux Rust test passed in [48257318702](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48257318702). Installed CPython 3.12.16: first arithmetic/JSON process 12.500 ms, ten further processes median 12.518 ms (12.474–12.548 ms), no-op process median 6.313 ms. Syntax and runtime errors exit 1, missing interpreter is NotFound, and the 100 ms timeout was reported after 101.491 ms with the child reaped. The full reference test took 0.30 s. The unchanged Remote debug binary was 228,168,832 bytes. These measurements do not measure CBPF model execution or a controlled cold-cache interpreter comparison.
+
+Reuse the shared Forge Runtime's public `Runtime::load`, `Runtime::run`, `CommandHandler` and `EventSink` for the I011 experiment. Do not implement a second Python interpreter or a general subprocess runner in Remote. CPython remains a reference tool. The isolated runtime already supplies structured diagnostics, project-source input, resource limits and a callback boundary; the small CPython reference does not. This is a choice of integration direction, not a released product or sandbox claim.
+
+Candidate for I011: exact qualified Runtime DEV revision `dbab968bc8585b8cf6a42dfb6933fabbd8b1f797`, promoted to main `c946e3f15310a7d1890a2e8d719293e4ef9d8659`, CBPF S117 `ff4778db8c7898c5bb766b2ff242d473e50cf3be`, ABI 4. Permanent [47893073998](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/actions/runs/47893073998) passed on both platforms. Independently downloaded Linux artifact 16091939004, checked ZIP SHA-256/CRC, guest manifest and lock. Guest is 30,503,359 bytes, SHA-256 `a694f9761feb34eb4ff33b3d8ea3e6b6f28b4eef450ce6e9b3763304b35a9151`. Its unified build/check action took 59.209 s including a 52.39 s integration test, on the upstream extended run with existing build outputs. This is not a new consumer cold-build or per-model execution measurement.
+
+Historical independent consumer evidence ([Change 0064](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/blob/158663d2463f5bc8f5b597e17be2974516d465dc/docs/changes/0064-consumer-contract.md), run 47369474681) measured a different three-command callback model: 721.272 ms Linux, 484.920 ms Windows. Earlier [Change 0057](https://github.com/brainboxemb/lib.rs.cad.forge.runtime/blob/main/docs/changes/0057-cargo-consumer-footprint.md) measured standalone optimized consumer executables of 20,296,048 and 14,071,296 bytes plus a separate guest. Neither is comparable to the current Remote debug binary or arithmetic-only reference. No direct speed ratio, distribution size or new embedded-interpreter cost is inferred.
+
+I011 must prove the exact candidate pair in an opt-in consumer build with a stub callback before attaching it to SolidCraft. The normal application build stays free of heavy interpreter/engine features until a separate measured decision. Do not copy the existing runtime, guest builder or old Remote controller. Keep the Cargo lock review and guest provenance explicit. Only the CAD connection worker owns its socket; the model execution service owns Runtime and uses bounded requests to the CAD owner when real CAD is enabled. No GUI-thread execution, shared socket or automatic fallback.
 
 ## Out of scope
 
