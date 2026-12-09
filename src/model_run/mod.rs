@@ -2,6 +2,7 @@
 
 mod document;
 mod input;
+mod operations;
 pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
 #[cfg(test)]
 mod tests;
@@ -9,6 +10,7 @@ mod tests;
 use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_model};
 use document::{NewDocument, command};
+use operations::validate_native;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -22,19 +24,6 @@ pub struct ModelResult {
     pub native_calls: usize,
     pub native_duration: Duration,
     pub elapsed: Duration,
-}
-
-fn validate_native(name: &str, params: &Value) -> Result<(), String> {
-    // Pilot capability, not a second geometry API or a security sandbox.
-    if name != "solid.box" {
-        return Err(format!("unsupported native command: {name}"));
-    }
-    let object = params.as_object().ok_or("native parameters must be an object")?;
-    if params["operation"] != "new" || object.keys().any(|key|
-        !["length", "width", "height", "corner", "operation", "body_name"].contains(&key.as_str())) {
-        return Err("unsupported solid.box operation or parameter".into());
-    }
-    Ok(())
 }
 
 pub fn execute(

@@ -92,10 +92,31 @@ fn lost_native_write_reports_uncertainty_without_retry() {
 #[test]
 fn rejects_document_and_unsupported_commands_before_transport() {
     assert!(validate_native("solid.box", &json!({"operation":"new","length":4})).is_ok());
-    for name in ["file.new", "document.activate", "solid.sphere"] {
+    for name in ["file.new", "document.activate", "parameters.add", "solid.cone"] {
         assert!(validate_native(name, &json!({})).is_err());
     }
     for params in [json!({"operation":"cut"}), json!({"operation":"new","document":"original"}), json!([])] {
         assert!(validate_native("solid.box", &params).is_err());
+    }
+}
+
+#[test]
+fn accepts_qualified_primitive_requests_without_translation() {
+    for (name, params) in [
+        ("solid.box", json!({"length":60,"width":40,"height":10,"corner":[-30,-20,20],
+                             "operation":"new","body_name":"Box"})),
+        ("solid.box", json!({"length":20,"width":30,"height":40,"center":[0,0,0],
+                             "operation":"new","body_name":"Box"})),
+        ("solid.sphere", json!({"radius":10,"center":[5,6,10],"operation":"new","body_name":"Sphere"})),
+        ("solid.cylinder", json!({"diameter":10,"height":20,"base":[0,0,-10],"axis":"Z",
+                                  "operation":"new","body_name":"Cylinder"})),
+    ] {
+        assert!(validate_native(name, &params).is_ok(), "{name}: {params}");
+        let mut cut = params.clone();
+        cut["operation"] = json!("cut");
+        assert!(validate_native(name, &cut).is_err());
+        let mut foreign_target = params;
+        foreign_target["document"] = json!("original");
+        assert!(validate_native(name, &foreign_target).is_err());
     }
 }

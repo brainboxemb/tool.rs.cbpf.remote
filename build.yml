@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/58-i020-lean-image
+branch: issue/47-i018-primitives
 modules: [ci, build, verification]
-tasks: [build, test, transport, execution, cbpf-source, gui, control]
-platforms: [linux, windows]
+tasks: [build, test, gui, control]
+platforms: [linux]
