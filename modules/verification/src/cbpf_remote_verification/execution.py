@@ -54,3 +54,17 @@ def cbpf_source(settings: dict, ci: bool, root: Path | None = None) -> None:
     env = interpreter_env(ci)
     env["CBPF_TEST_SOURCE"] = str(root)
     verify_package(settings, ci, name="cbpf-source", source="crates/model-execution", env=env)
+
+    if "embedded_command" in settings:
+        embedded_source(settings, ci, root)
+
+
+def embedded_source(settings: dict, ci: bool, root: Path) -> None:
+    """Compile and run the actual embedded worker without linking the GUI."""
+    env = dict(os.environ, CBPF_TEST_SOURCE=str(root))
+    env.pop("CBPF_TEST_PYTHON", None)
+    command = settings["embedded_command"]
+    measured("RustPython test build (worker profile)", command[:command.index("--")] + ["--no-run"], env=env)
+    measured("RustPython CBPF tests (worker profile)", command, env=env)
+    if ci:
+        subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "crates/model-execution"], check=True)

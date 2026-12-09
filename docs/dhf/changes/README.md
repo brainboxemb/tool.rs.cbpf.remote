@@ -56,3 +56,7 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I020 — Lean prepared build image](0020-lean-image.md)
 
 [I021 — Desktop workbench corrections](0021-workbench.md)
+
+[I022a — Automatic SolidCraft discovery](0022a-discovery.md)
+
+[I023 — Embedded RustPython and portable resources](0023-rustpython.md)

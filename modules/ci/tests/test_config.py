@@ -197,12 +197,30 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["src/model_run/document.rs"])["tasks"], ["build", "test", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/src/callback/frame.rs"])["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/cbpf_source.rs"])["tasks"], ["execution", "cbpf-source"])
+        for path in ("crates/model-execution/src/embedded/mod.rs",
+                     "crates/model-execution/src/bin/model_worker.rs",
+                     "crates/model-execution/tests/cbpf_source.rs"):
+            result = self.hosted([path])
+            self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
+            self.assertEqual(result["platforms"], ["linux", "windows"])
         self.assertEqual(resolve(self.root, self.config, explicit=["cbpf-source"])["tasks"], ["cbpf-source"])
         self.assertEqual(self.hosted(["crates/model-execution/Cargo.toml"])["platforms"],
                          ["linux", "windows"])
         self.select("[execution]")
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["execution"])
         self.assertEqual(resolve(self.root, self.config, explicit=["execution"])["tasks"], ["execution"])
+
+    def test_worker_and_bundle_scope(self):
+        for path in ("modules/build/src/cbpf_remote_build/worker.py",
+                     "modules/build/src/cbpf_remote_build/portable.py",
+                     "modules/verification/src/cbpf_remote_verification/portable.py"):
+            result = self.hosted([path])
+            self.assertEqual(result["tasks"], ["build", "gui", "control"])
+            self.assertEqual(result["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(["src/model_run/runtime.rs"])["tasks"],
+                         ["build", "test", "control"])
+        self.assertEqual(self.hosted(["src/gui/window.rs"])["tasks"],
+                         ["build", "test", "gui"])
 
     def test_explicit_control_and_windows(self):
         self.select("[build, test, control]", platforms="[windows]")

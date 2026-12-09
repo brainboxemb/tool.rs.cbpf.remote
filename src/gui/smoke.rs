@@ -1,7 +1,7 @@
 //! Automated checks exercise the same View actions as ordinary users.
 
 use super::view::View;
-use crate::connection::{Client, Command, Config, State};
+use crate::connection::{Client, Command, State};
 use crate::model_run::{ModelInput, ModelSource};
 use eframe::egui;
 use serde_json::json;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub enum Mode {
     Normal,
     ConnectionSmoke,
-    ModelSmoke { config: Config, input: ModelInput },
+    ModelSmoke { input: ModelInput },
 }
 
 #[derive(Clone, Copy)]
@@ -37,12 +37,8 @@ impl Smoke {
                 view.token_file = std::env::temp_dir().to_string_lossy().into_owned();
                 Kind::Connection
             }
-            Mode::ModelSmoke { config, input } => {
-                view.manual_connection = true;
-                view.port = config.port.to_string();
-                view.token_file = config.token_file.to_string_lossy().into_owned();
-                view.editor.python = input.python.to_string_lossy().into_owned();
-                view.editor.cbpf_source = input.cbpf_source.to_string_lossy().into_owned();
+            Mode::ModelSmoke { input } => {
+                // Use the ordinary automatic discovery path and bundled runtime.
                 let ModelSource::File(path) = input.source else {
                     return Err("Model smoke requires the reference file".into());
                 };
@@ -86,7 +82,8 @@ impl Smoke {
                 }
             }
             Kind::Model => {
-                if self.phase > 0 && client.state() == State::Failed {
+                if self.phase > 0 && (client.state() == State::Failed
+                    || (client.state() == State::Disconnected && !view.message.is_empty())) {
                     eprintln!("GUI model smoke failed: {}", view.message);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     return;

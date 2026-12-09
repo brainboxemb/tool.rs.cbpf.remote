@@ -10,7 +10,7 @@ cargo run --locked
 cargo test --locked
 ```
 
-The application opens a CBPF Remote window with SolidCraft connection settings and Connect, Check and Disconnect actions. The command-line check is `cargo run --locked -- --hello`. The current GUI uses egui with Glow (OpenGL). The CLI can create a fixed test box in a running SolidCraft desktop. Python and WASM execution are not included yet.
+The application opens the CBPF Remote editor and connects directly to a running SolidCraft desktop. The command-line check is `cargo run --locked -- --hello`. The GUI uses egui with Glow (OpenGL). I023 is a candidate for bundled RustPython model execution, without a system Python installation or Forge Runtime. The ordinary GUI build does not include the separate worker binary or its source resources; the complete qualification bundle does. See the build instructions for the current trusted-source scope and qualification status.
 
 CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
 

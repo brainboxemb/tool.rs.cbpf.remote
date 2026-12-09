@@ -19,3 +19,9 @@ windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "W
 resolver = "3"
 members = ["crates/model-execution", "crates/control"]
 default-members = ["."]
+
+# The embedded worker is built separately from the ordinary GUI target.
+[profile.worker]
+inherits = "dev"
+opt-level = 1
+debug = 0

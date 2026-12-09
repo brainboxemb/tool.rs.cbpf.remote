@@ -162,3 +162,98 @@ fn executes_actual_cbpf_native_command() {
         "synthetic": true
     }));
 }
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires pinned CBPF source and explicit RustPython qualification"]
+fn rustpython_actual_ir_parity() {
+    // The upstream embedded interpreter needs more stack than libtest defaults.
+    std::thread::Builder::new().stack_size(32 * 1024 * 1024).spawn(|| {
+        use cbpf_remote_model_execution::embedded::load_ir;
+        let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").expect("Pinned source"));
+        let example = root.join("examples/absolute_box");
+        let source = std::fs::read_to_string(example.join("model.py")).unwrap();
+        let expected: Value = serde_json::from_slice(
+            &std::fs::read(example.join("expected-ir.yml")).unwrap()).unwrap();
+        let first = load_ir(&root, "absolute_box/model.py", &source).unwrap();
+        assert_ir(&first, &expected);
+        let invalid = load_ir(&root, "invalid.py", "from cbpf import Box\nmodel = Box(");
+        assert!(invalid.is_err(), "Invalid source succeeded");
+        let second = load_ir(&root, "absolute_box/model.py", &source).unwrap();
+        assert_ir(&second, &expected);
+        println!("I023_RUSTPYTHON_IR_PARITY {}", json!({"reference_equal":true,
+            "invalid_refused":true,"recovery_equal":true,"interpreter":"RustPython 0.6.1"}));
+    }).unwrap().join().unwrap();
+}
+
+#[cfg(feature = "embedded-python")]
+#[test]
+#[ignore = "requires explicit qualified CBPF and embedded worker"]
+fn rustpython_actual_callback_parity() {
+    use cbpf_remote_model_execution::{run_embedded_model, run_worker_fixture};
+    let root = PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").unwrap());
+    let stdlib = Path::new(rustpython_pylib::LIB_PATH);
+    let worker = Path::new(env!("CARGO_BIN_EXE_cbpf-model-worker"));
+    let example = root.join("examples/absolute_box");
+    let source = std::fs::read_to_string(example.join("model.py")).unwrap();
+    let fixture: Value = serde_json::from_slice(
+        &std::fs::read(example.join("connector-fixture.json")).unwrap()).unwrap();
+    let native = fixture.as_array().unwrap().iter().find(|row|
+        row["request"]["params"]["name"] == "execute").unwrap();
+    let request = &native["request"]["params"]["arguments"];
+    let response: Value = serde_json::from_str(
+        native["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let budget = Duration::from_secs(30);
+    let mut timings = Vec::new();
+    for _ in 0..2 {
+        let mut calls = 0;
+        let result = run_embedded_model(worker, stdlib, &root, "absolute_box/model.py", &source, budget,
+            |name, params, _| {
+                calls += 1;
+                if calls != 1 || request["command"].as_str() != Some(name) || !equal_ir(params, &request["params"]) {
+                    return Err(format!("Unexpected native request: {name} {params}"));
+                }
+                Ok(response.clone())
+            }).unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(result.value["backend"], "solidcraft");
+        assert_eq!(result.value["bodies"], response["created_bodies"]);
+        timings.push(result.elapsed.as_secs_f64()*1000.0);
+    }
+    let mut calls = 0;
+    let refused = run_embedded_model(worker, stdlib, &root, "absolute_box/model.py", &source, budget,
+        |_, _, _| { calls += 1; Err("fixture refusal".into()) }).unwrap_err();
+    assert_eq!(calls, 1);
+    assert_eq!(refused.kind, FailureKind::CallbackRejected);
+    let invalid = run_embedded_model(worker, stdlib, &root, "invalid.py",
+        "from cbpf import Box\nmodel = Box(", budget, |_,_,_| panic!("Invalid source called native handler"))
+        .unwrap_err();
+    assert_eq!(invalid.kind, FailureKind::Runtime);
+    // Require evidence that the worker reached the loop, not merely that VM startup timed out.
+    let mut started = false;
+    let timed = run_worker_fixture(worker, stdlib,
+        "call('started', '{}')\nwhile True: pass", budget,
+        |command, params, _| {
+            assert_eq!(command, "started");
+            assert_eq!(params, &json!({}));
+            assert!(!started);
+            started = true;
+            Ok(json!({}))
+        }).unwrap_err();
+    assert!(started, "Worker never reached the infinite-loop fixture");
+    assert_eq!(timed.kind, FailureKind::Timeout);
+    let recovered_model = run_embedded_model(worker, stdlib, &root,
+        "absolute_box/model.py", &source, budget, |name, params, _| {
+            if request["command"].as_str() == Some(name) && equal_ir(params, &request["params"]) {
+                Ok(response.clone())
+            } else {
+                Err("Unexpected recovery request".into())
+            }
+        }).unwrap();
+    assert_eq!(recovered_model.value["bodies"], response["created_bodies"]);
+    let recovered = run_worker_fixture(worker, stdlib, "result = {'ok': True}", budget,
+        |_,_,_| panic!("Unexpected callback")).unwrap();
+    assert_eq!(recovered.value, json!({"ok":true}));
+    println!("I023_WORKER_PARITY {}", json!({"actual_cbpf":true,"callback_timings_ms":timings,
+        "refused":true,"invalid_source":true,"loop_started":started,"timeout":true,"model_recovery":true,"recovery":true}));
+}

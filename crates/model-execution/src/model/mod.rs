@@ -1,7 +1,7 @@
 //! Source-first trusted CBPF model adapter; no native transport or document ownership.
 
 use crate::error::{Failure, FailureKind, failure};
-use crate::{RunResult, run_callback_fixture};
+use crate::{RunResult, run_callback_fixture, run_worker_fixture};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -21,15 +21,35 @@ pub fn run_model(
     handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
 ) -> Result<RunResult, Failure> {
     let start = Instant::now();
+    let fixture = model_fixture(cbpf_source, filename, source, start)?;
+    run_callback_fixture(python, &fixture, timeout.saturating_sub(start.elapsed()), handler)
+}
+
+/// Candidate embedded-worker execution. The same CBPF adapter and native
+/// authorization callback are used; no duplicate model translation.
+pub fn run_embedded_model(
+    worker: &Path,
+    stdlib: &Path,
+    cbpf_source: &Path,
+    filename: &str,
+    source: &str,
+    timeout: Duration,
+    handler: impl FnMut(&str, &Value, Duration) -> Result<Value, String>,
+) -> Result<RunResult, Failure> {
+    let start = Instant::now();
+    let fixture = model_fixture(cbpf_source, filename, source, start)?;
+    run_worker_fixture(worker, stdlib, &fixture, timeout.saturating_sub(start.elapsed()), handler)
+}
+
+fn model_fixture(cbpf_source: &Path, filename: &str, source: &str, start: Instant) -> Result<String, Failure> {
     let root = cbpf_source.to_str()
         .ok_or_else(|| failure(FailureKind::InvalidInput, "CBPF source path must be UTF-8", start))?;
     if source.contains('\0') || filename.contains('\0') {
         return Err(failure(FailureKind::InvalidInput, "NUL in model input", start));
     }
     // These JSON string literals are data, not concatenated executable model statements.
-    let fixture = format!(
+    Ok(format!(
         "cbpf_source = {}\nmodel_filename = {}\nmodel_source = {}\n{}",
         json!(root), json!(filename), json!(source), ADAPTER,
-    );
-    run_callback_fixture(python, &fixture, timeout.saturating_sub(start.elapsed()), handler)
+    ))
 }

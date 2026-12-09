@@ -174,7 +174,7 @@ impl View {
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Tools", |ui| {
-                    if ui.button("Connection and execution settings…").clicked() {
+                    if ui.button("Connection settings…").clicked() {
                         self.settings_open = true; ui.close();
                     }
                 });
@@ -194,9 +194,7 @@ impl View {
                 }
                 if ui.add_enabled(state == State::Connected && !self.editor.text.trim().is_empty(),
                     egui::Button::new("Run")).clicked() {
-                    if self.editor.python.trim().is_empty() || self.editor.cbpf_source.trim().is_empty() {
-                        self.settings_open = true;
-                    } else { self.run_model(client); }
+                    self.run_model(client);
                 }
                 if ui.button("Settings…").clicked() { self.settings_open = true; }
             });
@@ -212,14 +210,11 @@ impl View {
 
         if self.settings_open {
             let mut open = true;
-            egui::Window::new("Connection and execution settings").id(egui::Id::new("remote-settings"))
+            egui::Window::new("Connection settings").id(egui::Id::new("remote-settings"))
                 .open(&mut open).collapsible(false).show(&ctx, |ui| {
                     self.draw_connection(ui, client);
                     ui.separator();
-                    ui.label("CPython executable");
-                    ui.text_edit_singleline(&mut self.editor.python);
-                    ui.label("CBPF checkout");
-                    ui.text_edit_singleline(&mut self.editor.cbpf_source);
+                    ui.label("Bundled RustPython and CBPF");
                     ui.label("Trusted local source — not a sandbox");
                 });
             self.settings_open = open;

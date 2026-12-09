@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -15,6 +16,9 @@ import urllib.request
 import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
+from cbpf_remote_build.worker import build_worker
+from cbpf_remote_build.portable import assemble, relocate
+from .portable import isolated_environment
 
 
 class ReferenceRefused(ValueError):
@@ -116,7 +120,8 @@ def check_box(port: int, token: str, binary: Path, token_file: Path,
 
 
 def check_model(port: int, token: str, binary: Path, token_file: Path,
-                cbpf_source: Path, original: str, before: dict, original_geometry: dict) -> None:
+                cbpf_source: Path, original: str, before: dict, original_geometry: dict,
+                app_env: dict, cwd: Path) -> None:
     """Independently verify the actual CBPF model, not the direct box fixture."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -127,8 +132,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
-    args = [str(binary), "--run-model", str(port), str(token_file),
-            sys.executable, str(cbpf_source)]
+    args = [str(binary), "--run-model", str(port), str(token_file)]
     with tempfile.TemporaryDirectory(prefix="cbpf-invalid-") as directory:
         for name, source, expected in (
             ("invalid.py", "from cbpf import Box\nmodel = Box(", b"Runtime"),
@@ -137,7 +141,8 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
         ):
             path = Path(directory) / name
             path.write_text(source, encoding="utf-8")
-            denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45)
+            denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
+                                    env=app_env, cwd=cwd)
             assert denied.returncode != 0 and expected in denied.stderr, denied.stderr
             assert token.encode() not in denied.stderr
             assert execute("document.list", {}) == inventory
@@ -145,7 +150,21 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
                 assert execute("inspect.measure", {}, document) == geometry
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
-    result = measured("Actual CBPF model command", [*args, str(path)], capture_output=True, timeout=45)
+    # Missing package resources must fail before any CAD write, without a fallback.
+    worker = binary.parent / "runtime" / ("cbpf-model-worker.exe" if os.name == "nt" else "cbpf-model-worker")
+    hidden = worker.with_suffix(".missing")
+    worker.rename(hidden)
+    try:
+        denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
+                                env=app_env, cwd=cwd)
+        assert denied.returncode != 0 and b"Incomplete CBPF Remote package" in denied.stderr, denied.stderr
+        assert execute("document.list", {}) == inventory
+        for document, geometry in previous.items():
+            assert execute("inspect.measure", {}, document) == geometry
+    finally:
+        hidden.rename(worker)
+    result = measured("Actual RustPython CBPF model command", [*args, str(path)],
+                      capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
     target = observed["document_id"]
     assert target not in original_ids
@@ -174,13 +193,15 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert execute("document.list", {})["active_document_id"] == target
     observed.update(independent_measurement=geometry, original_preserved=True,
                     previous_documents_preserved=True, invalid_source_refused=True,
+                    missing_worker_refused=True, no_system_python_path=True,
                     unsupported_operation_refused=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
-                    cbpf_source: Path, original: str, before: dict) -> None:
+                    cbpf_source: Path, original: str, before: dict,
+                    app_env: dict, cwd: Path) -> None:
     """Run an unsaved editor change through the actual window and CAD worker."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -194,11 +215,10 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
-    args = [str(binary), "--gui-model-smoke", str(port), str(token_file),
-            sys.executable, str(cbpf_source), str(path)]
+    args = [str(binary), "--gui-model-smoke", str(path)]
     try:
         result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
-                          env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
+                          env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
     except subprocess.CalledProcessError as error:
         (EVIDENCE / "gui-model-out.txt").write_bytes(
             re.sub(re.escape(token.encode()), b"[redacted]", error.stdout or b"", flags=re.I))
@@ -340,10 +360,13 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
-                    check_model(port, token, binary, token_file, cbpf_source, original, before, original_geometry)
+                    app_env = isolated_environment(env, binary.parent / "runtime")
+                    check_model(port, token, binary, token_file, cbpf_source, original, before,
+                                original_geometry, app_env, root)
                     observed["model_check_completed"] = True
                     if gui_binary is not None:
-                        check_gui_model(port, token, gui_binary, token_file, cbpf_source, original, before)
+                        check_gui_model(port, token, gui_binary, token_file, cbpf_source,
+                                        original, before, app_env, root)
                         observed["gui_model_check_completed"] = True
                 finally:
                     if host.poll() is None:
@@ -373,7 +396,44 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
 
 
 def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
-            gui_binary: Path | None = None) -> None:
+            gui_binary: Path | None = None, *, worker_settings: dict) -> None:
+    worker, rustpython = build_worker(worker_settings)
+    with tempfile.TemporaryDirectory(prefix="cbpf-bundle-") as directory:
+        root = Path(directory)
+        started = time.monotonic()
+        sha = lambda cwd: subprocess.check_output(
+            ["git", "-C", str(cwd), "rev-parse", "HEAD"], text=True).strip()
+        manifest = assemble(root / "original", binary, worker, rustpython, cbpf_source,
+                            remote_revision=sha(Path.cwd()), cbpf_revision=sha(cbpf_source),
+                            rustpython_revision=worker_settings["rustpython_revision"])
+        destination = root / "relocated Remote package"
+        archive = root / "qualification.zip"
+        relocate(root / "original", destination, archive)
+        record("Embedded bundle assemble and relocate", time.monotonic() - started)
+        manifest["archive_bytes"] = archive.stat().st_size
+        relocated = destination / binary.name
+        # The test-only software OpenGL driver is never part of the archive.
+        if gui_binary is not None and os.name == "nt":
+            driver = gui_binary.parent / "opengl32.dll"
+            if driver.is_file():
+                shutil.copy2(driver, destination / driver.name)
+        _control_desktop(settings, relocated, ci, destination,
+                         relocated if gui_binary is not None else None)
+        manifest["relocated_real_cad_verified"] = True
+        manifest["relocated_gui_verified"] = gui_binary is not None
+        (EVIDENCE / "portable-manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if ci and os.name == "nt" and gui_binary is not None:
+            # Upload the exact original, verified file contents, not the
+            # extracted test directory with its software OpenGL driver.
+            preview = Path("build-preview/windows")
+            if preview.exists():
+                shutil.rmtree(preview)
+            shutil.copytree(root / "original", preview)
+
+
+def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
+                     gui_binary: Path | None = None) -> None:
     if not ci:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
