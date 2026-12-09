@@ -1,0 +1,15 @@
+# I020 — Lean prepared build image (#58)
+
+## Goal
+
+Reduce image transfer and startup overhead without weakening ordinary build/test acceptance. Compare the current qualified Remote image (692571241 bytes, measured fresh pulls 10.72–26.29 s) with SolidCraft v0.3.13 (350347589 bytes, 7.29 s). Target <350 MB and <7 s pull; measure actual results, not estimates.
+
+## Method
+
+Record baseline layer sizes, registry transfer bytes, directory sizes, Rust components and installed system packages. The build image does not run desktop CAD or GUI tests. Test removal of Mesa/OpenGL runtime packages and unnecessary compiler components; retain only dependencies actually required by locked Cargo and application/unit-test execution. Use minimal Rust 1.99.1 instead of copying a default installation with documentation and tools. Keep existing compiler/profile semantics, same workspace path and standard Cargo fingerprints. Remove only verified unnecessary registry cache/archive files; offline rebuild must still work. No dependency, model or GUI feature change.
+
+The candidate must build the real source and run all current application tests and source tooling tests offline on a fresh runner, and prove only workspace artifacts rebuild. Record binary size and dependency/link inventory, image inspect size, compressed layer sizes, cold pull and full container invocation. Existing qualified pin remains untouched until the candidate is verified. Full native Windows/Linux CAD and GUI tests remain separate. Use the existing maintenance workflow and a temporary trusted branch, not new permanent infrastructure. If a smaller image fails qualification, retain the previous image and document why.
+
+## Acceptance
+
+Same locked dependency graph and debug assertions, actual app tests, tooling tests and CLI, no SolidCraft or graphical driver installation for normal build. Compare measured build/test, image bytes, pull and end-to-end job. Do not equate reported image size with compressed network bytes. Record remaining costs and any failures before integration.
