@@ -298,4 +298,60 @@ mod tests {
         assert!(client.revision().is_err());
         worker.join().unwrap();
     }
+    // Exercise the real protocol without installing SolidCraft. The stub returns
+    // fixed replies; the independent desktop fixture still proves actual geometry.
+    #[test]
+    fn box_sequence_reuses_authenticated_socket_and_targets_new_document() {
+        let measure = json!({"body_count": 1, "bodies": [{
+            "closed": true, "volume_mm3": 24000,
+            "bbox": {"min": [0,0,0], "max": [20,30,40]}
+        }]});
+        let expected_measurement = measure.clone();
+        let (port, worker) = server(move |mut stream| {
+            assert_eq!(request(&mut stream), json!({
+                "id": 1, "method": "document.revision", "params": {}, "token": TOKEN
+            }));
+            writeln!(stream.get_mut(), "{}", json!({
+                "id": 1, "ok": true, "result": {"document_id": "original", "revision": 7}
+            })).unwrap();
+            let original = json!({"document_id": "original", "path": null});
+            let steps = [
+                (json!({"command": "document.list", "params": {}}),
+                 json!({"documents": [original.clone()]})),
+                (json!({"command": "file.new", "params": {"name": "CBPF Box", "new_tab": true}}),
+                 json!({"document_id": "new-tab"})),
+                (json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}),
+                 json!({"body_count": 0, "bodies": []})),
+                (json!({"command": "solid.box", "params": {"length": 20, "width": 30, "height": 40}, "document": "new-tab"}),
+                 json!({})),
+                (json!({"command": "inspect.measure", "params": {}, "document": "new-tab"}),
+                 measure),
+                (json!({"command": "document.activate", "params": {"document_id": "new-tab"}}),
+                 json!({})),
+                (json!({"command": "document.list", "params": {}}),
+                 json!({"documents": [original, {"document_id": "new-tab", "path": null, "active": true}],
+                        "active_document_id": "new-tab", "start_page": false})),
+            ];
+            for (index, (params, result)) in steps.into_iter().enumerate() {
+                let id = index + 2;
+                assert_eq!(request(&mut stream), json!({
+                    "id": id, "method": "engine.execute", "params": params
+                }));
+                writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": true, "result": result})).unwrap();
+            }
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        assert_eq!(client.revision().unwrap()["revision"], 7);
+        let result = client.first_box().unwrap();
+        assert_eq!(result["document_id"], "new-tab");
+        assert_eq!(result["measurement"], expected_measurement);
+        for key in ["new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
+            assert!(result[key].as_f64().is_some_and(|value| value >= 0.0));
+        }
+        drop(client);
+        worker.join().unwrap();
+    }
+
 }
