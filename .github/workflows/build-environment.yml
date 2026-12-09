@@ -2,8 +2,9 @@ name: Build environment
 
 on:
   push:
-    branches: [dev]
+    branches: [issue/56-i019c-maintenance-proof]
     paths:
+      - '.github/workflows/build-environment.yml'
       - 'containers/build/Dockerfile'
       - 'containers/build/Dockerfile.dockerignore'
       - 'Cargo.toml'
@@ -30,7 +31,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/issue/56-i019c-maintenance-proof'
     runs-on: ubuntu-latest
     permissions:
       contents: read
