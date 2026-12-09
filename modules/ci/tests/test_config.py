@@ -113,6 +113,7 @@ class ConfigTests(unittest.TestCase):
             ("Cargo.lock", self.product),
             ("modules/ci/src/buildctl/config.py", self.product),
             (".github/workflows/ci.yml", self.product),
+            (".github/workflows/build-environment.yml", []),
             ("modules/ci/tests/test_packages.py", []),
             ("modules/build/tests/test_build.py", []),
             ("modules/verification/tests/test_control.py", []),

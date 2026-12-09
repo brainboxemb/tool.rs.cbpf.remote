@@ -1,0 +1,96 @@
+name: Build environment
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'containers/build/Dockerfile'
+      - 'containers/build/Dockerfile.dockerignore'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**/Cargo.toml'
+      - 'crates/**/build.rs'
+      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'build.rs'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the existing image pin matches
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-build-environment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: 20
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect exact environment inputs
+        id: inputs
+        env:
+          PYTHONPATH: modules/ci/src
+        run: python3 -m cbpf_remote_ci.environment --plan ${{ inputs.force && '--force' || '' }}
+      - name: Build and publish candidate
+        if: steps.inputs.outputs.rebuild == 'true'
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/brainboxemb/cbpf-remote-build:candidate-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time -p docker build -f containers/build/Dockerfile -t "$IMAGE" .
+          docker image inspect "$IMAGE" --format 'Image bytes: {{.Size}}'
+          time -p docker push "$IMAGE"
+          echo "image=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+  qualify:
+    needs: publish
+    if: needs.publish.outputs.image != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 10
+    env:
+      IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pull candidate by digest on a fresh runner
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time -p docker pull "$IMAGE"
+          docker logout ghcr.io
+      - name: Qualify actual mounted source offline
+        run: |
+          mkdir -p build-evidence
+          time -p docker run --rm --network none -v "$GITHUB_WORKSPACE:/work" -w /work "$IMAGE" python -m cbpf_remote_build.image_check
+      - name: Record reviewed candidate input pin
+        env:
+          PYTHONPATH: modules/ci/src
+        run: python3 -m cbpf_remote_ci.environment --candidate "$IMAGE" > build-evidence/image.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-build-image
+          path: build-evidence/
+          if-no-files-found: error

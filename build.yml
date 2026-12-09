@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/52-i019b-prepared-ci
+branch: issue/56-i019c-image-maintenance
 modules: [ci, build, verification]
 tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]

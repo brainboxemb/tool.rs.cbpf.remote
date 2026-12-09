@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cbpf_remote_ci.environment import PIN, REPOSITORY, REQUIRED_INPUTS, build_inputs, prepared_image
+from cbpf_remote_ci.environment import (
+    PIN, REPOSITORY, REQUIRED_INPUTS, build_inputs, prepared_image, maintenance_plan, candidate_pin,
+)
 
 
 class EnvironmentTests(unittest.TestCase):
@@ -69,3 +71,19 @@ class EnvironmentTests(unittest.TestCase):
         git("add", ".")
         git("commit", "-m", "inputs")
         self.assertEqual(set(build_inputs(self.root)), REQUIRED_INPUTS | {".cargo/config.toml"})
+
+    def test_maintenance_skips_exact_pin_and_rebuilds_stale(self):
+        with patch("cbpf_remote_ci.environment.build_inputs", return_value=self.inputs):
+            self.assertTrue(maintenance_plan(self.root)["rebuild"])
+            self.write_pin()
+            self.assertFalse(maintenance_plan(self.root)["rebuild"])
+            self.assertTrue(maintenance_plan(self.root, force=True)["rebuild"])
+            self.write_pin(inputs={**self.inputs, "Cargo.lock": "c" * 40})
+            self.assertTrue(maintenance_plan(self.root)["rebuild"])
+
+    def test_candidate_pin_uses_all_actual_inputs(self):
+        with patch("cbpf_remote_ci.environment.build_inputs", return_value=self.inputs):
+            self.assertEqual(candidate_pin(self.root, self.image),
+                             {"schema": 1, "image": self.image, "inputs": self.inputs})
+            with self.assertRaisesRegex(ValueError, "Invalid candidate"):
+                candidate_pin(self.root, REPOSITORY + ":latest")
