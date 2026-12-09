@@ -226,7 +226,7 @@ mod initial_transfer_tests {
             .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }));
         let mut command = python_command(&python);
         command.args(["-I", "-S", "-B", "-c", "import time; time.sleep(30)"]);
-        let error = supervise(command, &"x".repeat(self::source::FIXTURE_LIMIT), true,
+        let error = supervise(command, &"x".repeat(super::source::FIXTURE_LIMIT), true,
             Duration::from_millis(100), |_, _, _| panic!("unexpected callback")).unwrap_err();
         assert_eq!(error.kind, FailureKind::Timeout, "{error:?}");
         assert!(error.diagnostic.contains("initial source transfer deadline"), "{error:?}");
