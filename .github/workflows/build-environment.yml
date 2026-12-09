@@ -47,7 +47,7 @@ jobs:
         id: inputs
         env:
           PYTHONPATH: modules/ci/src
-        run: python3 -m cbpf_remote_ci.environment --plan ${{ inputs.force && '--force' || '' }}
+        run: python3 -m cbpf_remote_ci.environment --plan --force
       - name: Build and publish candidate
         if: steps.inputs.outputs.rebuild == 'true'
         id: publish
