@@ -12,6 +12,7 @@ from pathlib import Path
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution
+from cbpf_remote_verification.package import verify_package
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
@@ -63,7 +64,7 @@ def main():
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "execution-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
+                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
                  "desktop-error.log"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -128,6 +129,10 @@ def main():
         record_rustc()
         build(settings["build"], "performance" in tasks)
 
+    def verify_transport():
+        record_rustc()
+        verify_package(settings["transport"], args.ci, name="transport", source="crates/control")
+
     def verify_execution():
         record_rustc()
         execution(settings["execution"], args.ci)
@@ -135,6 +140,7 @@ def main():
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
+        "transport": verify_transport,
         "execution": verify_execution,
         "gui": lambda: gui(settings["gui"], binary, args.ci),
         "control": lambda: control(settings["control"], binary, args.ci),

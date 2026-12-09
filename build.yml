@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/33-i013c-execution
+branch: issue/39-i015-control-separation
 modules: [ci, build, verification]
-tasks: [build, test, execution, gui, control, performance]
+tasks: [build, test, transport, execution, gui, control, performance]
 platforms: [linux, windows]

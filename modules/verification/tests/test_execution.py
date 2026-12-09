@@ -20,10 +20,10 @@ class ExecutionTests(unittest.TestCase):
 
     def test_independent_package_command(self):
         tree = "fixture v0.1.0\nserde_json v1.0.154\n"
-        with patch("cbpf_remote_verification.execution.EVIDENCE", self.evidence), \
-                patch("cbpf_remote_verification.execution.subprocess.check_output",
+        with patch("cbpf_remote_verification.package.EVIDENCE", self.evidence), \
+                patch("cbpf_remote_verification.package.subprocess.check_output",
                       return_value=tree) as graph, \
-                patch("cbpf_remote_verification.execution.measured") as measure:
+                patch("cbpf_remote_verification.package.measured") as measure:
             execution(self.settings, False)
         self.assertIn("-p", graph.call_args.args[0])
         self.assertIn("fixture", graph.call_args.args[0])
@@ -32,10 +32,10 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual((self.evidence / "execution-cargo-tree.txt").read_text(), tree)
 
     def test_unexpected_dependency_blocks_execution(self):
-        with patch("cbpf_remote_verification.execution.EVIDENCE", self.evidence), \
-                patch("cbpf_remote_verification.execution.subprocess.check_output",
+        with patch("cbpf_remote_verification.package.EVIDENCE", self.evidence), \
+                patch("cbpf_remote_verification.package.subprocess.check_output",
                       return_value="fixture v0.1.0\neframe v0.37.0\n"), \
-                patch("cbpf_remote_verification.execution.measured") as measure:
+                patch("cbpf_remote_verification.package.measured") as measure:
             with self.assertRaisesRegex(ValueError, "dependency graph"):
                 execution(self.settings, False)
         measure.assert_not_called()

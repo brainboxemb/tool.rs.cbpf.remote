@@ -34,3 +34,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I013b — First independent execution experiment](0013b-execution-experiment.md)
 
 [I013c — Standalone execution fixture library](0013c-execution-library.md)
+
+[I015 — Separate SolidCraft transport from the fixed CAD verification fixture](0015-control-separation.md)
