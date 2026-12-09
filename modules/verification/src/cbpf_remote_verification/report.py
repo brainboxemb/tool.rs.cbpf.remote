@@ -14,6 +14,25 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     rows = []
 
+    def near(actual, expected, tolerance):
+        return isinstance(actual, (float, int)) and not isinstance(actual, bool) and math.isfinite(actual) and abs(actual - expected) <= tolerance
+
+    def geometry_matches(observed, volume, low, high, volume_floor, bounds_floor, relative=0):
+        geometry = observed.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        def coords(actual, expected):
+            return isinstance(actual, list) and len(actual) == 3 and all(
+                near(x, y, max(bounds_floor, relative * abs(y))) for x, y in zip(actual, expected))
+        return (geometry.get("body_count") == 1 and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, max(volume_floor, relative * abs(volume)))
+                and coords(bounds.get("min"), low) and coords(bounds.get("max"), high)
+                and observed.get("measurement") == geometry
+                and observed.get("native_calls") == 1
+                and observed.get("design", {}).get("bodies") == [body.get("name")]
+                and observed.get("design", {}).get("backend") == "solidcraft")
+
     def case(identifier, expected, actual, passed, source, task):
         status = "PASS" if passed else ("FAIL" if actual else "NOT RUN / NO EVIDENCE")
         rows.append({"id": identifier, "expected": expected, "observed": actual,
@@ -24,7 +43,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("APP-001", "The tested and independently relocated application have the same SHA256; the CLI ran with only the executable in its directory.",
          {"test_binary": tested, "relocated_binary": manifest},
          bool(tested.get("unchanged") and manifest.get("single_executable") and
-              manifest.get("relocated_real_cad_verified") and tested.get("sha256") == manifest.get("sha256")),
+              manifest.get("relocated_real_cad_verified") and manifest.get("relocated_gui_verified") and
+              re.fullmatch(r"[0-9a-f]{64}", manifest.get("sha256", "")) and
+              tested.get("sha256") == manifest.get("sha256") == manifest.get("gui_executable_sha256")),
          "portable-manifest.json", "control")
 
     imports = read("linked-imports.json")
@@ -58,15 +79,15 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     control = read("control-check.json")
     case("CAD-001", "Automatic local discovery and authenticated desktop check; wrong token and closed desktop rejected.",
-         control, all(control.get(k) is True for k in ("wrong_token_refused", "closed_desktop_refused")) and
+         control, all(control.get(k) is True for k in ("automatic_discovery_verified", "wrong_token_refused", "closed_desktop_refused", "original_geometry_preserved")) and
          control.get("independent_revision_before") is not None and
          control.get("independent_revision_before") == control.get("independent_revision_after") and
          tasks.get("control", {}).get("status") == "passed", "control-check.json", "control")
     model = read("model-check.json")
     case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and unsupported source refused; previous documents unchanged.",
-         model, model.get("measurement") == model.get("independent_measurement") and
+         model, geometry_matches(model, 24000, [-30,-20,20], [30,20,30], .001, .001) and
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
-             "invalid_source_refused", "unsupported_operation_refused", "new_tab_active")),
+             "source_file_unchanged", "invalid_source_refused", "unsupported_operation_refused", "new_tab_active")),
          "model-check.json", "control")
 
     primitives = read("primitive-check.json")
@@ -77,30 +98,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         ("CAD-006", "large_box", 24000, [-10,-15,-20], [10,15,20]),
     ):
         result = primitives.get(name, {})
-        geometry = result.get("independent_measurement", {})
-        bodies = geometry.get("bodies", [])
-        body = bodies[0] if len(bodies) == 1 else {}
-        bounds = body.get("bbox", {})
-        def near(actual, expected, floor):
-            return isinstance(actual, (float, int)) and abs(actual - expected) <= max(floor, 1e-6 * abs(expected))
-        def coords(actual, expected):
-            return isinstance(actual, list) and len(actual) == 3 and all(near(x,y,1e-6) for x,y in zip(actual,expected))
-        valid = (geometry.get("body_count") == 1 and body.get("closed") is True and
-                 near(body.get("volume_mm3"), volume, 1e-5) and
-                 coords(bounds.get("min"), low) and coords(bounds.get("max"), high) and
-                 result.get("measurement") == geometry and
+        valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6) and
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
         case(identifier, f"{name}: one closed body; volume {volume:.9f} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
     gui = read("gui-model-check.json")
-    bodies = gui.get("independent_measurement", {}).get("bodies", [])
-    volume = bodies[0].get("volume_mm3") if len(bodies) == 1 else None
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",
          gui, gui.get("source_tabs") == 2 and gui.get("dirty_source_tabs") == 2 and
          all(gui.get(k) is True for k in ("background_source_preserved", "source_file_unchanged",
                                        "previous_documents_preserved", "new_tab_active")) and
-         isinstance(volume, (int,float)) and abs(volume-18000) <= .001 and bodies[0].get("closed") is True,
+         geometry_matches(gui, 18000, [-22.5,-20,20], [22.5,20,30], .001, .001),
          "gui-model-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
@@ -117,10 +125,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                                  ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface.")):
         rows.append({"id":identifier, "expected":expected, "observed":"Not manually tested",
                      "status":"SKIP", "evidence":"", "task":"manual"})
+    required_tests = {"linked_frozen_imports_and_model_ir",
+                      "linked_box_sphere_cylinder_and_large_source",
+                      "linked_refusal_timeout_and_recovery"}
+    passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,
               "automated_acceptance": all(row["status"] == "PASS" for row in rows if row["task"] != "manual")
-              and bool(individual) and not any(row["status"] == "FAIL" for row in individual)
+              and required_tests <= passed_tests and not any(row["status"] == "FAIL" for row in individual)
               and all(tasks.get(k, {}).get("status") == "passed" for k in
                       ("build","test","transport","execution","cbpf-source","gui","control"))}
     (root / "TEST-RESULTS.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
