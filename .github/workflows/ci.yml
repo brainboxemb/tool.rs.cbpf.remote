@@ -65,8 +65,7 @@ jobs:
         id: cargo-cache
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.configuration }}-${{ matrix.profile }}
-          cache-workspace-crates: "true"
+          key: ${{ matrix.configuration }}-${{ matrix.profile }}-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: "false"
       - name: Build and verify
         env:

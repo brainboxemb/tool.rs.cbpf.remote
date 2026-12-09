@@ -48,5 +48,3 @@ opt-level = 2
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 2
 
-[profile.dev.package.cranelift-codegen]
-opt-level = 2
