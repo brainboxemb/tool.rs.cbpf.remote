@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
+from cbpf_remote_build.test_package import windows_test_package
 from cbpf_remote_verification.product import test
 from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
@@ -66,7 +67,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json",
-                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json"):
+                 "desktop-error.log", "runtime-check.json", "runtime-guest.json", "runtime-cad-check.json", "windows-test.zip"):
         (EVIDENCE / name).unlink(missing_ok=True)
     shutil.rmtree(EVIDENCE / "runtime-guest", ignore_errors=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -132,11 +133,19 @@ def main():
             raise ValueError("Runtime verification failed; model CAD check cannot run")
         control(settings["control"], binary, args.ci, "runtime" in tasks)
 
+    def gui_check():
+        executable = binary
+        if "runtime" in tasks:
+            if not (EVIDENCE / "runtime-check.json").is_file():
+                raise ValueError("Runtime verification failed; model GUI check cannot run")
+            executable = Path("target/model", binary.name).resolve()
+        gui(settings["gui"], executable, args.ci)
+
     runners = {
         "build": compile_product,
         "test": lambda: test(settings["test"], binary, args.ci),
         "runtime": lambda: runtime(settings["runtime"], args.ci, artifact_token),
-        "gui": lambda: gui(settings["gui"], binary, args.ci),
+        "gui": gui_check,
         "control": desktop_check,
         "performance": lambda: performance(settings["performance"]),
     }
@@ -155,6 +164,8 @@ def main():
                       on_result=lambda value: write_json("task-results.json", value))
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
+    if os.name == "nt" and {"runtime", "gui", "control"}.issubset(tasks):
+        windows_test_package(head, settings["runtime"])
 
 
 if __name__ == "__main__":

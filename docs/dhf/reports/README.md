@@ -30,6 +30,8 @@ Write a report after every work session. A report records results, not intended 
 | [I011-03](I011-03.md) | Actual CBPF geometry on both platforms; merged, DEV pending |
 | [I011-04](I011-04.md) | Final DEV acceptance passed on both platforms |
 
+| [I012-01](I012-01.md) | Minimal editor focused verification passed; final test package pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

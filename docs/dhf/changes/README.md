@@ -28,3 +28,5 @@ I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
 [I010 — Investigate Python execution](0010-python-execution.md)
 
 [I011 — CBPF integration through the shared Runtime](0011-cbpf-runtime.md)
+
+[I012 — Minimal model editor](0012-model-editor.md)

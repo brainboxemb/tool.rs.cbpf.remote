@@ -1,4 +1,6 @@
 //! Model execution thread. It never owns a CAD connection or GUI state.
+mod box_request;
+pub use box_request::BoxSpec;
 use forge_runtime::{CallContext, CommandHandler, CommandRequest, GuestIdentity, HandlerError,
                     NoEvents, RunRequest, Runtime, RuntimeConfig, UNIFIED_ABI};
 use serde_json::Value;
@@ -29,10 +31,12 @@ pub enum Message {
 pub struct Timing {
     pub load_ms: f64,
     pub run_ms: f64,
+    pub volume_mm3: f64,
 }
 
 struct Job {
     directory: PathBuf,
+    source: String,
     messages: SyncSender<Message>,
 }
 
@@ -107,18 +111,20 @@ impl Worker {
                             clock.elapsed().as_secs_f64() * 1000.0
                         };
                         let (_, runtime) = loaded.as_mut().expect("loaded Runtime");
-                        let report = runtime.run(RunRequest { source: FIXED_SOURCE, correlation_id: Some("i011-cad-box") },
+                        let report = runtime.run(RunRequest { source: &job.source, correlation_id: Some("i011-cad-box") },
                             Forwarder(job.messages.clone()), NoEvents);
                         if !report.completed() {
                             return Err(format!("CBPF execution {}: {}", report.status.as_str(),
                                 report.error.as_deref().unwrap_or("No additional diagnostic")));
                         }
-                        if report.metrics.delivered != 2
-                            || report.guest.as_ref().and_then(|v| v["volumes_mm3"][0].as_f64())
-                                .is_none_or(|v| (v - 24000.0).abs() > 0.001) {
-                            return Err("CBPF result did not match the fixed model".into());
+                        let volume = report.guest.as_ref().and_then(|v| v["volumes_mm3"].as_array())
+                            .filter(|v| v.len() == 1).and_then(|v| v[0].as_f64())
+                            .filter(|v| v.is_finite() && *v > 0.0)
+                            .ok_or("CBPF did not report one positive volume")?;
+                        if report.metrics.delivered != 2 {
+                            return Err("CBPF did not complete the supported two-command sequence".into());
                         }
-                        Ok(Timing { load_ms, run_ms: report.duration.as_secs_f64() * 1000.0 })
+                        Ok(Timing { load_ms, run_ms: report.duration.as_secs_f64() * 1000.0, volume_mm3: volume })
                     })();
                     let _ = job.messages.send(Message::Finished(result));
                 }
@@ -126,10 +132,13 @@ impl Worker {
         Ok(Self { jobs: Some(jobs), thread: Some(thread) })
     }
 
-    pub fn submit(&self, directory: PathBuf) -> io::Result<Receiver<Message>> {
+    pub fn submit(&self, directory: PathBuf, source: String) -> io::Result<Receiver<Message>> {
+        if source.len() > crate::editor::MAX_SOURCE_BYTES || source.trim().is_empty() || source.contains('\0') {
+            return Err(io::Error::other("Invalid or oversized model source"));
+        }
         let (messages, result) = mpsc::sync_channel(1);
         self.jobs.as_ref().ok_or_else(|| io::Error::other("Model worker stopped"))?
-            .try_send(Job { directory, messages })
+            .try_send(Job { directory, source, messages })
             .map_err(|_| io::Error::other("Model worker unavailable or busy"))?;
         Ok(result)
     }
@@ -147,14 +156,7 @@ impl Drop for Worker {
 /// Validate the complete guest request before the CAD owner creates a document.
 pub fn permitted(index: usize, command: &str, params: &Value) -> bool {
     match (index, command) {
-        (0, "solid.box") => {
-            let Some(values) = params.as_object() else { return false };
-            values.len() == 6 && params["operation"] == "new" && params["body_name"] == "FixtureBody"
-                && params["length"].as_f64() == Some(20.0) && params["width"].as_f64() == Some(30.0)
-                && params["height"].as_f64() == Some(40.0)
-                && params["corner"].as_array().is_some_and(|v| v.len() == 3
-                    && v.iter().zip([-10.0,-15.0,-20.0]).all(|(v,n)| v.as_f64() == Some(n)))
-        }
+        (0, "solid.box") => BoxSpec::from_request(params).is_some(),
         (1, "inspect.measure") => params.as_object().is_some_and(|v| v.is_empty()),
         _ => false,
     }
@@ -174,7 +176,7 @@ mod tests {
         assert!(!permitted(1,"solid.box",&valid));
         assert!(!permitted(0,"inspect.measure",&json!({})));
         for (key,value) in [("document",json!("original")),("targets",json!(["original"])),
-            ("operation",json!("cut")),("corner",json!([0,0,0])),("length",json!(21))] {
+            ("operation",json!("cut")),("corner",json!([0,0,0])),("length",json!(0))] {
             let mut invalid = valid.clone();
             invalid[key] = value;
             assert!(!permitted(0,"solid.box",&invalid), "{key}");
