@@ -1,4 +1,5 @@
 schema: 1
-branch: issue/18-i007-connection
-modules: [ci]
-tasks: [build, test, gui, control]
+branch: issue/21-i008-module-layout
+modules: [ci, build, verification]
+tasks: [build, test, gui, control, performance]
+platforms: [linux, windows]

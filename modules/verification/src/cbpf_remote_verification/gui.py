@@ -9,7 +9,7 @@ import tempfile
 import time
 import urllib.request
 
-from .build import EVIDENCE, measured, record
+from cbpf_remote_build.build import EVIDENCE, measured, record
 
 
 def sha256(path: Path) -> str:

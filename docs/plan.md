@@ -9,12 +9,13 @@
 | I005 | [Build and CI design](dhf/changes/0005-build-architecture.md) | Review the architecture and implementation acceptance cases |
 | I006 | [Implement the build and CI design](dhf/changes/0006-build-ci.md) | Verify local and hosted task selection, independent DEV runs and documentation-only handling |
 | I007 | [SolidCraft connection from GUI](dhf/changes/0007-gui-connection.md) | GUI configures and triggers connection; independent worker owns transport; show state without blocking UI |
-| I008 | CAD commands from GUI | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
-| I009 | Python execution | Measure feasibility and cost of executing a small Python model |
-| I010 | CBPF integration | Generate a CBPF model in SolidCraft |
-| I011 | Model editor | Open and edit model files |
-| I012 | Parameters | Edit and apply parameters |
-| I013 | Sandbox | Enforce agreed file and execution permissions |
-| I014 | Assistant | Integrate the agreed agent workflow |
+| I008 | [Align build, CI and verification modules](dhf/changes/0008-module-layout.md) | Separate tooling packages; Linux-first CI; stub-first development; explicit desktop/platform checks |
+| I009 | [CAD commands from GUI](dhf/changes/0009-gui-cad-command.md) | Create a test model; show failed command, document ID and safe SolidCraft error ([#15](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/15)) |
+| I010 | Python execution | Measure feasibility and cost of executing a small Python model |
+| I011 | CBPF integration | Generate a CBPF model in SolidCraft |
+| I012 | Model editor | Open and edit model files |
+| I013 | Parameters | Edit and apply parameters |
+| I014 | Sandbox | Enforce agreed file and execution permissions |
+| I015 | Assistant | Integrate the agreed agent workflow |
 
-I006–I014 are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.
+I001–I007 are completed integration steps. I008 corrects the tooling module structure and verification strategy; I009–I015 are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.

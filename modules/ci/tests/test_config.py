@@ -1,14 +1,12 @@
-import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from buildctl.build import build, package_names, performance
-from buildctl.config import read_config, resolve
-from buildctl.event import changed_paths, event_base
-from buildctl.__main__ import execute
+from cbpf_remote_ci.config import matrix, read_config, resolve
+from cbpf_remote_ci.event import changed_paths, event_base
+from cbpf_remote_ci.__main__ import execute
 
 
 class ConfigTests(unittest.TestCase):
@@ -19,16 +17,18 @@ class ConfigTests(unittest.TestCase):
         # Test the actual project policy rather than a second policy copy.
         project = Path(__file__).resolve().parents[3]
         (self.root / "ci.yml").write_bytes((project / "ci.yml").read_bytes())
+        for module in ("ci", "build", "verification"):
+            owner = self.root / "modules" / module / "ci.yml"
+            owner.parent.mkdir(parents=True)
+            owner.write_bytes((project / "modules" / module / "ci.yml").read_bytes())
         self.owner = self.root / "modules/ci/ci.yml"
-        self.owner.parent.mkdir(parents=True)
-        self.owner.write_bytes((project / "modules/ci/ci.yml").read_bytes())
         self.config = read_config(self.root)
         self.product = ["build", "test", "gui", "control"]
         self.full = self.product + ["performance"]
 
-    def select(self, tasks="[test, build]", modules="[ci]", branch="issue/1"):
+    def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
         (self.root / "build.yml").write_text(
-            f"schema: 1\nbranch: {branch}\nmodules: {modules}\ntasks: {tasks}\n",
+            f"schema: 1\nbranch: {branch}\nmodules: {modules}\ntasks: {tasks}\nplatforms: {platforms}\n",
             encoding="utf-8",
         )
 
@@ -55,10 +55,10 @@ class ConfigTests(unittest.TestCase):
 
     def test_matching_selection_adds_to_minimum(self):
         self.select("[test, build]")
-        result = self.hosted(["src/solidcraft.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "control"])
-        self.select("[gui, build]")
-        self.assertEqual(self.hosted(["src/solidcraft.rs"])["tasks"], self.product)
+        result = self.hosted(["src/gui.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "gui"])
+        self.select("[build, control]")
+        self.assertEqual(self.hosted(["src/gui.rs"])["tasks"], self.product)
 
     def test_stale_selection(self):
         self.select(tasks="[unknown]")
@@ -69,7 +69,7 @@ class ConfigTests(unittest.TestCase):
     def test_dev_ignores_selection(self):
         self.select("[build, gui, performance]", branch="dev")
         self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="dev",
-                                     target="", event="push")["tasks"], ["build", "test", "control"])
+                                     target="", event="push")["tasks"], ["build", "test"])
 
     def test_main_promotion_and_manual(self):
         self.select("[build]")
@@ -100,10 +100,10 @@ class ConfigTests(unittest.TestCase):
     def test_known_paths(self):
         for path, tasks in (
             ("src/gui/window.rs", ["build", "test", "gui"]),
-            ("src/solidcraft.rs", ["build", "test", "control"]),
-            ("src/connection/worker.rs", ["build", "test", "control"]),
+            ("src/solidcraft.rs", ["build", "test"]),
+            ("src/connection/worker.rs", ["build", "test"]),
             ("tests/hello.rs", ["build", "test"]),
-            ("src/main.rs", self.product),
+            ("src/main.rs", ["build", "test", "gui"]),
             ("unknown.txt", self.product),
             ("Cargo.lock", self.full),
             ("modules/ci/src/buildctl/config.py", self.full),
@@ -114,7 +114,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_mixed_paths(self):
         self.assertEqual(self.hosted(["docs/plan.md", "src/gui.rs", "src/solidcraft.rs"])["tasks"],
-                         self.product)
+                         ["build", "test", "gui"])
         self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.full)
 
     def test_invalid_tasks(self):
@@ -128,14 +128,56 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.hosted(["docs/plan.md"])
 
+    def test_platform_scope(self):
+        for path in ("src/solidcraft.rs", "src/connection.rs", "src/gui.rs", "src/python/worker.rs"):
+            result = self.hosted([path])
+            self.assertEqual(result["platforms"], ["linux"])
+            self.assertNotIn("control", result["tasks"])
+            self.assertNotIn("performance", result["tasks"])
+            self.assertEqual([r["platform"] for r in matrix(self.config, result)], ["linux"])
+        for path in ("src/windows.rs", "src/platform/windows.rs", "Cargo.lock", "unknown.txt"):
+            self.assertEqual(self.hosted([path])["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(None, event="workflow_dispatch")["platforms"], ["linux", "windows"])
+
+    def test_explicit_control_and_windows(self):
+        self.select("[build, test, control]", platforms="[windows]")
+        result = self.hosted(["src/connection.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "control"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
+        self.select("[build, test]", platforms="[linux]")
+        self.assertEqual(self.hosted(["src/windows.rs"])["platforms"], ["linux", "windows"])
+
+    def test_invalid_platform_selection(self):
+        for platforms in ("[]", "[macos]", "[linux, linux]", "linux"):
+            with self.subTest(platforms=platforms), self.assertRaises(ValueError):
+                self.select(platforms=platforms)
+                self.hosted(["src/connection.rs"])
+
+    def test_docs_only_no_runner_matrix(self):
+        result = self.hosted(["docs/plan.md"])
+        self.assertEqual(matrix(self.config, result), [])
+        self.assertFalse(result["module_tests"])
+        selection = self.hosted(["build.yml"])
+        self.assertEqual([r["platform"] for r in matrix(self.config, selection)], ["linux"])
+        self.assertTrue(selection["module_tests"])
+
+    def test_each_module_has_unique_task_ownership(self):
+        for module in ("build", "verification"):
+            path = self.root / "modules" / module / "ci.yml"
+            original = path.read_text(encoding="utf-8")
+            path.write_text(original.replace("tasks:", "other:"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "task ownership"):
+                read_config(self.root)
+            path.write_text(original, encoding="utf-8")
+        read_config(self.root)
+
     def test_module_metadata(self):
         self.owner.write_text("schema: 1\nid: wrong\nkind: python\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             read_config(self.root)
 
-    def test_package_count(self):
-        self.assertEqual(package_names("app v0.1.0\nlib v1.0.0\nlib v1.0.0 (*)\n"),
-                         {"app v0.1.0", "lib v1.0.0"})
 
 
 class EventTests(unittest.TestCase):
@@ -147,7 +189,7 @@ class EventTests(unittest.TestCase):
     def test_missing_base(self):
         self.assertIsNone(changed_paths("0" * 40, "head"))
         self.assertIsNone(changed_paths(None, "head"))
-        with patch("buildctl.event.git", side_effect=subprocess.CalledProcessError(1, ["git"])):
+        with patch("cbpf_remote_ci.event.git", side_effect=subprocess.CalledProcessError(1, ["git"])):
             self.assertIsNone(changed_paths("a" * 40, "head"))
 
     def test_real_git_diff_includes_renamed_source(self):
@@ -169,7 +211,7 @@ class EventTests(unittest.TestCase):
             git("add", "-A")
             git("commit", "-m", "move")
             head = git("rev-parse", "HEAD").decode().strip()
-            with patch("buildctl.event.git", side_effect=git):
+            with patch("cbpf_remote_ci.event.git", side_effect=git):
                 self.assertEqual(set(changed_paths(base, head)), {"src/main.rs", "docs/main.md"})
 
 
@@ -207,29 +249,6 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result["module_tests"]["status"], "failed")
         self.assertEqual(result["build"]["status"], "blocked")
 
-    def test_ordinary_build_is_one_command(self):
-        settings = {"command": ["cargo", "build", "--locked"],
-                    "timed_command": ["cargo", "build", "--locked", "--timings"]}
-        with patch("buildctl.build.measured") as measured:
-            build(settings)
-        measured.assert_called_once()
-        self.assertEqual(measured.call_args.args[1], settings["command"])
-
-    def test_performance_restores_source_after_failure(self):
-        previous = Path.cwd()
-        with tempfile.TemporaryDirectory() as directory:
-            try:
-                os.chdir(directory)
-                source = Path("src/main.rs")
-                source.parent.mkdir()
-                original = b"fn main() {}\n"
-                source.write_bytes(original)
-                with patch("buildctl.build.measured", side_effect=[None, ValueError("rebuild failed")]):
-                    with self.assertRaisesRegex(ValueError, "rebuild failed"):
-                        performance({"command": ["cargo", "build"]})
-                self.assertEqual(source.read_bytes(), original)
-            finally:
-                os.chdir(previous)
 
 
 if __name__ == "__main__":
