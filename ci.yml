@@ -71,6 +71,10 @@ policy:
     - paths: [crates/model-execution/src/lib.rs, crates/model-execution/src/error.rs, crates/model-execution/src/process/**, crates/model-execution/src/callback/**, crates/model-execution/src/model/**, crates/model-execution/src/output/**, crates/model-execution/src/python/**, crates/model-execution/Cargo.toml]
       tasks: [build, test, cbpf-source]
       module_tests: true
+    - paths: [crates/model-execution/src/embedded/**, crates/model-execution/src/bin/**, crates/model-execution/tests/cbpf_source.rs]
+      tasks: [cbpf-source]
+      platforms: [linux, windows]
+      module_tests: true
     - paths: [crates/model-execution/tests/cbpf_source.rs, crates/model-execution/tests/fixtures/**]
       tasks: [cbpf-source]
       module_tests: true
@@ -120,6 +124,7 @@ actions:
     package: cbpf-remote-model-execution
     allowed_packages: [cbpf-remote-model-execution, serde_json, serde_core, itoa, memchr, zmij]
     command: [cargo, test, --locked, -p, cbpf-remote-model-execution, --test, cbpf_source, --, --ignored, --nocapture]
+    embedded_command: [cargo, test, --locked, -p, cbpf-remote-model-execution, --features, embedded-python, --test, cbpf_source, rustpython_actual_, --, --ignored, --nocapture, --test-threads=1]
   gui:
     linux:
       packages: [libxkbcommon-x11-0]
