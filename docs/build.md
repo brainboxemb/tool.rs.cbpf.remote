@@ -12,7 +12,7 @@ Use the repository Rust toolchain, one workspace and its committed Cargo.lock. R
 | Editor application with Runtime | `cargo build --locked -p cbpf-remote --features cbpf-remote/model-runtime` |
 | Runtime-enabled workspace tests | `cargo test --locked --workspace --features cbpf-remote/model-runtime` |
 
-Both configurations use target/debug; build the desired feature selection before running. Windows appends .exe. The candidate dev profile optimizes dependencies at level 2 without debug information; local crates use level 0 and line tables. I012a measures this candidate before acceptance.
+Both configurations use target/debug; build the desired feature selection before running. Windows appends .exe. The candidate dev profile uses level 0 and line tables for local crates, level 1 without debug information for dependencies, explicit level 0 for the two locked syn packages and level 2 for the Forge host and major Wasmtime/Cranelift packages. I012a measures this candidate before acceptance.
 
 The [application crate diagram](architecture/application-crates.md) defines dependency boundaries.
 

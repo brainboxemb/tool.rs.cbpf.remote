@@ -24,5 +24,29 @@ opt-level = 0
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
-opt-level = 2
+opt-level = 1
 debug = false
+
+# Macro parsing is build-time work. The wildcard would otherwise override
+# Cargo's default build-script/proc-macro optimization settings.
+[profile.dev.package."syn:2.0.119"]
+opt-level = 0
+
+[profile.dev.package."syn:3.0.10"]
+opt-level = 0
+
+# Retain optimization in the Runtime and its compiler boundary.
+[profile.dev.package.forge-wasmtime-probe]
+opt-level = 2
+
+[profile.dev.package.wasmtime]
+opt-level = 2
+
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
