@@ -160,6 +160,15 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(matrix(self.config, runtime)[0]["binary"], "target/model/cbpf-remote")
         self.assertEqual(matrix(self.config, runtime)[0]["configuration"], "runtime")
 
+    def test_ui_build_configuration_without_guest_execution(self):
+        result = self.hosted(["crates/ui/src/lib.rs"])
+        self.assertEqual(result["tasks"], ["build", "test", "gui"])
+        self.assertEqual(result["configuration"], "runtime")
+        control = self.hosted(["crates/control/src/lib.rs"])
+        self.assertEqual(control["tasks"], ["build", "test"])
+        self.assertEqual(control["configuration"], "runtime")
+        self.assertIn("runtime", self.hosted(["crates/model-execution/src/runtime.rs"])["tasks"])
+
     def test_build_infrastructure_dev_integration_is_full(self):
         result = self.hosted(["ci.yml"], branch="dev", target="", event="push")
         self.assertEqual(result["tasks"], self.full)

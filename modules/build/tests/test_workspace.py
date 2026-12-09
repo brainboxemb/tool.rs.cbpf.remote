@@ -1,5 +1,6 @@
 import unittest
-from cbpf_remote_build.workspace import ALLOWED, validate
+from pathlib import Path
+from cbpf_remote_build.workspace import ALLOWED, validate, affected_packages, selected_test_command
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -27,3 +28,20 @@ class WorkspaceTests(unittest.TestCase):
         next(d for d in model["dependencies"] if d["name"] == "forge-wasmtime-probe")["optional"] = False
         with self.assertRaisesRegex(ValueError, "optional"):
             validate(metadata)
+
+    def test_ui_edit_selects_ui_and_application_only(self):
+        metadata = self.metadata()
+        root = Path.cwd()
+        for p in metadata["packages"]:
+            directory = "apps/remote" if p["name"] == "cbpf-remote" else "crates/" + p["name"].removeprefix("cbpf-remote-")
+            p["manifest_path"] = str(root / directory / "Cargo.toml")
+        packages = affected_packages(metadata, root, ["crates/ui/src/lib.rs"])
+        self.assertEqual(packages, ["cbpf-remote", "cbpf-remote-ui"])
+        self.assertEqual(affected_packages(metadata, root, ["examples/model.py"]), packages)
+        self.assertEqual(affected_packages(metadata, root, ["crates/control/src/lib.rs"]),
+                         ["cbpf-remote", "cbpf-remote-control", "cbpf-remote-core", "cbpf-remote-ui"])
+        self.assertEqual(affected_packages(metadata, root, ["Cargo.lock"]), sorted(ALLOWED))
+        self.assertEqual(affected_packages(metadata, root, ["crates/ui/Cargo.toml"]), sorted(ALLOWED))
+        self.assertEqual(affected_packages(metadata, root, None), sorted(ALLOWED))
+        self.assertEqual(selected_test_command(["cargo", "test", "--locked", "--workspace"], packages),
+                         ["cargo", "test", "--locked", "-p", "cbpf-remote", "-p", "cbpf-remote-ui"])

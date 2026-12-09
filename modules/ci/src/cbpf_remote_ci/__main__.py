@@ -12,7 +12,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance
 from cbpf_remote_build.test_package import windows_test_package
-from cbpf_remote_build.workspace import check as check_workspace
+from cbpf_remote_build.workspace import check as check_workspace, affected_packages, selected_test_command
 from cbpf_remote_verification.product import test
 from .config import matrix, read_config, resolve
 from cbpf_remote_verification.control import control
@@ -94,7 +94,9 @@ def main():
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        selected = config["actions"]["build"]["configurations"][resolved["configuration"]]
+        selected = dict(config["actions"]["build"]["configurations"][resolved["configuration"]])
+        if "runtime" in tasks:
+            selected["command"] = selected["reference_command"]
         plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"],
                     profile=selected["profile"], initial_target_exists=Path("target", selected["profile"], "deps").exists())
     except Exception as error:
@@ -128,7 +130,12 @@ def main():
     settings = config["actions"]
 
     def compile_product():
-        check_workspace()
+        metadata = check_workspace()
+        packages = affected_packages(metadata, Path.cwd(), None if plan["full_scope"] else paths)
+        selected["test_command"] = selected_test_command(selected["test_command"], packages)
+        plan["test_packages"] = packages
+        write_json("build-plan.json", plan)
+        print("Selected Rust test packages:", ", ".join(packages), flush=True)
         build(selected, "performance" in tasks)
         plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         write_json("build-plan.json", plan)

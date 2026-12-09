@@ -139,9 +139,13 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         # Local execution uses the current host, never launches other platforms.
         platforms = set()
         module_tests = False
+    # The actual editor product includes Runtime even when its guest
+    # execution check is not required by a GUI-only change.
+    model_product = bool(required) and ("runtime" in required or "gui" in required or
+        (hosted and paths is not None and any(p.startswith(("crates/", "apps/")) for p in paths)))
     return {
         "tasks": [task for task in tasks if task in required],
-        "configuration": "runtime" if "runtime" in required else "ordinary",
+        "configuration": "runtime" if model_product else "ordinary",
         "platforms": [p for p in config["platforms"] if p in platforms],
         "module_tests": module_tests,
         "reason": reason + "; " + selection_reason,
