@@ -24,8 +24,7 @@ class ConfigTests(unittest.TestCase):
         self.owner = self.root / "modules/ci/ci.yml"
         self.config = read_config(self.root)
         self.product = ["build", "test", "gui", "control"]
-        self.tooling = self.product + ["performance"]
-        self.full = ["build", "test", "runtime", "gui", "control", "performance"]
+        self.full = self.product + ["performance"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
         (self.root / "build.yml").write_text(
@@ -107,8 +106,8 @@ class ConfigTests(unittest.TestCase):
             ("src/main.rs", ["build", "test", "gui"]),
             ("unknown.txt", self.product),
             ("Cargo.lock", self.full),
-            ("modules/ci/src/cbpf_remote_ci/config.py", self.tooling),
-            (".github/workflows/ci.yml", self.tooling),
+            ("modules/ci/src/buildctl/config.py", self.full),
+            (".github/workflows/ci.yml", self.full),
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.hosted([path])["tasks"], tasks)
@@ -116,7 +115,7 @@ class ConfigTests(unittest.TestCase):
     def test_mixed_paths(self):
         self.assertEqual(self.hosted(["docs/plan.md", "src/gui.rs", "src/solidcraft.rs"])["tasks"],
                          ["build", "test", "gui"])
-        self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.tooling)
+        self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.full)
 
     def test_invalid_tasks(self):
         for tasks in ("[unknown]", "[build, build]", "[test]", "build"):
@@ -141,14 +140,6 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None, event="workflow_dispatch")["platforms"], ["linux", "windows"])
-
-    def test_runtime_scope(self):
-        result = self.hosted(["examples/runtime_consumer.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "runtime"])
-        self.assertEqual(result["platforms"], ["linux"])
-        self.assertNotIn("runtime", self.hosted(["src/connection.rs"])["tasks"])
-        self.select("[build, test, runtime]")
-        self.assertEqual(self.hosted(["src/connection.rs"])["tasks"], ["build", "test", "runtime"])
 
     def test_explicit_control_and_windows(self):
         self.select("[build, test, control]", platforms="[windows]")

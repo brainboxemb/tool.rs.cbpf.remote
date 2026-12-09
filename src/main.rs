@@ -1,8 +1,6 @@
 mod connection;
 mod gui;
 mod solidcraft;
-#[cfg(feature = "model-runtime")]
-mod model_runtime;
 
 use std::path::PathBuf;
 
@@ -35,21 +33,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("{error}");
                 std::process::exit(1);
             }
-        }
-        return Ok(());
-    }
-
-    #[cfg(feature = "model-runtime")]
-    if argument.as_deref() == Some("--solidcraft-model") {
-        let mut args = std::env::args_os().skip(2);
-        let port = args.next().ok_or("Missing control port")?.into_string()
-            .map_err(|_| "Invalid port")?.parse::<u16>()?;
-        let token_file = PathBuf::from(args.next().ok_or("Missing token file")?);
-        let directory = PathBuf::from(args.next().ok_or("Missing guest directory")?);
-        if args.next().is_some() { return Err("Unexpected model argument".into()); }
-        match connection::model_once(connection::Config { port, token_file }, directory) {
-            Ok(result) => println!("{result}"),
-            Err(error) => { eprintln!("{error}"); std::process::exit(1); }
         }
         return Ok(());
     }
