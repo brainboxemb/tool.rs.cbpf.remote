@@ -20,3 +20,7 @@ Use the existing CI runner inside the prepared image, with the checkout mounted 
 - Image publication remains a separately selected environment-maintenance activity; no unqualified digest accepted. Compact profile is CI-only if selected; native debug and release checks unchanged.
 
 I019 experimental runs 48332131429 and 48333778656 established dependency reuse. The latter pulled 16.18 s; build+test 5.166 s, entire container invocation 18.86 s. The <10 s Cargo build/test objective is demonstrated, not the total hosted workflow objective. I019a (#51) removes internal project wheel setup and narrows scope; its DEV run must pass before integrating this change.
+
+## Selected image
+
+Compact image experiment 48334807853 passed on an independent runner. Digest ghcr.io/brainboxemb/cbpf-remote-build@sha256:8be528ba755dd31f7aed6437f6cd19b90fae7448c6e091e1867558aa2e6d4a5d; size 692571241 bytes, build 123.85 s, push 10.59 s, fresh pull 10.72 s, full container invocation 12.19 s. Actual Cargo build 1.008 s plus test 2.961 s = 3.969 s, 167 fresh artifacts and three local crates rebuilt. All 46 tooling and 30 application tests passed offline. Executable size 51105288 bytes. This image uses debug assertions but no debugger symbols, explicitly scoped to ordinary Linux CI. Native debug and full verification unchanged. The checked-in pin records exact input blobs from the qualified image experiment. Build times are not total hosted feedback times.

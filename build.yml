@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/50-i019a-source-ci
+branch: issue/52-i019b-prepared-ci
 modules: [ci, build, verification]
 tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]
