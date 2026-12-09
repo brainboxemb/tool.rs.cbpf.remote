@@ -1,62 +1,34 @@
-# I009 — First CAD command from GUI (#20)
+# I009 — Create a test box from the GUI (#20)
 
-## Goal
+## 1. Purpose
 
-Create and verify the existing 20 × 30 × 40 mm test box from a connected Remote window without moving protocol or modeling work into the GUI thread or changing the user's existing documents. Resolve the diagnostic follow-up #15.
+Allow a connected user to create the existing test box without blocking the interface or changing existing documents.
 
-## Command and result
+## 2. Change and requirements
 
-Add CreateBox to the I007 worker command contract. The GUI enables Create test box only in Connected; submission enters Modeling. One outstanding request, no additional command until its result. The worker uses its authenticated socket and the existing I004 sequence. On success return a typed result with document ID, measured dimensions/volume and existing timing fields; display the result and clear the stale read snapshot. Check can refresh document state. On failure report a typed error and drop the connection; reconnect must be explicit.
+Add a CreateBox command to the connection service. Enable it only when connected. While modeling, reject competing commands. Reuse the I004 document and geometry sequence; the GUI must not own the socket or construct protocol messages.
 
-| Step | Wire command | Target and expected result |
-| --- | --- | --- |
-| 1 | document.list | Existing document IDs |
-| 2 | file.new | A new ID |
-| 3 | inspect.measure | New ID; no bodies |
-| 4 | solid.box | New ID; length 20, width 30, height 40 |
-| 5 | inspect.measure | New ID; one closed body; expected bounds and volume |
-| 6 | document.activate | New ID in command params |
-| 7 | document.list | New active unsaved tab; old IDs retained |
+Return the measured result and target document. Failures identify the failed step, the known or unknown document ID, and a safe reason.
 
-Keep I004 targeting and geometry tolerances. The GUI has no wire JSON or socket access. Route --solidcraft-box PORT TOKEN_FILE through the same worker's Connect, CreateBox and Disconnect commands; preserve its JSON output fields. Box-sequence timing remains separate from connection verification and process startup.
-
-## Error contract
-
-A box failure contains the failed step, known new document ID (or unknown), safe reason and disposition:
-
-| Disposition | Meaning |
+| Failure | Meaning |
 | --- | --- |
-| NotSent | The request was not transmitted or shutdown was observed before the step |
-| Refused | A valid matching SolidCraft error reply was received; no rollback guarantee |
-| WriteOutcomeUnknown | A write might have reached SolidCraft but its valid reply was not received |
-| ReadFailed | A read/transport failure; previous writes may already have succeeded |
-| VerificationFailed | Returned data or geometry did not meet I004 acceptance |
+| NotSent | The request was not transmitted. |
+| Refused | SolidCraft returned a valid error. |
+| WriteOutcomeUnknown | The write might have reached SolidCraft. |
+| ReadFailed | A read or transport failed. |
+| VerificationFailed | The returned result did not meet the expected geometry. |
 
-An invalid new-document ID after file.new cannot identify the potentially created tab; report unknown ID and uncertain creation outcome. For each write distinguish explicit refusal from loss/timeout/invalid reply. Do not retry a write, roll back or automatically close a tab. On failure a partial new tab can remain.
+Never retry an uncertain write or delete a partial tab automatically. Redact tokens and limit diagnostic text. Retain the two-second read and ten-second model deadlines; stop between exchanges.
 
-Preserve a sanitized SolidCraft refusal reason; authentication failures remain generic. Redact the launch token (including case variants), remove control characters and cap displayed text. Do not log raw requests/replies or the token. Preserve existing read-only io::Error behavior where possible; use a structured internal transport error for the CAD operation.
+## 3. Acceptance criteria
 
-## Threading and shutdown
+- The GUI enables the action only when connected and remains responsive. Pending commands cannot be submitted twice.
+- Mock tests verify exact targeting, failure classification, safe diagnostics, shutdown and no retries.
+- Independent desktop checks on Linux and Windows confirm one new closed, active unsaved 24,000 mm³ box with bounds [0,0,0]–[20,30,40] mm; use the I004 tolerances.
+- The original 210 mm³ body and revision remain unchanged; an unknown target is refused. Existing CLI and connection tests pass.
 
-No changes to GUI/worker ownership. The worker serializes all requests and observes shutdown between I004 exchanges; it cannot cancel an in-flight write. Existing 2 s read and 10 s model deadlines stay unchanged. Closing the window requests stop and joins outside the event loop; partial new work can remain. No automatic reconnect.
+## 4. Status and verification history
 
-## Development verification
+Historical fixed-model fixture, not a general modeling API. See [I009-01](../reports/I009-01.md). Manual interaction is separate from automated GUI/worker checks.
 
-Develop and run the existing TCP stub tests on Linux first. Once the command and error contract pass, explicitly select the real SolidCraft control check for the acceptance PR. Use Windows when cross-platform behavior needs confirmation; for this first worker CAD-write integration, verify both platforms once before merge. DEV runs the normal path-based minimum. Stub results do not replace independent geometry evidence.
-
-## Acceptance
-
-| Check | Method | Expected |
-| --- | --- | --- |
-| GUI action | View/client tests and existing window smoke | Enabled only Connected; nonblocking submission; typed result/error; pending rejects duplicate |
-| Wire sequence | Mock TCP server | Exact I004 targeting; one send per operation; authenticated socket reused |
-| Error details | Mock explicit refusal, invalid reply, lost reply/timeout | Step, known/unknown ID, sanitized reason, correct uncertainty; no retry |
-| Shutdown | Mock holds reply then releases after stop | No subsequent command transmitted |
-| Real desktop | Existing independent fixture, Linux and Windows | Seeded original 210 mm³ geometry and revision preserved; one new active unsaved closed 24000 mm³ body, bounds [0,0,0]–[20,30,40] mm; unknown target refused |
-| Regression | Existing I003/I004/I007 checks | Pass; no new dependencies |
-
-Tolerances: ±0.001 mm per bound coordinate; ±0.001 mm³ volume. No new desktop startup. Actual manual GUI-to-desktop testing is separate from the automated worker and GUI checks.
-
-## Out of scope
-
-General CAD dispatcher, arbitrary geometry parameters, Python, CBPF, automatic rollback, saved configuration, heartbeat, async runtime, release packaging.
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0009-gui-cad-command.md).

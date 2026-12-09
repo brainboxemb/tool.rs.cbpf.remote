@@ -1,19 +1,26 @@
-# I016b — Run a trusted CBPF source file in SolidCraft (#42)
+# I016b — Run a trusted CBPF file in SolidCraft (#42)
 
-## Goal
+## 1. Purpose
 
-Replace the synthetic Rust handler from I016a with actual SolidCraft control in the existing worker. Expose one minimal trusted local CLI action. No hardcoded dimensions or coordinates in application logic. The first supported native operation is independent new solid.box; other native commands must fail explicitly until qualified.
+Forward the actual CBPF native command to SolidCraft and verify the resulting geometry independently.
 
-## Architecture and contract
+## 2. Change and requirements
 
-The execution crate owns a source-first run_model function, the existing Python EmbeddedConnector adapter, and process/protocol. It does not own CAD transport, token, or document lifecycle. The application adds a model_run directory, which owns operation support, a fresh target document and measurement of the actual result. The connection worker remains sole socket owner; the CLI calls it through a command/event. Move the growing connection module and its tests to their own directory. Keep GUI behavior and direct test-box verification unchanged for now. No new external dependency or cache framework; the root app now depends on the existing execution crate, sharing serde_json. The single Cargo.lock gains only that local dependency edge; --locked must verify it.
+The execution library loads the source and handles native callbacks. The application owns the supported-operation policy, fresh target document and measurement. The connection service remains the sole socket owner.
 
-CLI: --run-model PORT TOKEN_FILE PYTHON CBPF_CHECKOUT MODEL_FILE. Explicit trusted CPython and CBPF source path; no installer, sandbox, arbitrary workspace imports or product interpreter selection. The fixture's combined source/wrapper limits remain unchanged. The model is loaded before any CAD document is created. On the first accepted native command, enumerate document IDs, create a new unsaved tab, reject reused or unsafe IDs, and check it is empty. The application supplies the target, not the model. Allow only new solid.box with the expected native parameter keys; no document/file commands or implicit fallback. Other parameters are validated by CBPF/native engine rather than inventing a second geometry API. Forward actual native request and native reply; preserve request-delivery uncertainty in errors. On failure stop, no retry or automatic deletion of a partial tab. On success independently inspect the new document, activate it, and verify original document IDs remain. Return actual Design result, raw measurement, target, callback count and measured durations; no duplicated dimensions/volume.
+The historical CLI accepts an explicit interpreter and CBPF checkout for this pilot. These are not current distribution requirements and are superseded by I023.
 
-## Verification
+Load the source before creating a document. On the first permitted new solid.box request, create a separate empty unsaved tab and attach the host-owned document ID. Reject unknown operations or unsafe targets. Pass native arguments unchanged. On failure, stop without retrying or automatically deleting a partial tab. On success, inspect and activate only the new document.
 
-- Rust stub tests prove fresh target, refusal/unknown operation before any write, invalid source without tab, no fallback after invalid document ID or uncertain write. Existing connection and direct-box tests remain.
-- Existing control verification starts the real SolidCraft desktop and seeds original geometry. In addition to existing checks, execute the actual qualified absolute_box source through the new CLI, with real native response. Independent reference client verifies one closed body, bbox [-30,-20,20] to [30,20,30], 24000 mm³, observed identity, original geometry/revision and new unsaved active tab. Invalid/unsupported source must not mutate any existing document or create a tab. No synthetic evidence substitutes for this check.
-- The explicit pinned source checkout is acquired once per CI invocation when cbpf-source or control requires it; no acquisition on ordinary transport/execution-only checks. Reuse existing CI tasks. Validate both operating systems. Record model load, actual CAD command, total latency and incremental application build; cold is reference only.
+## 3. Acceptance criteria
 
-I016a passed PR 48321160070 on both platforms. Real native request and upstream fixture response passed independently; no CAD claim from that result. I016b is the first actual model execution milestone. Do not remove the old direct test box or add editor UI in this change.
+- Mock tests cover target creation, invalid source, unsupported commands, uncertain writes and no fallback.
+- The real absolute_box model produces one closed 24,000 mm³ body with bounds [-30,-20,20]–[30,20,30] mm and the expected body identity.
+- Independent checks confirm original geometry, revision and document inventory are preserved. Invalid/unsupported source creates no tab.
+- The actual Linux and Windows desktop checks and earlier fixed-box tests pass.
+
+## 4. Status and verification history
+
+Historical real-model pilot. See [I016-02](../reports/I016-02.md). It did not approve external CPython for product delivery.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0016b-real-model.md).
