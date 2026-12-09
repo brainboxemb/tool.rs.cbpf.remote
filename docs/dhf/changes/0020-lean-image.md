@@ -13,3 +13,7 @@ The candidate must build the real source and run all current application tests a
 ## Acceptance
 
 Same locked dependency graph and debug assertions, actual app tests, tooling tests and CLI, no SolidCraft or graphical driver installation for normal build. Compare measured build/test, image bytes, pull and end-to-end job. Do not equate reported image size with compressed network bytes. Record remaining costs and any failures before integration.
+
+## First lean candidate result
+
+Run 48340937758 measured 574882950 compressed layer bytes and 574896041 reported image bytes, pull 12.53 s. System layer fell from 196441631 to 103650565 compressed bytes; system packages fell from 211 to 161, and no Mesa/GL/DRM/system LLVM packages remain. Rust was already minimal; removing optional components did nothing. All 59 tooling tests passed. Offline application build failed because Cargo still requires the crate archive cache (accesskit 0.25.2 could not be downloaded with offline enabled), despite extracted sources and compiled artifacts. Restore the archive cache; no bypass of offline qualification. Remove the no-op Rust component cleanup. The failed candidate must not be pinned. First run 48340769040 also exposed an OCI manifest-index handling bug; the corrected registry helper resolves the Linux amd64 child manifest and has two unit tests.
