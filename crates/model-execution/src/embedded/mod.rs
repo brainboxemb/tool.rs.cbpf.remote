@@ -10,17 +10,17 @@ pub fn load_ir(root: &Path, filename: &str, source: &str) -> Result<Value, Strin
     let stdlib = rustpython_pylib::LIB_PATH.to_owned();
     let cbpf = root.join("src").to_str().ok_or("Non-UTF8 CBPF path")?.to_owned();
     // Fresh interpreter per request. Explicit source paths; never consult a system Python.
-    let settings = Settings {
-        isolated: true,
-        ignore_environment: true,
-        install_signal_handlers: false,
-        import_site: false,
-        user_site_directory: false,
-        write_bytecode: false,
-        allow_external_library: false,
-        path_list: vec![stdlib, cbpf],
-        ..Settings::default()
-    };
+    let mut settings = Settings::default();
+    settings.isolated = true;
+    settings.ignore_environment = true;
+    settings.install_signal_handlers = false;
+    settings.import_site = false;
+    settings.user_site_directory = false;
+    settings.write_bytecode = false;
+    // The source-path proof needs RustPython's filesystem importer. It is
+    // trusted code; this is not a permission or isolation guarantee.
+    settings.allow_external_library = true;
+    settings.path_list = vec![stdlib, cbpf];
     let start = Instant::now();
     let builder = Interpreter::builder(settings);
     let native = rustpython_stdlib::stdlib_module_defs(&builder.ctx);

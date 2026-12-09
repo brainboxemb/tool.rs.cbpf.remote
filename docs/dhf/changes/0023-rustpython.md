@@ -11,3 +11,7 @@ After proof, integrate the engine using the existing independent command handler
 
 ## Acceptance
 Actual CBPF source and synthetic native callback parity first; real Linux and Windows CAD/editor execution, negative/recovery/state/timeout tests and relocated Windows artifact without CPython on PATH before a new user preview. No claim of sandboxing or complete catalog support. Existing release remains unchanged until new engine is qualified.
+
+## Source-path qualification correction
+
+Upstream vm/setting.rs marks Settings non_exhaustive; initialize default and explicitly assign fields. Upstream vm/mod.rs gates filesystem importlib initialization on host_env and allow_external_library. For this trusted source-path experiment enable host_env, importlib, encodings and stdio explicitly, with isolated environment and explicit stdlib/CBPF paths. This does not confer sandbox security; it is not the final product capability decision. Investigate freezing a minimal stdlib/CBPF set and disabling host_env after source parity, rather than silently relying on an installed CPython interpreter. Keep all changes opt-in until qualified.
