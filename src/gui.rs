@@ -130,9 +130,9 @@ impl View {
         }
         if let Some(result) = &self.box_result {
             ui.label(format!("Created document: {}", result.document_id));
-            let [x, y, z] = result.dimensions_mm;
+            let [x, y, z] = result.dimensions_mm();
             ui.label(format!("Measured box: {x:.3} × {y:.3} × {z:.3} mm"));
-            ui.label(format!("Volume: {:.3} mm³", result.volume_mm3));
+            ui.label(format!("Volume: {:.3} mm³", result.volume_mm3()));
             ui.label("The new tab is open and unsaved. Check to refresh document state.");
         }
         if ui.button("Close").clicked() {
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(client.state(), State::Disconnected);
         view.apply(Event { id: 1, outcome: Outcome::BoxFailed(crate::connection::BoxFailure {
             step: "solid.box", document_id: Some("new-tab".into()),
-            reason: "Kernel refused".into(), disposition: crate::solidcraft::Disposition::Refused,
+            reason: "Kernel refused".into(), disposition: crate::verification::box_fixture::Disposition::Refused,
         }) });
         assert!(view.message.contains("solid.box"));
         assert!(view.message.contains("new-tab"));

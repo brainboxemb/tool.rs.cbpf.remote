@@ -1,7 +1,8 @@
 //! Independent SolidCraft connection and command service.
 
 use crate::solidcraft::Connection;
-pub use crate::solidcraft::{BoxFailure, BoxResult};
+pub use crate::verification::box_fixture::{BoxFailure, BoxResult};
+use crate::verification::box_fixture::first_box;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -359,7 +360,7 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 None => Outcome::Failed("Connection is not open".into()),
             },
             Command::CreateBox => match connection.as_mut() {
-                Some(client) => match client.first_box(|| stop.load(Ordering::Acquire)) {
+                Some(client) => match first_box(client, || stop.load(Ordering::Acquire)) {
                     Ok(result) => Outcome::BoxCreated(result),
                     Err(error) => Outcome::BoxFailed(error),
                 },
@@ -411,6 +412,14 @@ pub fn check_once(config: Config) -> io::Result<Value> {
     })
 }
 
+// Keep the fixed verification CLI contract at this adapter boundary.
+fn box_cli_result(result: &BoxResult, connect_ms: f64) -> Value {
+    let t = &result.timings;
+    json!({"document_id": result.document_id, "measurement": result.measurement(),
+        "new_ms": t.new_ms, "blank_ms": t.blank_ms, "box_ms": t.box_ms,
+        "measure_ms": t.measure_ms, "total_ms": t.total_ms, "connect_ms": connect_ms})
+}
+
 /// Execute the fixed CAD operation through the same authenticated worker as the GUI.
 pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
     let (mut client, worker) = Worker::start()?;
@@ -429,7 +438,7 @@ pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
         if !matches!(command_result(&mut client, Command::Disconnect)?, Outcome::Disconnected) {
             return Err("Unexpected disconnect result".into());
         }
-        Ok(result.cli_result(connect_ms))
+        Ok(box_cli_result(&result, connect_ms))
     })();
     let stopped = worker.shutdown();
     result.and_then(|value| {
@@ -839,7 +848,7 @@ mod tests {
         assert_eq!(error.step, "solid.box");
         assert_eq!(error.document_id.as_deref(), Some("new-tab"));
         assert!(error.reason.contains("Kernel refused"));
-        assert_eq!(error.disposition, crate::solidcraft::Disposition::Refused);
+        assert_eq!(error.disposition, crate::verification::box_fixture::Disposition::Refused);
         assert_eq!(client.state(), State::Failed);
         assert!(client.submit(Command::CreateBox).is_err());
         assert!(client.submit(Command::Check).is_err());
