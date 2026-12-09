@@ -196,8 +196,20 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(port), str(token_file),
             sys.executable, str(cbpf_source), str(path)]
-    result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
-                      env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
+    try:
+        result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
+                          env=dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1"))
+    except subprocess.CalledProcessError as error:
+        (EVIDENCE / "gui-model-out.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", error.stdout or b"", flags=re.I))
+        (EVIDENCE / "gui-model-error.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", error.stderr or b"", flags=re.I))
+        raise
+    (EVIDENCE / "gui-model-out.txt").write_bytes(
+        re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
+    (EVIDENCE / "gui-model-error.txt").write_bytes(
+        re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
+    # Exactly one JSON object. Extra frames are a smoke protocol failure.
     observed = json.loads(result.stdout)
     assert observed["unsaved_source"] is True and path.read_bytes() == saved
     target = observed["document_id"]

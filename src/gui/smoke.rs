@@ -58,6 +58,8 @@ impl Smoke {
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
+        // A viewport close is asynchronous; do not emit another result next frame.
+        if self.completed.get() { return; }
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
         let limit = match self.kind { Kind::Connection => 5, Kind::Model => 45 };
         if elapsed >= Duration::from_secs(limit) {

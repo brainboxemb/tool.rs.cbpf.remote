@@ -15,3 +15,7 @@ Make the first real CAD path usable from the Remote window. Keep the existing wo
 - Trusted pilot remains limited to new solid.box and current fixture quotas. No multi-tab, syntax highlighting dependency, parameters, package distribution or sandbox claim.
 
 I016b PR 48322701242 passed actual 60×40×10 CAD on Linux and Windows; integrate I017 only after its DEV result passes.
+
+## First qualification correction
+
+Linux run 48324451667 built and passed 28 app unit tests, existing CLI/GUI and actual CBPF CLI geometry. The actual GUI command exited successfully, but the independent verifier rejected extra JSON output. Window close is asynchronous, so the smoke state could emit the same result on another frame. Mark completion and ignore subsequent smoke frames; retain strict single-object parsing and capture redacted stdout/stderr evidence. Requalify both platforms. No geometry assertion removed.
