@@ -10,6 +10,11 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argument = std::env::args().nth(1);
+    if argument.as_deref() == Some("--solidcraft-discover-check") {
+        if std::env::args().nth(2).is_some() { return Err("Unexpected discovery argument".into()); }
+        println!("{}", cli::check_once(connection::discover()?)?);
+        return Ok(());
+    }
     if argument.as_deref() == Some("--hello") {
         println!("Hello, world!");
         return Ok(());

@@ -32,11 +32,13 @@ impl Smoke {
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
+                view.manual_connection = true;
                 view.port = "1".into();
                 view.token_file = std::env::temp_dir().to_string_lossy().into_owned();
                 Kind::Connection
             }
             Mode::ModelSmoke { config, input } => {
+                view.manual_connection = true;
                 view.port = config.port.to_string();
                 view.token_file = config.token_file.to_string_lossy().into_owned();
                 view.editor.python = input.python.to_string_lossy().into_owned();
