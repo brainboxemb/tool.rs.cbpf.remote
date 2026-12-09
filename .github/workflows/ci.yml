@@ -1,78 +1,29 @@
+# Temporary I019 environment probe; never merge this workflow.
 name: CI
-
 on:
-  push:
-    branches: [main, dev]
   pull_request:
-    branches: [main, dev]
-  workflow_dispatch:
-
+    branches: [dev]
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  plan:
+  prepared-environment:
+    if: github.head_ref == 'issue/48-i019-prepared-environment'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      binding: ${{ steps.plan.outputs.binding }}
+    timeout-minutes: 10
+    env:
+      CAD_IMAGE: ghcr.io/brainboxemb/cad-solidcraft:v0.3.13
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install CI module
-        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
-      - name: Resolve verification scope
-        id: plan
-        run: python -m cbpf_remote_ci --ci --plan
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: build-plan
-          path: build-evidence/
-          if-no-files-found: warn
-  build:
-    needs: plan
-    if: needs.plan.outputs.matrix != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install build modules
-        run: python -m pip install ./modules/build ./modules/verification ./modules/ci
-      - name: Build and verify
-        env:
-          CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
-        run: python -m cbpf_remote_ci --ci
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cbpf-remote-${{ matrix.os }}
-          path: |
-            ${{ matrix.binary }}
-            build-evidence/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: failed-checks-${{ matrix.os }}
-          path: build-evidence/
-          if-no-files-found: ignore
+      - name: Pull released CAD environment
+        run: time -p docker pull "$CAD_IMAGE"
+      - name: Record actual environment
+        run: |
+          docker image inspect "$CAD_IMAGE" --format '{{json .RepoDigests}} {{.Size}}'
+          time -p docker run --rm "$CAD_IMAGE" python -c 'import os, shutil, sys, yaml, pathlib, subprocess; print("Python:", sys.version, "PyYAML:", yaml.__version__); print("SolidCraft:", os.getenv("SOLIDCRAFT_VERSION")); print("Executables:", {n: shutil.which(n) for n in ("solidcraft", "solidcraft-cli", "cargo", "rustc", "Xvfb", "xvfb-run", "xauth", "gcc", "pkg-config")}); p=pathlib.Path("/opt/solidcraft/bin/solidcraft"); print("Desktop present:", p.is_file()); print(subprocess.run(["ldd",str(p)],capture_output=True,text=True).stdout if p.is_file() else "No desktop binary")'
+      - name: Run existing Python tooling tests from source
+        run: |
+          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/ci/tests
+          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/build/tests
+          time -p docker run --rm -v "$GITHUB_WORKSPACE:/work:ro" -w /work -e PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src "$CAD_IMAGE" python -m unittest discover -s modules/verification/tests
