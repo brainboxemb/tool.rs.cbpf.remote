@@ -24,6 +24,7 @@ Write a report after every work session. A report records results, not intended 
 | [I008-02](I008-02.md) | DEV, docs-only and focused verification passed |
 | [I009-01](I009-01.md) | GUI CAD worker and diagnostics; final PR and DEV passed |
 | [I010-01](I010-01.md) | Python execution investigation preparation; implementation pending |
+| [I010-02](I010-02.md) | Python reference, Runtime decision and DEV acceptance |
 
 ## Report format
 
