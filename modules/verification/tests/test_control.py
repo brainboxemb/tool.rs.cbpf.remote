@@ -4,13 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from buildctl.control import ReferenceRefused, reference_call, retain_desktop_failure
+from cbpf_remote_verification.control import ReferenceRefused, reference_call, retain_desktop_failure
 
 
 class ReferenceTests(unittest.TestCase):
     token = "0123456789abcdef0123456789abcdef"
 
-    @patch("buildctl.control.socket.create_connection")
+    @patch("cbpf_remote_verification.control.socket.create_connection")
     def test_reference_deadline_and_single_request(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
@@ -22,7 +22,7 @@ class ReferenceTests(unittest.TestCase):
         sock.sendall.assert_called_once()
         self.assertEqual(json.loads(sock.sendall.call_args.args[0])["method"], "document.revision")
 
-    @patch("buildctl.control.socket.create_connection")
+    @patch("cbpf_remote_verification.control.socket.create_connection")
     def test_timeout_does_not_retry_write(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
@@ -32,7 +32,7 @@ class ReferenceTests(unittest.TestCase):
         sock.sendall.assert_called_once()
         connect.assert_called_once()
 
-    @patch("buildctl.control.socket.create_connection")
+    @patch("cbpf_remote_verification.control.socket.create_connection")
     def test_refusal_requires_matching_id_and_explicit_error(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
@@ -50,7 +50,7 @@ class ReferenceTests(unittest.TestCase):
             root = Path(directory)
             log = root / "desktop.log"
             log.write_text(f"startup\n{self.token.upper()}\nengine busy\n", encoding="utf-8")
-            with patch("buildctl.control.EVIDENCE", root):
+            with patch("cbpf_remote_verification.control.EVIDENCE", root):
                 retain_desktop_failure(log)
             retained = (root / "desktop-error.log").read_text(encoding="utf-8")
             self.assertIn("engine busy", retained)
