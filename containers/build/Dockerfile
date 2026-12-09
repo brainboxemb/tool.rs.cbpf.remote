@@ -6,6 +6,8 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH \
     CARGO_TARGET_DIR=/opt/remote-target \
+    CARGO_PROFILE_DEV_DEBUG=0 \
+    CARGO_PROFILE_TEST_DEBUG=0 \
     PYTHONPATH=/work/modules/ci/src:/work/modules/build/src:/work/modules/verification/src \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -18,6 +20,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
     && rustc --version && cargo --version
+
+# CI checks need debug assertions, not hundreds of MB of debugger symbols.
+# Local Cargo development outside this image keeps its normal debug profile.
 
 # Use the same path for the real workspace. Only manifest/lock inputs enter
 # this layer. The dummy local targets are removed before the image is usable.
