@@ -29,17 +29,40 @@ Write a report after every work session. A report records results, not intended 
 | [I011-02](I011-02.md) | Reconstructed previous consumer preparation and session deviation |
 | [I011-03](I011-03.md) | Actual CBPF geometry on both platforms; merged, DEV pending |
 | [I011-04](I011-04.md) | Final DEV acceptance passed on both platforms |
-
 | [I012-01](I012-01.md) | Minimal editor focused verification passed; final test package pending |
+
+| [I012-02](I012-02.md) | Dated review correction and automated acceptance evidence |
 
 ## Report format
 
-Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
+Preserve previous reports. Add dated corrections with the evidence that changed. Keep the summary to five lines; use plain engineering English.
 
-- Date, requested work time, observed UTC start/end, measured active time or unknown; explain any shortfall if known.
-- Work completed, issue, PR and commit.
-- Tests: exact commands, platform, result, failed or skipped checks.
-- Performance: previous and current cold/warm build, tests, setup, smoke, upload, total CI time; state cache and runner conditions. Mark missing measurements.
-- Failures and corrections, including local failures/retries if known, expected negative tests and cancelled runs. State what cannot be reconstructed.
-- Integration: merged commit and CI result, or explicitly pending.
-- Remaining work and next action.
+| Section | Required content |
+| --- | --- |
+| Summary | Result, integration status, blocker and next action |
+| Session | Requested duration, UTC start/end or known bounds, active time or unknown, shortfall/overrun if known |
+| Work completed | Change, issue, PR, actual changes |
+| Tests | Commands or reference, platform, pass/fail/skip, scope |
+| Performance | Comparable scope, cache state, compilation total, test and job duration; explicit missing measurements |
+| Failures and corrections | Failed, cancelled, retried and untested checks; no invented causes |
+| Integration | Tested checkout, PR/merge/DEV evidence or pending |
+| Next action | Concrete remaining work |
+| References | Exact commands, commits, CI links, artifact identities where relevant |
+
+### Timing names
+
+Use the same labels as CI. Historical names are retained in historical reports, not reused as vague headings.
+
+| CI label | Definition |
+| --- | --- |
+| Cold build / Existing-target build | Application Cargo build; target directory absent/present, not proof of cache hit |
+| Tests | Cargo test elapsed, includes test-harness compilation |
+| Runtime consumer build (historical) | Second Cargo build with Runtime feature and model profile; include in total compilation |
+| Runtime product tests (historical) | Cargo test with Runtime feature |
+| Runtime consumer execution | Process loading guest and running reference models against a stub |
+| Module tests | Sum of three Python unittest commands |
+| Setup | First runner-version log to invocation of the CI module |
+| Artifact upload | Upload step start to artifact finalization |
+| Job span | First runner-version log to final job log; excludes queue, includes setup and upload |
+
+Report cache restore/save separately when measured. Do not add a nested fixture duration to its constituent steps. Compare like scope/platform/profile/cache. Single samples are observations, not proof of speedup. Report total compilation time across distinct build commands; do not hide duplicate work. Use explicit skipped/not measured entries. Update these definitions together with changed CI labels.

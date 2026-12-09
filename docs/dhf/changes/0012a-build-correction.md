@@ -1,0 +1,42 @@
+# I012a — Efficient application builds and clear reports (#30)
+
+## Goal
+
+Reduce development feedback time without changing product behavior. Preserve the verified I012 Windows package and manual acceptance checkpoint (#28). No I013 work.
+
+## Baseline
+
+I012 final acceptance 48270659695 compiled the application twice: 235.277 s Linux and 377.048 s Windows (sum of build commands, not job wall time). No hosted Cargo target cache. I012 focused run 48267621948 has a different scope from I011 full acceptance; see the dated review correction. The Runtime must remain reusable between model runs.
+
+## Design
+
+1. Select the application configuration before executing any build. When runtime is selected, build the executable and reference example in one Cargo invocation, run the matching Rust tests, and use that executable for CLI, GUI, CAD, packaging and performance. The runtime task verifies the already built consumer; it does not compile another application. Feature-off tests remain available in separate explicit build/test runs. Retain all existing integration tests; do not silently drop them.
+2. Adopt one workspace with apps/remote and crates/{control,model-execution,core,ui}. Keep one lock and target directory. Control owns protocol and socket; model-execution owns the Forge Runtime and a neutral callback interface; core owns coordination, CAD authorization and worker lifecycle; UI depends on core and owns editor state. The thin application depends on UI/core. No GUI in control/model-execution and no Forge Runtime types in control. Start with meaningful boundaries, not one crate per file. Use Cargo metadata to verify dependency direction and determine affected package tests. Changes to shared contracts rebuild consumers; GUI-only edits must reuse unchanged control and execution libraries with a matching cache.
+3. Compare the current optimized profile to a dev profile with reduced debug information and package-level dependency optimization, as in SolidCraft v0.57.0. Measure build, link and Runtime initialization before selecting a permanent profile. Do not copy upstream infrastructure. Use standard Swatinem/rust-cache with explicit configuration keys and success-only saving; report restoration, saving and actual reuse across runs. Keep no custom cache or workspace lock.
+4. Keep focused checks on Linux and stub CAD. Explicitly select actual desktop/Windows only when required. For this migration retain a final both-platform check of all changed paths; do not re-run the full acceptance merely for a report edit.
+5. Apply the nine-point I012-01 review through a dated correction, fixed table index, corrected Windows instructions, targeted file/package tests and consistent concise report guidance. Preserve historical reports. Reports alone must not trigger product builds.
+
+## Implementation and verification order
+
+First eliminate duplicate builds with the existing profile, keeping architecture and flags unchanged to isolate the effect. Test the build selection, same executable reuse and dependency policy. Then extract crates, test their dependency boundaries and independent control tests. Measure profile variants separately; introduce standard cache and demonstrate cold and restored-cache runs with one small GUI edit. Record actual rebuilt crate names and total wall time. Use the existing module-based CI entrypoint; no new controller.
+
+## Proposed targets (not achieved results)
+
+| Measurement | Target |
+| --- | --- |
+| Application compile commands per selected build | 1 |
+| Cold Runtime-enabled Linux compile, same scope/profile | Below previous combined 235.277 s; measure actual |
+| Warm unchanged application build | <= 5 s |
+| Warm GUI-only source edit, including relink | <= 15 s Linux; no control or execution recompilation |
+| Focused cached Linux build/test job | <= 60 s excluding queue; report cache overhead |
+| Runtime initialization | No material regression against I012; measure comparable samples |
+
+Targets are provisional engineering goals, not a basis for suppressing failed evidence. Measure repeated samples and report limitations. Explicit model verification may add guest preparation and execution time; do not confuse this with compile time.
+
+## Integration
+
+Separate branch based on qualified I012 head 5294f99 while manual acceptance is pending. Do not merge correction before I012 integration. Preserve artifact 16267198017 and exact package hash. No release or manual acceptance claim. If a target is missed, retain the evidence and explain why before declaring the correction complete.
+
+## References
+
+[SolidCraft workspace](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/Cargo.toml), [layers](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/docs/layers.md), [affected packages](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/scripts/ci/affected.py), [CI](https://github.com/tangency-labs/solidcraft/blob/v0.57.0/.github/workflows/ci.yml). See issue #30 for review and baseline.

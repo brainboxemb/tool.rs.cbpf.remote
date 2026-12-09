@@ -14,11 +14,12 @@
 | I010 | [Python execution investigation](dhf/changes/0010-python-execution.md) | Measure feasibility and cost of executing a small Python model |
 | I011 | [CBPF integration](dhf/changes/0011-cbpf-runtime.md) | First prove the pinned Runtime with a stub; then generate and independently verify a CBPF model in SolidCraft |
 | I012 | [Model editor and first manual test](dhf/changes/0012-model-editor.md) | Open and edit a simple CBPF model, run it against SolidCraft, display result/errors; provide a Windows test build with the matching guest and instructions |
+| I012a | [Efficient application builds and clear reports](dhf/changes/0012a-build-correction.md) | One selected build, independent crates, cache reuse, measured development feedback; preserve manual checkpoint |
 | I013 | Parameters | Edit and apply parameters |
 | I014 | Sandbox | Enforce agreed file and execution permissions |
 | I015 | Assistant | Integrate the agreed agent workflow |
 
-I001–I010 are completed integration steps. I011–I015 are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.
+I001–I011 are complete. I012 automated acceptance passed; manual test and integration are pending. I012a corrects build and reporting before I013. Later steps are planned scopes, not completed features. Define the individual change and acceptance criteria before implementation. Later steps may be split after investigation. Start the next branch after merge; do not wait idle for DEV CI. Record the DEV result separately. Do not copy the existing application or runtime wholesale.
 
 ## First maintainer test
 
