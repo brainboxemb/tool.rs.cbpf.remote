@@ -1,9 +1,7 @@
-mod connection;
-mod gui;
-mod solidcraft;
+use cbpf_remote_core::connection;
+use cbpf_remote_ui as gui;
 #[cfg(feature = "model-runtime")]
-mod model_runtime;
-
+use cbpf_remote_ui::editor;
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -40,15 +38,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     #[cfg(feature = "model-runtime")]
-    if argument.as_deref() == Some("--solidcraft-model") {
+    if matches!(argument.as_deref(), Some("--solidcraft-model" | "--solidcraft-models")) {
         let mut args = std::env::args_os().skip(2);
         let port = args.next().ok_or("Missing control port")?.into_string()
             .map_err(|_| "Invalid port")?.parse::<u16>()?;
         let token_file = PathBuf::from(args.next().ok_or("Missing token file")?);
         let directory = PathBuf::from(args.next().ok_or("Missing guest directory")?);
+        let multiple = argument.as_deref() == Some("--solidcraft-models");
+        let sources = if multiple {
+            let mut editor = editor::Editor::default();
+            let mut sources = Vec::new();
+            for _ in 0..2 {
+                let path = PathBuf::from(args.next().ok_or("Missing source file")?);
+                editor.open(&path, true)?;
+                sources.push(editor.snapshot()?);
+            }
+            sources
+        } else {
+            vec![cbpf_remote_core::FIXED_SOURCE.into()]
+        };
         if args.next().is_some() { return Err("Unexpected model argument".into()); }
-        match connection::model_once(connection::Config { port, token_file }, directory) {
-            Ok(result) => println!("{result}"),
+        match connection::model_runs(connection::Config { port, token_file }, directory, sources) {
+            Ok(mut result) => {
+                if multiple { println!("{}", serde_json::Value::Array(result)); }
+                else { println!("{}", result.remove(0)); }
+            },
             Err(error) => { eprintln!("{error}"); std::process::exit(1); }
         }
         return Ok(());

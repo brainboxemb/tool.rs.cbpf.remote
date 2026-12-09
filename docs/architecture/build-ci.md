@@ -4,7 +4,7 @@
 
 Develop Remote without waiting for unrelated builds. Use one build environment locally and on GitHub Actions. Run the tests needed for the change; keep deliberate performance experiments separate.
 
-Status: I005 design, implementation in I006, module and platform alignment in I008. See [build instructions](../build.md) for executable commands.
+Status: I005/I006 design and implementation, I008 module/platform alignment, I012a application crates and build correction (draft). See [build instructions](../build.md) for executable commands.
 
 ## 1. Files and responsibilities
 
@@ -23,7 +23,7 @@ Status: I005 design, implementation in I006, module and platform alignment in I0
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
 
-Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
+Use three project-specific Python packages and one Cargo workspace. See [application crates](application-crates.md) for enforced Rust package boundaries. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
 ### Existing repositories
 
@@ -33,7 +33,7 @@ Use three project-specific Python packages and one Cargo workspace. Verification
 | CBPF catalog, EXP | Branches, dependencies, roots and execution settings | Branch, modules, models, tasks and verification level |
 | Remote | Branches, settings, task order and policy | Branch, modules and tasks |
 
-Reuse the naming and separation. Remote does not need catalog model selection, native worker pools or step-replay machinery. Comparison based on root configurations inspected on 2026-12-08.
+Reuse the naming and separation. Remote does not need catalog model selection, CAD worker pools or step-replay machinery. Comparison based on root configurations inspected on 2026-12-08.
 
 ## 2. Tasks
 
@@ -46,7 +46,7 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 | control | Start one SolidCraft desktop; I003 connection and I004 geometry checks | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
 
-Run selected tasks in this order. The runtime task adds the opt-in example build; ordinary builds remain engine-free. Build once. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
+The root task order runs optional performance checks immediately after build and before executable verification. A failed performance check blocks subsequent checks because source restoration is unproven. The planner selects one configuration: ordinary or Runtime-enabled. Build the selected application and, if selected, the reference example in one Cargo command, then reuse the executable for every selected check. The runtime task only executes the compiled example. Ordinary feature-off builds remain available explicitly. Reuse the target directory. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
 Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
@@ -62,7 +62,7 @@ tasks: [build, test, control]
 platforms: [linux]
 ```
 
-The root ci.yml defines minimum checks using an explicit path-to-task map. Known Rust source and tests use build/test, including existing TCP stub tests. The GUI entrypoint also selects gui. Unknown paths or unavailable change evidence retain the conservative full product scope. Use the union for mixed changes. Missing reliable path evidence means full product checks, not a documentation-only assumption.
+The root ci.yml defines minimum checks using an explicit path-to-task map. Known Rust source uses build/test and package ownership plus reverse dependencies from Cargo metadata, including TCP stub tests. The build configuration is independent of the runtime verification task: GUI-only edits use the editor executable without guest execution. The GUI entrypoint also selects gui. Unknown paths or unavailable change evidence retain the conservative full product scope. Use the union for mixed changes. Missing reliable path evidence means full product checks, not a documentation-only assumption.
 
 | Change or event | Required tasks |
 | --- | --- |
@@ -73,8 +73,9 @@ The root ci.yml defines minimum checks using an explicit path-to-task map. Known
 | CAD communication | build, test (TCP stubs) |
 | Runtime consumer or adapter | build, test, runtime |
 | Shared GUI entry point | build, test, gui |
-| Unknown product impact | build, test, gui, control |
-| Build tooling, dependencies or CI policy | build, test, gui, control, performance |
+| Unknown product impact | build, test, runtime, gui, control |
+| Build tooling, dependencies or CI policy on temporary PR | build, test, runtime; explicit additional checks for final acceptance |
+| DEV build infrastructure integration | All six tasks on both platforms |
 | DEV product push | Required checks for changed paths; ignore stale build.yml |
 | PR to main / main product push | All six tasks |
 | Explicit full run | All six tasks |
@@ -85,7 +86,7 @@ A matching build.yml may add tasks and platforms but cannot remove required chec
 
 Linux is the ordinary development platform. The existing Rust mock TCP servers verify the real protocol, authentication, request sequence, threading and error paths without downloading SolidCraft. Select control explicitly when geometry evidence is required. No stub result constitutes CAD geometry acceptance.
 
-Windows-specific source, tooling/dependency changes, unknown change evidence, stable promotion and manual full runs add Windows. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
+Windows-specific source, DEV infrastructure integration, unknown change evidence, stable promotion and manual full runs add Windows. Temporary tooling PRs develop on Linux first. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
 
 ## 4. Local and hosted execution
 
@@ -122,7 +123,7 @@ Reports never trigger product qualification by themselves. A report-only commit 
 
 Record checkout SHA, base/event, selected tasks, selection reason, platform, toolchain, dependency versions, task result and elapsed time. Record skipped and blocked checks explicitly. Use existing build-evidence directory and upload available logs on failure. Include the executable only if built. Retain the independent CAD measurement for control runs.
 
-A benchmark report includes initial target/cache state, cold or existing-target build, warm build, source-edit and restored-source build, setup, tests, upload and job time where measured. Compare like with like. No invented measurements or performance pass claim without a defined limit. Aim for a warm development build within five minutes.
+A benchmark report includes initial target/cache state, cold or existing-target build, warm build, source-edit and restored-source build, setup, tests, upload and job time where measured. Compare like with like. No invented measurements or performance pass claim without a defined limit. See I012a for explicit warm build and GUI-edit targets.
 
 ## 7. Implementation acceptance for I006
 
@@ -135,7 +136,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | GUI-only or CAD-only change | GUI smoke or stub tests respectively, real CAD only when explicitly selected |
 | Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
-| Build configuration change | All required tasks and performance |
+| Build configuration change | Focused development; full DEV integration and explicit final acceptance |
 | Stable promotion | All six tasks |
 | Failed build | Dependent tasks blocked; evidence retained; run fails |
 | Failed performance rebuild | Source restored; failure recorded |
@@ -145,4 +146,8 @@ I006 and I008 reports record implementation evidence. Platform selection and mod
 
 ## 8. Out of scope
 
-Product features, release packaging, new dependency or cache architecture, automatic rollback, catalog or library migration.
+Product features, release promotion, custom build/cache infrastructure, automatic rollback, catalog or library migration.
+
+## Cargo cache
+
+The hosted build uses Swatinem/rust-cache for selected product builds, keyed by configuration, target directory, root Cargo.toml hash and the action's standard compiler/OS/dependency key. Failed jobs do not save. Retain the action's default dependency-only cache: all five workspace packages rebuilt after fresh checkout even when workspace caching was enabled. Avoid persisting those ineffective outputs; existing cache hits may still include the old workspace files until a new key is populated. Report exact cache hit and actual rebuilt packages, not just target presence. In run 48282088991, the cache restored 205 external units; all five local packages still rebuilt on the fresh checkout. Same-target UI edits reuse the independent libraries. Cross-PR cache sharing is not established by two runs on the same PR; DEV populates the base-branch cache after integration. No cache is restored for documentation-only planning.

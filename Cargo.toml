@@ -1,34 +1,50 @@
-[package]
-name = "cbpf-remote"
+[workspace]
+resolver = "3"
+members = ["apps/remote", "crates/control", "crates/model-execution", "crates/core", "crates/ui"]
+default-members = ["apps/remote"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dependencies]
-eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-
+[workspace.dependencies]
 serde_json = "=1.0.154"
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+forge_runtime = { package = "forge-wasmtime-probe", git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git", rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797", default-features = false, features = ["execution"] }
+cbpf-remote-control = { path = "crates/control" }
+cbpf-remote-model-execution = { path = "crates/model-execution" }
+cbpf-remote-core = { path = "crates/core" }
+cbpf-remote-ui = { path = "crates/ui" }
 
-[workspace]
-resolver = "3"
+# Optimize external dependencies, not every application edit.
+# I012a candidate: compare measured initialization and build time before acceptance.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
 
-[features]
-model-runtime = ["dep:forge_runtime"]
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
 
-[dependencies.forge_runtime]
-package = "forge-wasmtime-probe"
-git = "https://github.com/brainboxemb/lib.rs.cad.forge.runtime.git"
-rev = "dbab968bc8585b8cf6a42dfb6933fabbd8b1f797"
-default-features = false
-features = ["execution"]
-optional = true
+# Macro parsing is build-time work. The wildcard would otherwise override
+# Cargo's default build-script/proc-macro optimization settings.
+[profile.dev.package."syn:2.0.119"]
+opt-level = 0
 
-[[example]]
-name = "runtime_consumer"
-required-features = ["model-runtime"]
+[profile.dev.package."syn:3.0.10"]
+opt-level = 0
 
-# Match the upstream Runtime host optimization principle. Ordinary debug is unchanged.
-[profile.model]
-inherits = "dev"
+# Retain optimization in the Runtime and its compiler boundary.
+[profile.dev.package.forge-wasmtime-probe]
 opt-level = 2
-debug = 0
+
+[profile.dev.package.wasmtime]
+opt-level = 2
+
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+

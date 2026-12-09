@@ -1,0 +1,16 @@
+[package]
+name = "cbpf-remote-model-execution"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+forge_runtime = { workspace = true, optional = true }
+
+[features]
+model-runtime = ["dep:forge_runtime"]
+
+[[example]]
+name = "runtime_consumer"
+required-features = ["model-runtime"]

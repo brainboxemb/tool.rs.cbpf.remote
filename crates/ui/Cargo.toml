@@ -1,0 +1,12 @@
+[package]
+name = "cbpf-remote-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+eframe.workspace = true
+cbpf-remote-core.workspace = true
+
+[features]
+model-runtime = ["cbpf-remote-core/model-runtime"]
