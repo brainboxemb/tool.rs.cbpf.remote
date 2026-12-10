@@ -73,6 +73,9 @@ class ReportTests(unittest.TestCase):
             write("linked-callbacks.json", callbacks)
             write("linked-booleans.json", {name: {"reference_equal": True, "calls": 2}
                                            for name in ("cut", "join", "intersect")})
+            write("linked-representative-models.json", {
+                name: {"reference_equal":True,"calls":count} for name,count in
+                (("parameter_box",6),("sketch_plate",5),("independent_bodies",2),("nested_components",15))})
             write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
                                            "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
                                            "recovery": {"reference_equal": True}})
@@ -80,7 +83,7 @@ class ReportTests(unittest.TestCase):
                                          "closed_desktop_refused": True, "original_geometry_preserved": True,
                                          "independent_revision_before": 1, "independent_revision_after": 1})
             absolute = model(24000, [-30,-20,20], [30,20,30])
-            absolute.update(no_system_python_path=True, invalid_source_refused=True, unsupported_operation_refused=True)
+            absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True)
             write("model-check.json", absolute)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -94,6 +97,19 @@ class ReportTests(unittest.TestCase):
             for name in ("cut", "join", "intersect"):
                 primitives[name]["native_calls"] = 2
             write("primitive-check.json", primitives)
+            representative = {}
+            for name,calls,count in (("parameter_box",6,1),("sketch_plate",5,0),("independent_bodies",2,2)):
+                item = model(1, [0,0,0], [1,1,1])
+                item["native_calls"] = calls
+                item["measurement"]["body_count"] = count
+                item["measurement"]["bodies"] = item["measurement"]["bodies"] * count
+                representative[name] = item
+            representative["parameter_box"]["parameter_table"] = {"parameters":[{"name":n,"value":v} for n,v in
+                (("width_mm",60),("wall_mm",3),("inner_mm",54),("height_mm",10),("scale_ratio",2))]}
+            representative["sketch_plate"]["sketches"] = [{"name":"Plate","profiles":3}]
+            representative["flex_bench_dog"] = model(11711.40681062187, [-11,-11,-20], [11,11,20])
+            representative["flex_bench_dog"]["native_calls"] = 40
+            write("representative-models.json", representative)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -108,11 +124,11 @@ class ReportTests(unittest.TestCase):
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
                           "linked_refusal_timeout_and_recovery",
-                          "linked_box_boolean_callbacks"]
+                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 26)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 29)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

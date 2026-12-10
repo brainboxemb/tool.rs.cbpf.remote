@@ -73,7 +73,7 @@ impl NewDocument {
         &self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
     ) -> Result<Value, String> {
         let measured = command(client, "inspect.measure", json!({}), Some(self.id.as_str()), deadline, stop, false)?;
-        let bodies = measured["bodies"].as_array().filter(|bodies| !bodies.is_empty())
+        let bodies = measured["bodies"].as_array()
             .ok_or("Missing measured bodies")?;
         if measured["body_count"].as_u64() != Some(bodies.len() as u64) {
             return Err("Inconsistent measured body inventory".into());

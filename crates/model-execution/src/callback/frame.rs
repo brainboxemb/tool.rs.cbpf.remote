@@ -6,9 +6,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 
-pub(super) const FRAME_LIMIT: usize = 4096;
-pub(super) const MAX_CALLS: u64 = 8;
-const TOTAL_LIMIT: usize = FRAME_LIMIT * (MAX_CALLS as usize + 1);
+pub(super) const FRAME_LIMIT: usize = 2 * 1024 * 1024;
+const TOTAL_LIMIT: usize = 64 * 1024 * 1024;
 
 pub(super) type Fault = (FailureKind, String);
 pub(super) type Message = Result<Option<Value>, Fault>;
@@ -20,7 +19,7 @@ pub(super) fn protocol(message: impl Into<String>) -> Fault {
 pub(super) fn read_frames(
     pipe: impl Read + Send + 'static,
 ) -> std::io::Result<(Receiver<Message>, JoinHandle<()>)> {
-    let (sender, receiver) = mpsc::channel();
+    let (sender, receiver) = mpsc::sync_channel(1);
     let worker = thread::Builder::new().spawn(move || {
         let mut pipe = BufReader::new(pipe);
         let mut total = 0;

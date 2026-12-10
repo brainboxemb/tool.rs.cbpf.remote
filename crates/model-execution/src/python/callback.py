@@ -7,6 +7,7 @@ import traceback
 wire_out = sys.stdout.buffer
 wire_in = sys.stdin.buffer
 sequence = 0
+FRAME_LIMIT = 2 * 1024 * 1024
 
 
 def send(frame):
@@ -18,8 +19,8 @@ def call(name, arguments):
     global sequence
     sequence += 1
     send({"kind": "call", "id": sequence, "command": name, "params": json.loads(arguments)})
-    line = wire_in.readline(4097)
-    if len(line) > 4096 or not line.endswith(b"\n"):
+    line = wire_in.readline(FRAME_LIMIT + 1)
+    if len(line) > FRAME_LIMIT or not line.endswith(b"\n"):
         raise RuntimeError("invalid callback response framing")
     response = json.loads(line)
     if (set(response) != {"id", "ok", "result"} or response["id"] != sequence

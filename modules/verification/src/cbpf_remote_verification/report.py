@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier in ("PY-010", "CAD-010", "CAD-011"):
+        return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
         return "I030"
     if identifier in ("CAD-003", "CAD-004", "CAD-005"):
@@ -180,10 +182,10 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          control.get("independent_revision_before") == control.get("independent_revision_after") and
          tasks.get("control", {}).get("status") == "passed", "control-check.json", "control")
     model = read("model-check.json")
-    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and unsupported source refused; previous documents unchanged.",
+    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and missing model source refused; previous documents unchanged.",
          model, geometry_matches(model, 24000, [-30,-20,20], [30,20,30], .001, .001) and
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
-             "source_file_unchanged", "invalid_source_refused", "unsupported_operation_refused", "new_tab_active")),
+             "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "new_tab_active")),
          "model-check.json", "control")
 
     primitives = read("primitive-check.json")
@@ -209,6 +211,37 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
         case(identifier, f"{name}: two native callbacks; one closed body; volume {volume} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
+
+    linked = read("linked-representative-models.json")
+    case("PY-010", "Representative parameter, sketch, multi-body and nested component models match their pinned callback sequences, including more than eight calls.",
+         linked, all(linked.get(name, {}).get("reference_equal") is True
+                     and linked.get(name, {}).get("calls") == count
+                     for name, count in (("parameter_box",6),("sketch_plate",5),("independent_bodies",2),("nested_components",15))),
+         "linked-representative-models.json", "test")
+    models = read("representative-models.json")
+    def model_completed(name, calls, bodies):
+        item = models.get(name, {})
+        geometry = item.get("independent_measurement", {})
+        return (isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
+                and item.get("design", {}).get("backend") == "solidcraft"
+                and geometry.get("body_count") == bodies and item.get("measurement") == geometry
+                and all(item.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
+    parameter_rows = models.get("parameter_box", {}).get("parameter_table", {}).get("parameters", [])
+    sketch_rows = models.get("sketch_plate", {}).get("sketches", [])
+    case("CAD-010", "Run representative parameter, sketch-only and multi-body models through the unchanged CBPF library and document-targeted transport.",
+         models, all(model_completed(*args) for args in (("parameter_box",6,1),("sketch_plate",5,0),("independent_bodies",2,2)))
+         and {row.get("name"):row.get("value") for row in parameter_rows} ==
+             {"width_mm":60,"wall_mm":3,"inner_mm":54,"height_mm":10,"scale_ratio":2}
+         and any(row.get("name") == "Plate" and row.get("profiles") == 3 for row in sketch_rows),
+         "representative-models.json", "control")
+
+    dog = models.get("flex_bench_dog", {})
+    dog_calls = dog.get("native_calls", 0)
+    case("CAD-011", "Maintainer's standalone FlexBenchDog source: more than eight callbacks; one closed body; catalog nominal bounds and volume; existing documents and source preserved.",
+         dog, isinstance(dog_calls, int) and dog_calls > 8 and
+         geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
+         all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
+         "representative-models.json", "control")
 
     gui = read("gui-model-check.json")
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",
@@ -270,7 +303,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
                       "linked_refusal_timeout_and_recovery",
-                      "linked_box_boolean_callbacks"}
+                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,

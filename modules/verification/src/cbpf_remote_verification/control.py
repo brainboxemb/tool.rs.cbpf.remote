@@ -134,14 +134,16 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     with tempfile.TemporaryDirectory(prefix="cbpf-invalid-") as directory:
         for name, source, expected in (
             ("invalid.py", "from cbpf import Box\nmodel = Box(", b"Runtime"),
-            ("unsupported.py", (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8"),
-             b"unsupported native command: parameters.add"),
+            ("missing-model.py", "from cbpf import Box\n# No model yet\n",
+             b"Create a Shape, Shape2D or Sketch object"),
         ):
             path = Path(directory) / name
             path.write_text(source, encoding="utf-8")
             denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
                                     env=app_env, cwd=cwd)
             assert denied.returncode != 0 and expected in denied.stderr, denied.stderr
+            assert b"No CAD document was created." in denied.stderr
+            assert b"partial new tab" not in denied.stderr
             assert token.encode() not in denied.stderr
             assert execute("document.list", {}) == inventory
             for document, geometry in previous.items():
@@ -181,7 +183,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     observed.update(independent_measurement=geometry, original_preserved=True,
                     source_file_unchanged=True, previous_documents_preserved=True, invalid_source_refused=True,
                     no_system_python_path=True,
-                    unsupported_operation_refused=True, new_tab_active=True)
+                    missing_model_refused=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
@@ -267,6 +269,72 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             # Retain earlier successful cases even if a later case fails.
             (EVIDENCE / "primitive-check.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
             print("MODEL_GEOMETRY_EVIDENCE", name, json.dumps(observed), flush=True)
+
+
+def check_representative_models(port: int, token: str, binary: Path, token_file: Path,
+                                cbpf_source: Path, original: str, before: dict,
+                                app_env: dict, cwd: Path) -> None:
+    """Check the execution boundary, not the CBPF geometry algorithm."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    results = {}
+    args = [str(binary), "--run-model", str(port), str(token_file)]
+    for name, calls, count in (("parameter_box", 6, 1),
+                               ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
+                               ("flex_bench_dog", None, 1)):
+        path = (Path(__file__).resolve().parents[2] / "fixtures" / "flex_bench_dog.py"
+                if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
+        saved = path.read_bytes()
+        inventory = execute("document.list", {})
+        previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
+                    for row in inventory["documents"]}
+        result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
+                          capture_output=True, timeout=45, env=app_env, cwd=cwd)
+        observed = json.loads(result.stdout)
+        target = observed["document_id"]
+        after = execute("document.list", {})
+        assert target not in previous
+        assert {row["document_id"] for row in after["documents"]} == set(previous) | {target}
+        assert after["active_document_id"] == target
+        assert next(row for row in after["documents"] if row["document_id"] == target)["path"] is None
+        geometry = execute("inspect.measure", {}, target)
+        assert observed["measurement"] == geometry and geometry["body_count"] == count
+        # A recorded connector fixture and a real CAD session can return
+        # different topology information. Exact fixture parity is tested
+        # separately in Rust; the real integration checks the actual result.
+        print("REPRESENTATIVE_MODEL_RAW", name, json.dumps(observed), flush=True)
+        assert observed["design"]["backend"] == "solidcraft", observed
+        assert observed["native_calls"] > (8 if calls is None else 0), observed
+        assert path.read_bytes() == saved
+        for document, measurement in previous.items():
+            assert execute("inspect.measure", {}, document) == measurement
+        execute("document.activate", {"document_id": original})
+        assert read_revision(port, token) == before
+        execute("document.activate", {"document_id": target})
+        if name == "parameter_box":
+            table = execute("parameters.list", {"filter":"user"}, target)
+            expected = {"width_mm": 60, "wall_mm": 3, "inner_mm": 54, "height_mm": 10, "scale_ratio": 2}
+            assert {row["name"]:row["value"] for row in table["parameters"]} == expected
+            observed["parameter_table"] = table
+        elif name == "sketch_plate":
+            inspected = execute("document.inspect", {}, target)
+            assert any(row["name"] == "Plate" and row["profiles"] == 3 for row in inspected["sketches"])
+            observed["sketches"] = inspected["sketches"]
+        elif name == "flex_bench_dog":
+            body = geometry["bodies"][0]
+            assert body["closed"] is True
+            assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
+        observed.update(independent_measurement=geometry, source_file_unchanged=True,
+                        previous_documents_preserved=True, new_tab_active=True)
+        results[name] = observed
+        (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        print("REPRESENTATIVE_MODEL_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
@@ -443,6 +511,7 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                     observed["model_check_completed"] = True
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
+                    check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     if gui_binary is not None:
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root)

@@ -150,3 +150,27 @@ fn linked_box_boolean_callbacks() {
     }
     evidence("linked-booleans", &Value::Object(observed));
 }
+
+#[test]
+fn linked_representative_model_callbacks() {
+    let mut observed = serde_json::Map::new();
+    for (name, count) in [("parameter_box", 6), ("sketch_plate", 5),
+                           ("independent_bodies", 2), ("nested_components", 15)] {
+        let (source, steps) = fixture_steps(name);
+        assert_eq!(steps.len(), count);
+        let mut calls = 0;
+        let result = run_linked_model(app(), &format!("{name}/model.py"), &source, BUDGET,
+            |command, params, _| {
+                let (request, response) = steps.get(calls).expect("Unexpected extra callback");
+                assert_eq!(request["command"].as_str(), Some(command));
+                assert!(equal(params, &request["params"]), "{params} != {}", request["params"]);
+                calls += 1;
+                Ok(response.clone())
+            }).unwrap();
+        assert_eq!(calls, count);
+        assert_eq!(result.value["backend"], "solidcraft");
+        observed.insert(name.into(), json!({"calls":calls,"reference_equal":true,
+            "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
+    }
+    evidence("linked-representative-models", &Value::Object(observed));
+}
