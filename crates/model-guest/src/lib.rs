@@ -58,6 +58,7 @@ pub extern "C" fn validate_source(seed:u32)->u32{
     let native=rustpython_stdlib::stdlib_module_defs(&builder.ctx);
     builder.add_native_modules(&native)
         .add_frozen_modules(rustpython_pylib::FROZEN_STDLIB)
+        .add_frozen_modules(include!(concat!(env!("OUT_DIR"), "/portable.rs")))
         .add_frozen_modules(rustpython_vm::py_freeze!(dir="../../../vendor/cbpf/src"))
         .build().enter(|vm|{
             PROGRESS.store(1,Ordering::Relaxed);

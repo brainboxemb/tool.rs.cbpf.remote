@@ -21,3 +21,5 @@ Use a minimal one-shot source buffer ABI: reserve exact byte length (128 KiB max
 ## Temporary qualification route
 
 The local tool environment has neither Cargo nor network access to acquire Rust. Use one temporary exact-branch CI lock-resolution operation with ordinary Cargo --workspace, retain generated Cargo.lock as evidence, then remove the bootstrap and qualify the committed lock. This operation is not permanent infrastructure or evidence of locked acceptance. No extra delivered executable or guest file is required by the target product; this stage uses a test-only guest artifact.
+
+The first actual zero-import guest compiled but failed during CBPF import because frozen contextlib eagerly imports os. The guest overlays the four exact-blob, previously qualified portable stdlib edits (contextlib, inspect, tokenize, fnmatch) from the earlier Forge runtime, without changing CBPF or adding host functions. Build script checks source hashes and unique anchors; this is a build-time source preparation, not a runtime dependency or an OS shim. Further compatibility is subject to the actual import/IR/denial tests.
