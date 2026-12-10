@@ -31,8 +31,8 @@ impl Draft {
 
     pub(super) fn entries(&self) -> &[String] { &self.entries }
 
-    pub(super) fn run_info(&self) -> Option<(u64,&str)> {
-        self.run.as_ref().map(|run|(run.id(),run.value()["kind"].as_str().unwrap_or("Run")))
+    pub(super) fn run_info(&self) -> Option<(u64,&'static str)> {
+        self.run.as_ref().map(|run|(run.id(),if run.value()["kind"]=="Apply"{"Apply"}else{"Run"}))
     }
     pub(super) fn add_run_result(&mut self, run:RunContext, question:&str) -> Result<(),String> {
         let previous=self.run.replace(run);

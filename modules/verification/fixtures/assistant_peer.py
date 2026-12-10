@@ -117,6 +117,20 @@ def main():
         cancel=read()
         assert cancel["method"]=="session/cancel" and cancel["params"]=={"sessionId":"fixture"}
         reply(fourth,{"stopReason":"end_turn"})
+        path.with_suffix(".context_cancelled").write_text("context cancelled",encoding="utf-8")
+        run_context=path.with_suffix(".run_context")
+        if run_context.is_file():
+            fifth=read()
+            assert fifth["method"]=="session/prompt"
+            params=fifth["params"]
+            assert set(params)=={"sessionId","prompt"} and params["sessionId"]=="fixture"
+            assert len(params["prompt"])==1 and params["prompt"][0]["type"]=="text"
+            text=params["prompt"][0]["text"]
+            assert text.startswith(prefix)
+            assert json.loads(text[len(prefix):])==json.loads(run_context.read_text(encoding="utf-8"))
+            update("agent_message_chunk",content={"type":"text","text":"Run context received"})
+            reply(fifth,{"stopReason":"end_turn"})
+            path.with_suffix(".run_context_verified").write_text("exact retained result received",encoding="utf-8")
     path.with_suffix(".complete").write_text("expected turns, config and cancel",encoding="utf-8")
     assert sys.stdin.buffer.read()==b""
 
