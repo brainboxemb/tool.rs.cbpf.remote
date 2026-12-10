@@ -16,6 +16,7 @@ import yaml
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .clipboard import WindowsClipboard, PASTE_TEXT, COPY_TEXT
 from .palette import differences
+from .linux_packages import install_packages
 
 
 def sha256(path: Path) -> str:
@@ -55,8 +56,7 @@ def prepare_gui(settings: dict, binary: Path, ci: bool):
                     raise ValueError("GUI test executable changed")
                 prepared = copy
             else:
-                subprocess.run(["sudo", "apt-get", "install", "-y", "--no-install-recommends",
-                                *settings["linux"]["packages"]], check=True)
+                install_packages(settings["linux"]["packages"])
             record("GUI setup", time.monotonic() - started)
         yield prepared
 

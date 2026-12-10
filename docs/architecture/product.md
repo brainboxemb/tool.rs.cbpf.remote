@@ -142,3 +142,7 @@ Do not restart the GUI, add another framework or optimize speculative infrastruc
 - [Current development plan](../plan.md)
 - [Build and CI architecture](build-ci.md)
 - [Rejected delivery design and required correction](../dhf/changes/0023-rustpython.md)
+
+### Retained Run context
+
+I039 adds explicit sharing of one selected completed Run or Apply observation from the existing Runs panel. The Assistant draft rechecks exact source and retained record before sending; its preview includes the selected bounded observation. Source and API selection remain separate. Result-only context does not bind source proposal authority or grant CAD access. Diagnostic text can contain local paths or source text; the preview is not a redaction guarantee. See [I039](../dhf/changes/0039-run-result-context.md).

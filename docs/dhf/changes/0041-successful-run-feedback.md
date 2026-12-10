@@ -22,3 +22,7 @@ Use the same real SolidCraft process; no additional fixture framework or depende
 
 ## Implementation checkpoint
 The second peer is separate from the original proposal peer and records only the exact synthetic fixture payload. The verifier derives the expected fixed-box result from independent SolidCraft measurement and parameter listing, using integral display values specific to this fixture. Actual diagnostic is compared with the recorded result; no general diagnostic redaction claim. Existing report case UI-015 remains, and UI-017 checks the feedback evidence separately.
+
+## Refreshed integration check
+
+The corrected I041 PR passed Linux and Windows on run 48597383837. Before merge, independent I040 changed the same verification module and temporary build selection, so the exact current DEV tree is integrated and rechecked. Retain the shared package installation helper and the exact I041 feedback checks; no changes to product behavior.
