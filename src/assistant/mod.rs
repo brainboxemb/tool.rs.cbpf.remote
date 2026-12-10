@@ -3,6 +3,10 @@
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
 pub mod wire;
+#[cfg(any(target_os="linux",windows))]
+pub mod connection;
+#[cfg(any(target_os="linux",windows))]
+mod transport;
 
 use serde_json::{Value, json};
 
