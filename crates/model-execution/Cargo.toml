@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+wasmtime = { version = "=48.0.10", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"], optional = true }
+getrandom = { version = "=0.4.3", optional = true }
 serde_json = "=1.0.154"
 rustpython-vm = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler", "host_env", "importlib", "encodings", "stdio"] }
 rustpython-stdlib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler"] }
@@ -22,4 +24,9 @@ rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, op
 windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Security_Cryptography"] }
 
 [features]
+wasm-validation = ["dep:wasmtime", "dep:getrandom"]
 embedded-python = ["rustpython-pylib/freeze-stdlib", "dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
+
+[[test]]
+name = "wasm_validation"
+required-features = ["wasm-validation"]
