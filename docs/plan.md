@@ -67,7 +67,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I037 | [Compare and accept source](dhf/changes/0037-apply-assistant-proposal.md) | Guarded local unsaved replacement and editor Undo/Redo; PR and permanent DEV qualified. |
 | I038 | [Reviewed source to SolidCraft](dhf/changes/0038-reviewed-model-run.md) | PR and permanent DEV passed; fixed reviewed source through ordinary Run and independent geometry checks. |
 | I039 | [Explicit retained Run context](dhf/changes/0039-run-result-context.md) | PR and permanent DEV passed; selected completed Run/Apply observation, explicit preview and no automatic sharing. |
-| I040 | [Hosted Linux setup](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/129) | Reuse existing bounded package-index recovery. |
+| I040 | [Hosted Linux setup](dhf/changes/0040-linux-gui-setup.md) | Existing bounded package-index recovery reused; PR and permanent DEV passed. |
 | I041 | [Successful Run feedback](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/131) | Verify actual CAD observation through the selected result-only peer context. |
 
 Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.

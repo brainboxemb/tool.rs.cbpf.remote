@@ -88,6 +88,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I039 | [Explicit retained Run context](0039-run-result-context.md) |
 
+| I040 | [Shared hosted Linux package setup](0040-linux-gui-setup.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

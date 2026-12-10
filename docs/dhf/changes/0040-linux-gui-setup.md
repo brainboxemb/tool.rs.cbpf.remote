@@ -23,3 +23,7 @@ The deterministic subprocess tests prove the bounded recovery path, not availabi
 
 ## Implementation checkpoint
 Initial plan run 48595267428 refused the temporary scope because product checks require build. Corrected the branch selection to include build and integrated qualified I039 before the next attempt; no change to the resolver or test expectations.
+
+## Integration
+
+PR #130 and permanent DEV passed both platforms. See [I040-01](../reports/I040-01.md) for the actual recovery observation and measured mirror delay.

@@ -122,6 +122,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I039-01](I039-01.md) | Explicit retained Run context; targeted Linux retry and permanent DEV passed |
 
+| [I040-01](I040-01.md) | Shared Linux package setup; PR and permanent DEV passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
