@@ -216,9 +216,8 @@ impl View {
     }
 
     fn project_descriptor(&self) -> Result<Option<PathBuf>, String> {
-        if self.editor.path().is_empty() { return Ok(None); }
-        let source = Path::new(self.editor.path()).canonicalize().map_err(|error| error.to_string())?;
-        crate::project::associated(&source, self.explorer.root())
+        let Some(source) = self.editor.identity() else { return Ok(None); };
+        crate::project::associated(source, self.explorer.root())
     }
 
     fn project_run_ready(&self) -> Result<(), String> {
@@ -230,8 +229,8 @@ impl View {
         if !project.settings.import_paths.is_empty() {
             return Err("Project import execution is not yet supported; no model was run".into());
         }
-        let source = Path::new(self.editor.path()).canonicalize().map_err(|error| error.to_string())?;
-        if project.entry()? != source { return Err("Select the project entry script before Run".into()); }
+        let source = self.editor.identity().ok_or("Project entry has no saved source identity")?;
+        if project.entry()?.as_path() != source { return Err("Select the project entry script before Run".into()); }
         Ok(())
     }
 
@@ -450,7 +449,7 @@ impl View {
                 });
             });
         });
-        let active = if self.editor.path().is_empty() { None } else { Path::new(self.editor.path()).canonicalize().ok() };
+        let active = self.editor.identity().map(Path::to_owned);
         let can_edit = self.can_edit(client);
         if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) { self.explorer_action(action, &ctx); }
         let expanded = self.dock.expanded;
