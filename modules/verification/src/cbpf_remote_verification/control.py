@@ -158,41 +158,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert target not in original_ids
     after = execute("document.list", {})
     assert after["active_document_id"] == target and after["start_page"] is False
-    new_ids = {target}
-    if parameter_model:
-        documents = observed["parameter_documents"]
-        assert len(documents) == 3
-        new_ids = {doc["document_id"] for doc in documents}
-        assert len(new_ids) == 3 and not new_ids & original_ids and documents[-1]["document_id"] == target
-        expected = [(80,3,74,56980), (90,4,82,70520), (90,5,80,68000)]
-        for index, (doc, (width, wall, inner, volume)) in enumerate(zip(documents, expected, strict=True)):
-            identifier = doc["document_id"]
-            independent = execute("inspect.measure", {}, identifier)
-            assert independent == doc["measurement"] and independent["body_count"] == 1
-            body = independent["bodies"][0]
-            assert body["closed"] is True and abs(body["volume_mm3"] - volume) <= .001
-            low, high = [-inner/2,-(width-wall)/2,-5], [inner/2,(width-wall)/2,5]
-            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],low,strict=True))
-            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],high,strict=True))
-            table = execute("parameters.list", {"filter":"all"}, identifier)
-            revision = execute("document.revision", {}, identifier)
-            assert doc["parameter_observation"] == {**revision,"table":table}
-            assert {r["name"]:r["value"] for r in table["parameters"] if r["source"] == "user"} == {
-                "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
-            assert table["cycles"] == [] and all(r["error"] is None for r in table["parameters"])
-            assert next(r["expression"] for r in table["parameters"] if r["name"]=="inner_mm") == "(width_mm - (2 * wall_mm))"
-            assert next(row for row in after["documents"] if row["document_id"] == identifier)["path"] is None
-            if index:
-                applied = doc["applied_parameters"]
-                assert applied["source_document"] == documents[index-1]["document_id"]
-                assert applied["source_revision"] == documents[index-1]["parameter_observation"]["revision"]
-                assert applied["changes"] == ({"width_mm":90,"wall_mm":4} if index==1 else {"wall_mm":5})
-                assert applied["native_batch"] == {"width_mm":width,"wall_mm":wall}
-            else:
-                assert doc["applied_parameters"] is None
-            doc["independent_measurement"] = independent
-        observed["parameter_apply_verified"] = True
-    assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids
+    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
     row = next(row for row in after["documents"] if row["document_id"] == target)
     assert row["path"] is None and row["active"] is True
     geometry = execute("inspect.measure", {}, target)
@@ -421,7 +387,41 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert target not in original_ids
     after = execute("document.list", {})
     assert after["active_document_id"] == target and after["start_page"] is False
-    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
+    new_ids = {target}
+    if parameter_model:
+        documents = observed["parameter_documents"]
+        assert len(documents) == 3
+        new_ids = {doc["document_id"] for doc in documents}
+        assert len(new_ids) == 3 and not new_ids & original_ids and documents[-1]["document_id"] == target
+        expected = [(80,3,74,56980), (90,4,82,70520), (90,5,80,68000)]
+        for index, (doc, (width, wall, inner, volume)) in enumerate(zip(documents, expected, strict=True)):
+            identifier = doc["document_id"]
+            independent = execute("inspect.measure", {}, identifier)
+            assert independent == doc["measurement"] and independent["body_count"] == 1
+            body = independent["bodies"][0]
+            assert body["closed"] is True and abs(body["volume_mm3"] - volume) <= .001
+            low, high = [-inner/2,-(width-wall)/2,-5], [inner/2,(width-wall)/2,5]
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],low,strict=True))
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],high,strict=True))
+            table = execute("parameters.list", {"filter":"all"}, identifier)
+            revision = execute("document.revision", {}, identifier)
+            assert doc["parameter_observation"] == {**revision,"table":table}
+            assert {r["name"]:r["value"] for r in table["parameters"] if r["source"] == "user"} == {
+                "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
+            assert table["cycles"] == [] and all(r["error"] is None for r in table["parameters"])
+            assert next(r["expression"] for r in table["parameters"] if r["name"]=="inner_mm") == "(width_mm - (2 * wall_mm))"
+            assert next(row for row in after["documents"] if row["document_id"] == identifier)["path"] is None
+            if index:
+                applied = doc["applied_parameters"]
+                assert applied["source_document"] == documents[index-1]["document_id"]
+                assert applied["source_revision"] == documents[index-1]["parameter_observation"]["revision"]
+                assert applied["changes"] == ({"width_mm":90,"wall_mm":4} if index==1 else {"wall_mm":5})
+                assert applied["native_batch"] == {"width_mm":width,"wall_mm":wall}
+            else:
+                assert doc["applied_parameters"] is None
+            doc["independent_measurement"] = independent
+        observed["parameter_apply_verified"] = True
+    assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids
     row = next(row for row in after["documents"] if row["document_id"] == target)
     assert row["path"] is None and row["active"] is True
     geometry = execute("inspect.measure", {}, target)
