@@ -150,3 +150,24 @@ fn linked_box_boolean_callbacks() {
     }
     evidence("linked-booleans", &Value::Object(observed));
 }
+
+#[test]
+fn linked_parameter_declaration_callbacks() {
+    let (source, steps) = fixture_steps("parameter_box");
+    assert_eq!(steps.len(), 6);
+    let mut calls = 0;
+    let result = run_linked_model(app(), "parameter_box/model.py", &source, BUDGET,
+        |command, params, _| {
+            let (request, response) = steps.get(calls).expect("Unexpected extra callback");
+            assert_eq!(request["command"].as_str(), Some(command));
+            assert_eq!(command, if calls < 5 {"parameters.add"} else {"solid.box"});
+            assert!(equal(params, &request["params"]), "{params} != {}", request["params"]);
+            calls += 1;
+            Ok(response.clone())
+        }).unwrap();
+    assert_eq!(calls, 6);
+    assert_eq!(result.value["backend"], "solidcraft");
+    assert_eq!(result.value["bodies"], steps[5].1["bodies"]);
+    evidence("linked-parameters", &json!({"calls":calls,"reference_equal":true,
+        "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
+}

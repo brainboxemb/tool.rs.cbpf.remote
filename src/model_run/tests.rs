@@ -167,3 +167,19 @@ fn body_inventory_uses_only_latest_observed_names() {
         assert!(observed_bodies(&malformed).is_err());
     }
 }
+
+#[test]
+fn declarations_are_bounded_and_precede_geometry() {
+    for params in [json!({"name":"width_mm","expression":60,"unit":"mm"}),
+                   json!({"name":"inner_mm","expression":"width_mm - 6","unit":"mm"}),
+                   json!({"name":"scale_ratio","expression":2,"unit":""})] {
+        assert!(validate_declaration(&params, false).is_ok());
+        assert!(validate_declaration(&params, true).is_err());
+    }
+    for params in [json!({}), json!({"name":"bad name","expression":1,"unit":"mm"}),
+        json!({"name":"x","expression":true,"unit":"mm"}), json!({"name":"x","expression":"","unit":"mm"}),
+        json!({"name":"x","expression":1,"unit":"deg"}),
+        json!({"name":"x","expression":1,"unit":"mm","document":"original"})] {
+        assert!(validate_declaration(&params, false).is_err(), "{params}");
+    }
+}
