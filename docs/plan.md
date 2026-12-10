@@ -73,6 +73,8 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
 | I044 | [Shared document revisions](dhf/changes/0044-document-revisions.md) | Extract the existing document owner; invalidate stale source captures even after text is restored. |
 
+| I045 | [Source provenance and execution admission](dhf/changes/0045-source-execution-admission.md) | Record restrictive source origin; establish a shared fail-closed admission boundary before new agent execution. |
+
 ### Sandbox migration priority
 
 The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.

@@ -94,6 +94,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
+| I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

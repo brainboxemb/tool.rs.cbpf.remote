@@ -153,6 +153,7 @@ mod tests {
         };
         draw(&mut editor, egui::RawInput::default());
         editor.replace_captured_source(&ctx, &capture, replacement.into()).unwrap();
+        assert!(editor.capture_source().is_agent_origin());
         assert_eq!(editor.text(), replacement);
         assert!(editor.dirty());
         assert_eq!(editor.active_id(), id);
@@ -171,11 +172,13 @@ mod tests {
         assert_eq!(editor.text(), original);
         assert!(!editor.matches_run(&capture), "Undo must not revive the original capture");
         let undone = editor.capture_source();
+        assert!(undone.is_agent_origin(), "Undo must not promote source origin");
         assert!(editor.dirty());
         draw(&mut editor, egui::RawInput::default());
         draw(&mut editor, key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT));
         assert_eq!(editor.text(), replacement);
         assert!(!editor.matches_run(&undone), "Redo must advance the revision");
+        assert!(editor.capture_source().is_agent_origin());
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
         assert!(editor.contains_dirty_source("other dirty source"));

@@ -85,6 +85,8 @@ pub(crate) struct RunSource {
 impl RunSource {
     pub(crate) fn tab_id(&self) -> u64 { self.id }
     pub(crate) fn text(&self) -> &str { &self.text }
+    #[cfg(test)]
+    pub(crate) fn is_agent_origin(&self) -> bool { self.origin == SourceOrigin::Agent }
 }
 
 pub(crate) struct Editor {
