@@ -1,6 +1,11 @@
 //! Session-local source run history. The GUI shares immutable execution results;
 //! browsing never issues a command or changes the live parameter binding.
 
+#[cfg(any(target_os="linux",windows))]
+mod context;
+#[cfg(any(target_os="linux",windows))]
+pub(super) use context::RunContext;
+
 use super::editor::{Editor, RunSource};
 use crate::model_run::ModelResult;
 use cbpf_remote_control::TraceSnapshot;
