@@ -229,16 +229,17 @@ impl Smoke {
                     let snapshot=view.assistant.snapshot();
                     if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    let expected_source=if self.phase>=13{PROPOSAL_A}else{ASSISTANT_SOURCE};
+                    let before_approval=self.phase<=12||matches!(self.phase,31|32);
+                    let expected_source=if before_approval{ASSISTANT_SOURCE}else{PROPOSAL_A};
                     if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
                         ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
                         return Err("Assistant changed an unrelated source tab".into());
                     }
-                    if (!self.assistant_model||self.phase<=17)&&(client.state()!=State::Disconnected||client.pending()
+                    if (!self.assistant_model||self.phase<=17||before_approval)&&(client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
                         return Err("Assistant changed model or CAD state".into());
                     }
-                    if self.phase>=24&&(client.state()!=State::Connected||client.pending()
+                    if (24..=30).contains(&self.phase)&&(client.state()!=State::Connected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|Some(trace_signature(&trace))==self.feedback_trace)){
                         return Err("CAD traffic changed during retained-result feedback".into());
                     }
