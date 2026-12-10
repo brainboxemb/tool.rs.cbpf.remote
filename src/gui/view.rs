@@ -519,6 +519,7 @@ impl View {
         if !self.can_edit(client) || self.close_approved {
             return Err("Finish the pending workbench action before applying source.".into());
         }
+        crate::assistant::connection::require_containment()?;
         let (capture,replacement)=self.assistant.take_approved(&self.editor,id)?;
         self.editor.replace_captured_source(ctx,&capture,replacement)?;
         self.message="Assistant source applied to editor; not saved or run.".into();

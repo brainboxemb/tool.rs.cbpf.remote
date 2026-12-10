@@ -42,7 +42,8 @@ pub(super) struct Setup {
     message:Option<String>,
     chat:chat::Chat,
     pub(super) rendered:Option<(Arc<Snapshot>,bool)>,
-    pub(super) rendered_setup:Option<(bool,bool)>,
+    // Native viewport, Connect is fully visible, Connect is enabled.
+    pub(super) rendered_setup:Option<(bool,bool,bool)>,
 }
 
 impl Setup {
@@ -179,8 +180,7 @@ impl Setup {
             });
         });
         if !self.open{return None;}
-        ui.small("Chat preview · no document tools · not sandboxed.").on_hover_text(
-            "Remote supplies ForgeScript guidance and explicitly selected context. It does not grant filesystem, terminal or CAD tools. The external agent retains your ordinary OS permissions and may have its own tools. Guidance is not containment.");
+        ui.colored_label(ui.visuals().warn_fg_color,connection::SANDBOX_REQUIRED);
         if !self.busy(){
             // The connection action stays outside all optional scrolling settings.
             ui.horizontal_wrapped(|ui|{
@@ -198,9 +198,9 @@ impl Setup {
                             ui.small("No available agent. Refresh or add a profile.");
                         }
                     });
-                let connect=ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect"));
+                let connect=ui.add_enabled(connection::require_containment().is_ok()&&self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect"));
                 self.rendered_setup=Some((ui.ctx().viewport_id()!=egui::ViewportId::ROOT,
-                    connect.enabled()&&ui.clip_rect().contains_rect(connect.rect)));
+                    ui.clip_rect().contains_rect(connect.rect),connect.enabled()));
                 if connect.clicked(){self.message=self.connect().err();}
             });
             if !self.busy(){
