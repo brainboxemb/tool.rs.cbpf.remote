@@ -1,12 +1,12 @@
 # CBPF Remote — product purpose and architecture baseline
 
-**Status:** Review draft. The product direction comes from the maintainer's instructions. The component boundaries and integration sequence below are proposed for review, not a new approved implementation. No product code is changed by this document.
+**Status:** Product architecture baseline after I026. The maintainer confirmed the Windows ZIP works on 10 December 2026. The current supported modeling scope is limited to basic primitives. I028 restores the established workbench layout and diagnostics; later functional extensions are listed in the plan.
 
 ## 1. Purpose
 
 CBPF Remote is a desktop workbench for creating, editing, running and inspecting CBPF Python CAD models with SolidCraft.
 
-The user works in Remote to develop the model source. CBPF defines modeling semantics and translates native CAD operations. SolidCraft creates, displays and manages CAD geometry. Remote provides the editing experience, connects the source to the CAD session, and presents the results.
+The user works in Remote to develop the model source. CBPF defines modeling semantics and translates CAD operations. SolidCraft creates, displays and manages CAD geometry. Remote provides the editing experience, connects the source to the CAD session, and presents the results.
 
 The new application is a clean engineering rebuild of that workbench. It is not a new GUI concept, a Python runtime product, a CAD engine or a collection of demonstration commands. The previous application provides the functional and user-interface reference. Rebuild implementation boundaries where necessary, without unnecessarily redesigning the established user experience.
 
@@ -30,10 +30,10 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Workbench area | Established behavior to retain | New repository baseline |
 | --- | --- | --- |
 | Menu, toolbar and editor | File actions, source editing, Run, theme and status | Basic window, toolbar and source editor exist. Full parity has not been assessed. |
-| Documents | Multiple tabs, dirty state, guarded open/save/close | Single buffer in DEV; I024 has a multi-tab candidate. |
+| Documents | Multiple tabs, dirty state, guarded open/save/close | Independent editor tabs are integrated through I026. |
 | Explorer and projects | Browse local model files and open project descriptors | Not yet integrated; previous implementation is the reference. |
-| Model execution | Execute selected source, preserve existing CAD work, show result | Box, Sphere and Cylinder verified through the historical worker package; delivery design rejected. |
-| Problems and output | Source-linked diagnostics, execution output and communication | Basic output exists; full diagnostics behavior not established. |
+| Model execution | Execute selected source, preserve existing CAD work, show result | Box, Sphere and Cylinder verified through the single executable on Linux and Windows. |
+| Problems and output | Source-linked diagnostics, execution output and communication | Basic output exists. I028 integrates Problems, Output and Communication as part of the workbench, not as a later extension. |
 | Runs and parameters | Run history, confirmed values and pending edits | Not yet integrated. |
 | API reference | Search the matching CBPF modeling API | Not yet integrated. |
 | Assistant | Optional docked or separate window, explicit model access | Later scope; prior preview had separate qualification limits. |
@@ -66,10 +66,10 @@ CBPF Remote (one application executable)
 | Presentation | Renders state and sends user actions. No interpreter or socket ownership. |
 | Documents and application state | Own source identity, revisions, dirty state, selection and result association. Independently testable without a window. |
 | Model execution | Loads and executes actual CBPF source through RustPython. Does not own the SolidCraft socket or reproduce CBPF geometry. |
-| CAD session | Owns the connection, native command authorization and target document lifecycle. |
+| CAD session | Owns the connection, CAD command authorization and target document lifecycle. |
 | Control protocol | Performs authenticated, bounded request/reply communication. Does not interpret geometry or presentation. |
 
-These are logical responsibilities, not separate processes, distributable programs or a requirement to create a crate for every row. The internal execution lifecycle, cancellation mechanism and resource embedding are still open design work under I026. Do not implement an unreviewed substitute for the rejected separate runtime.
+These are logical responsibilities, not separate processes, distributable programs or a requirement to create a crate for every row. I026 links RustPython and frozen Python libraries into the application. Each model run uses an internal mode of the same executable. The application owns the CAD connection and supervises the child process with bounded input, output and a timeout. No companion runtime is distributed. This is not a security sandbox.
 
 ## 5. Main user flow
 
@@ -89,7 +89,7 @@ Capture exact source revision
 RustPython evaluates CBPF
         |
         v
-Forward native CAD commands to SolidCraft
+Forward CAD commands to SolidCraft
         |
         v
 Report success or failure for that source revision
@@ -109,19 +109,17 @@ Performance is a product quality requirement, not the reason the product exists.
 | Development feedback | Actual incremental GUI edit/build/link/test; actual model-service edit/build/test. |
 | CI feedback | Runner preparation, dependency transfer, build, tests, evidence upload and total time. |
 
-Retain the previously stated prepared-environment build/test objective of less than ten seconds as a tooling goal, not a claim about total hosted CI or the future single-executable build. Agree representative models and product latency targets before optimizing. Use the same workload and configuration when comparing results.
+Retain the previously stated prepared-environment build/test objective of less than ten seconds as a tooling goal, not a claim about total hosted CI or the single-executable build. Agree representative models and product latency targets before optimizing. Use the same workload and configuration when comparing results.
 
 Keep independent state, protocol and execution tests fast. Use the actual SolidCraft desktop for geometry checks. Full delivery qualification must exercise the exact executable on Windows and record individual test outcomes and limitations. Manual GUI acceptance remains distinct from automatic smoke tests.
 
-## 7. Recovery sequence for review
+## 7. Development sequence
 
-1. Review the product purpose, existing workbench and the approved one-executable requirement. Identify suitable existing code rather than designing the GUI again.
-2. Review the application architecture and define the internal execution, resource and failure contracts. No new delivery mechanism is accepted by this document.
-3. Reconcile outstanding I024 and I025 work against those contracts. Reuse independently useful work; do not merge changes that extend the rejected architecture merely because their CI is green.
-4. Implement a complete representative editing-to-CAD workflow in the existing workbench style. Verify user-facing behavior, actual model geometry, the single executable and its test report.
-5. Extend remaining features by coherent user workflows, keeping the same architecture and measuring feedback.
+I026 established the working single-executable baseline. Preserve that implementation and its qualification. I027 completes the documentation baseline. I028 restores the existing workbench layout, including functional Problems, Output and Communication panels, using the previous workbench as the reference. The central [development plan](../plan.md) defines the subsequent milestones.
 
-Do not remove the historical implementations or evidence during the review. Do not restart the GUI, add another framework or optimize speculative infrastructure as a substitute for completing the product.
+The diagnostics panels belong to the workbench. Problems must display actual errors associated with the relevant action or model. Output must present actual execution results and progress. Communication must present observed SolidCraft exchanges, without authentication data. These panels must not imply that unavailable information has been collected.
+
+Do not restart the GUI, add another framework or optimize speculative infrastructure as a substitute for completing the product.
 
 ## References
 

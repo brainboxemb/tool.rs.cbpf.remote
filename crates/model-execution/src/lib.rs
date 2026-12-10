@@ -1,4 +1,4 @@
-//! Independent trusted-fixture Python experiment. Not a sandbox or product runner.
+//! CBPF model execution and independent trusted reference fixtures. Not a sandbox.
 //! Fixtures must not start descendants or retain the output pipes.
 
 mod callback;
@@ -9,9 +9,9 @@ mod model;
 mod output;
 mod process;
 
-pub use callback::{run_callback_fixture, run_worker_fixture};
+pub use callback::{read_worker_source, run_callback_fixture, run_self_fixture};
 pub use error::{Failure, FailureKind, Stream};
-pub use model::{run_model, run_embedded_model};
+pub use model::{MODEL_SOURCE_LIMIT, run_model, run_linked_model};
 pub use process::{RunResult, run_fixture};
 
 #[cfg(test)]

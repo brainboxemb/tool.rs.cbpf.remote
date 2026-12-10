@@ -21,7 +21,7 @@ RustPython 0.6.1 was selected for the initial compatibility experiment. The expe
 
 The separate `cbpf-model-worker.exe`, executable-relative `runtime/` directory and ZIP containing the application and runtime resources were implementation choices introduced during I023. The maintainer explicitly rejected that delivery design on 9 December 2026. **These choices are withdrawn as product requirements.** They describe the historical implementation only.
 
-The internal execution boundary, resource-loading mechanism and cancellation design must be reviewed in a separate architecture document. Do not select a process or threading mechanism merely to preserve a build benchmark. [I026 (#76)](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/76) tracks the correction.
+The replacement execution boundary and resource-loading mechanism are described in I026. Do not select a process or threading mechanism merely to preserve a build benchmark. [I026 (#76)](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/76) records the correction.
 
 Public redistribution rights for CBPF still need to be established.
 
@@ -39,6 +39,6 @@ Public redistribution rights for CBPF still need to be established.
 
 **Historical implementation:** I023 was integrated and passed automated tests for the separate-worker package. This is valid evidence for that implementation, not acceptance of the single-EXE product.
 
-**Maintainer decision:** The package was rejected; it is no longer a user acceptance candidate. The single-EXE correction and executable-specific test report are still open. See [I023-01](../reports/I023-01.md), [I023-02](../reports/I023-02.md) and [I023-03](../reports/I023-03.md).
+**Maintainer decision:** The package was rejected; it is no longer a user acceptance candidate. I026 subsequently delivered and qualified the single executable with its executable-specific test report. See [I026](0026-single-executable.md). See [I023-01](../reports/I023-01.md), [I023-02](../reports/I023-02.md) and [I023-03](../reports/I023-03.md).
 
 [Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0023-rustpython.md).

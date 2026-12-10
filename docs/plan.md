@@ -36,10 +36,28 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I021 | [Desktop workbench corrections](dhf/changes/0021-workbench.md) | Windows no console, working file chooser, editor-first layout, manual acceptance |
 
 | I022a | [Automatic SolidCraft discovery](dhf/changes/0022a-discovery.md) | Direct authenticated local discovery; advanced manual override |
-| I023 | [Embedded RustPython and portable resources](dhf/changes/0023-rustpython.md) | Exact CBPF IR/callback parity, both native platforms, real desktop and relocated package without system Python |
+| I023 | [Embedded RustPython](dhf/changes/0023-rustpython.md) | Historical separate-runtime delivery rejected; replaced by I026 |
 
 | I018 | [Basic native primitives](dhf/changes/0018-primitives.md) | Real Box, Sphere, Cylinder; existing CBPF callbacks, exact measurement and preserved documents |
 
-## Later milestones
+| I024 | [Independent editor tabs](dhf/changes/0024-editor-tabs.md) | Integrated in I026 |
+| I025 | [Bounded model source transfer](dhf/changes/0025-worker-source-frame.md) | Integrated in I026 |
+| I026 | [One executable](dhf/changes/0026-single-executable.md) | PR and permanent DEV passed; maintainer confirmed ZIP works |
+| I027 | [Documentation](dhf/changes/0027-change-documents.md) | Integrate readable change documents and product architecture |
 
-After I019, resume I018 to qualify broader model operations and define model/session import and parameter contracts; improve the editor based on actual use. Do not defer this functionality for a broad infrastructure redesign. Integrate the editor and provide a Windows test build for trusted local source before parameters, sandbox and Assistant. Security acceptance is separate from the trusted-source pilot. Do not copy the existing Runtime or application wholesale. Start the next independent branch after merge; record DEV evidence separately.
+## Next milestones
+
+The maintainer agreed the sequence on 10 December 2026 and explicitly moved diagnostics into I028. Keep the previous workbench as the visual and functional reference.
+
+| Step | Goal | Scope |
+| --- | --- | --- |
+| I028 | Workbench | Restore menu, toolbar, editor, docking layout, status bar, themes and functional Problems, Output and Communication panels. |
+| I029 | Project Explorer | Local files, directories and project descriptors. |
+| I030 | Model execution | Extend supported CBPF operations through the existing execution path. |
+| I031 | Parameters | Read, edit and apply confirmed parameter values. |
+| I032 | Run history | Present model runs and results. |
+| I033 | API reference | Integrate matching CBPF API documentation. |
+| I034 | Assistant | Restore the existing optional AI workflow. |
+
+Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.
+

@@ -15,7 +15,7 @@ Keep each change focused. Use the next available ID for new work. Do not silentl
 
 ## Current decision requiring correction
 
-The maintainer rejected the separate worker executable and runtime directory described in I023 on 9 December 2026. The Windows product must be one self-contained `cbpf-remote.exe`. The corrective design and implementation are tracked in [I026 (#76)](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/76). No replacement execution mechanism has been approved in this documentation revision.
+The maintainer rejected the separate worker executable and runtime directory described in I023 on 9 December 2026. The Windows product must be one self-contained `cbpf-remote.exe`. [I026](0026-single-executable.md) replaces the rejected package. Its automated Linux and Windows qualification passed; the maintainer confirmed the Windows ZIP works.
 
 ## Change index
 
@@ -51,6 +51,9 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I021 | [Workbench repair](0021-workbench.md) |
 | I022a | [Automatic discovery](0022a-discovery.md) |
 | I023 | [Embedded RustPython (delivery design rejected)](0023-rustpython.md) |
+| I024 | [Independent editor tabs](0024-editor-tabs.md) |
+| I025 | [Bounded model source transfer](0025-worker-source-frame.md) |
+| I026 | [One executable](0026-single-executable.md) |
 | I027 | [Change document rewrite](0027-change-documents.md) |
 
 ## Evidence

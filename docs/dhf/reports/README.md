@@ -62,6 +62,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I018-01](I018-01.md) | Primitive PR qualification passed both OS and merged; DEV pending |
 
+| [I026-01](I026-01.md) | Single-executable PR passed both OS and merged; exact Windows EXE and CI report verified |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

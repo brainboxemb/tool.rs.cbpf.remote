@@ -9,7 +9,7 @@ eframe = { version = "=0.37.0", default-features = false, features = ["default_f
 
 serde_json = "=1.0.154"
 cbpf-remote-control = { path = "crates/control" }
-cbpf-remote-model-execution = { path = "crates/model-execution" }
+cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
 
 # Native Windows file selection; this version is already present in Cargo.lock.
 [target.'cfg(windows)'.dependencies]
@@ -20,8 +20,7 @@ resolver = "3"
 members = ["crates/model-execution", "crates/control"]
 default-members = ["."]
 
-# The embedded worker is built separately from the ordinary GUI target.
-[profile.worker]
-inherits = "dev"
+# Optimize linked dependencies without optimizing ordinary application edits.
+[profile.dev.package."*"]
 opt-level = 1
 debug = 0

@@ -16,8 +16,6 @@ import urllib.request
 import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
-from cbpf_remote_build.worker import build_worker
-from cbpf_remote_build.portable import assemble, relocate
 from .portable import isolated_environment
 
 
@@ -150,19 +148,6 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
                 assert execute("inspect.measure", {}, document) == geometry
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
-    # Missing package resources must fail before any CAD write, without a fallback.
-    worker = binary.parent / "runtime" / ("cbpf-model-worker.exe" if os.name == "nt" else "cbpf-model-worker")
-    hidden = worker.with_suffix(".missing")
-    worker.rename(hidden)
-    try:
-        denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
-                                env=app_env, cwd=cwd)
-        assert denied.returncode != 0 and b"Incomplete CBPF Remote package" in denied.stderr, denied.stderr
-        assert execute("document.list", {}) == inventory
-        for document, geometry in previous.items():
-            assert execute("inspect.measure", {}, document) == geometry
-    finally:
-        hidden.rename(worker)
     result = measured("Actual RustPython CBPF model command", [*args, str(path)],
                       capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
@@ -193,7 +178,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert execute("document.list", {})["active_document_id"] == target
     observed.update(independent_measurement=geometry, original_preserved=True,
                     previous_documents_preserved=True, invalid_source_refused=True,
-                    missing_worker_refused=True, no_system_python_path=True,
+                    no_system_python_path=True,
                     unsupported_operation_refused=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
@@ -219,7 +204,11 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
     with tempfile.TemporaryDirectory(prefix="cbpf-primitives-") as directory:
         centered = Path(directory) / "centered_box.py"
         centered.write_text("from cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
+        large = Path(directory) / "large_box.py"
+        large.write_text("# " + "é🧰" * 8192 + "\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
+        assert 32768 < large.stat().st_size < 128 * 1024
         cases = [
+            ("large_box", large, [-10, -15, -20], [10, 15, 20], 24000),
             ("centered_box", centered, [-10, -15, -20], [10, 15, 20], 24000),
             ("absolute_sphere", cbpf_source / "examples/absolute_sphere/model.py",
              [-5, -4, 0], [15, 16, 20], 4000 * math.pi / 3),
@@ -304,6 +293,8 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     # Exactly one JSON object. Extra frames are a smoke protocol failure.
     observed = json.loads(result.stdout)
     assert observed["unsaved_source"] is True and path.read_bytes() == saved
+    assert observed["source_tabs"] == 2 and observed["dirty_source_tabs"] == 2
+    assert observed["background_source_preserved"] is True
     target = observed["document_id"]
     assert target not in original_ids
     after = execute("document.list", {})
@@ -432,7 +423,7 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
-                    app_env = isolated_environment(env, binary.parent / "runtime")
+                    app_env = isolated_environment(env, binary.parent)
                     check_model(port, token, binary, token_file, cbpf_source, original, before,
                                 original_geometry, app_env, root)
                     observed["model_check_completed"] = True
@@ -470,40 +461,42 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
 
 
 def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
-            gui_binary: Path | None = None, *, worker_settings: dict) -> None:
-    worker, rustpython = build_worker(worker_settings)
-    with tempfile.TemporaryDirectory(prefix="cbpf-bundle-") as directory:
+            gui_binary: Path | None = None, *, rustpython_revision: str) -> None:
+    """Verify the exact application by itself, not a package with a runtime."""
+    with tempfile.TemporaryDirectory(prefix="cbpf-single-exe-") as directory:
         root = Path(directory)
-        started = time.monotonic()
-        sha = lambda cwd: subprocess.check_output(
-            ["git", "-C", str(cwd), "rev-parse", "HEAD"], text=True).strip()
-        manifest = assemble(root / "original", binary, worker, rustpython, cbpf_source,
-                            remote_revision=sha(Path.cwd()), cbpf_revision=sha(cbpf_source),
-                            rustpython_revision=worker_settings["rustpython_revision"])
-        destination = root / "relocated Remote package"
-        archive = root / "qualification.zip"
-        relocate(root / "original", destination, archive)
-        record("Embedded bundle assemble and relocate", time.monotonic() - started)
-        manifest["archive_bytes"] = archive.stat().st_size
+        destination = root / "relocated Remote application"
+        destination.mkdir()
         relocated = destination / binary.name
-        # The test-only software OpenGL driver is never part of the archive.
-        if gui_binary is not None and os.name == "nt":
-            driver = gui_binary.parent / "opengl32.dll"
-            if driver.is_file():
-                shutil.copy2(driver, destination / driver.name)
-        _control_desktop(settings, relocated, ci, destination,
-                         relocated if gui_binary is not None else None)
-        manifest["relocated_real_cad_verified"] = True
-        manifest["relocated_gui_verified"] = gui_binary is not None
-        (EVIDENCE / "portable-manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        if ci and os.name == "nt" and gui_binary is not None:
-            # Upload the exact original, verified file contents, not the
-            # extracted test directory with its software OpenGL driver.
-            preview = Path("build-preview/windows")
-            if preview.exists():
-                shutil.rmtree(preview)
-            shutil.copytree(root / "original", preview)
+        shutil.copy2(binary, relocated)
+        digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+        assert hashlib.sha256(relocated.read_bytes()).hexdigest() == digest
+        assert list(destination.iterdir()) == [relocated]
+        relocated_gui = None
+        if gui_binary is not None:
+            gui_dir = root / "GUI verification only"
+            gui_dir.mkdir()
+            relocated_gui = gui_dir / binary.name
+            shutil.copy2(relocated, relocated_gui)
+            # The software renderer belongs to the CI environment only.
+            if os.name == "nt":
+                driver = gui_binary.parent / "opengl32.dll"
+                if driver.is_file():
+                    shutil.copy2(driver, gui_dir / driver.name)
+        _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui)
+        assert list(destination.iterdir()) == [relocated]
+        assert hashlib.sha256(relocated.read_bytes()).hexdigest() == digest
+        manifest = {"schema": 1, "engine": "RustPython", "single_executable": True,
+                    "remote_checkout": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                    "cbpf_revision": subprocess.check_output(["git", "-C", str(cbpf_source), "rev-parse", "HEAD"], text=True).strip(),
+                    "rustpython_revision": rustpython_revision,
+                    "file": relocated.name, "sha256": digest,
+                    "size_bytes": relocated.stat().st_size,
+                    "relocated_real_cad_verified": True,
+                    "relocated_gui_verified": relocated_gui is not None}
+        (EVIDENCE / "portable-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        # No preview publication in this candidate until the formal executable
+        # report and both platform results are available.
 
 
 def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,

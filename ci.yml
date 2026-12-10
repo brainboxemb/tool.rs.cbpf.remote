@@ -18,6 +18,10 @@ policy:
   default_platforms: [linux]
   unknown_platforms: [linux, windows]
   paths:
+    - paths: [.gitmodules, vendor/cbpf, vendor/cbpf/**, crates/model-execution/build.rs]
+      tasks: [build, test, execution, cbpf-source, gui, control]
+      platforms: [linux, windows]
+      module_tests: true
     - paths: [docs/**, AGENTS.md, README.md]
       tasks: []
       module_tests: false
@@ -48,7 +52,7 @@ policy:
       tasks: [build, gui]
       platforms: [linux, windows]
       module_tests: true
-    - paths: [modules/verification/src/cbpf_remote_verification/control.py, modules/verification/src/cbpf_remote_verification/portable.py, modules/build/src/cbpf_remote_build/worker.py, modules/build/src/cbpf_remote_build/portable.py]
+    - paths: [modules/verification/src/cbpf_remote_verification/control.py, modules/verification/src/cbpf_remote_verification/portable.py, modules/verification/src/cbpf_remote_verification/report.py]
       tasks: [build, gui, control]
       platforms: [linux, windows]
       module_tests: true
@@ -71,7 +75,11 @@ policy:
     - paths: [crates/model-execution/src/lib.rs, crates/model-execution/src/error.rs, crates/model-execution/src/process/**, crates/model-execution/src/callback/**, crates/model-execution/src/model/**, crates/model-execution/src/output/**, crates/model-execution/src/python/**, crates/model-execution/Cargo.toml]
       tasks: [build, test, cbpf-source]
       module_tests: true
-    - paths: [crates/model-execution/src/embedded/**, crates/model-execution/src/bin/**, crates/model-execution/tests/cbpf_source.rs]
+    - paths: [crates/model-execution/src/embedded/**]
+      tasks: [build, test, cbpf-source, control]
+      platforms: [linux, windows]
+      module_tests: true
+    - paths: [crates/model-execution/tests/cbpf_source.rs]
       tasks: [cbpf-source]
       platforms: [linux, windows]
       module_tests: true
@@ -109,7 +117,7 @@ actions:
     command: [cargo, build, --locked]
   test:
     command: [cargo, test, --locked]
-    excluded_packages: [wgpu, rustpython, wasmtime, cranelift, forge-wasmtime-probe]
+    excluded_packages: [wgpu, wasmtime, cranelift, forge-wasmtime-probe]
   transport:
     package: cbpf-remote-control
     allowed_packages: [cbpf-remote-control, serde_json, serde_core, itoa, memchr, zmij]
@@ -124,12 +132,7 @@ actions:
     package: cbpf-remote-model-execution
     allowed_packages: [cbpf-remote-model-execution, serde_json, serde_core, itoa, memchr, zmij]
     command: [cargo, test, --locked, -p, cbpf-remote-model-execution, --test, cbpf_source, --, --ignored, --nocapture]
-    embedded_command: [cargo, test, --locked, --profile, worker, -p, cbpf-remote-model-execution, --features, embedded-python, --test, cbpf_source, rustpython_actual_, --, --ignored, --nocapture, --test-threads=1]
-    worker:
-      profile: worker
-      rustpython_revision: "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b"
-      command: [cargo, build, --locked, --profile, worker, -p, cbpf-remote-model-execution, --features, embedded-python, --bin, cbpf-model-worker]
-      metadata_command: [cargo, metadata, --locked, --format-version, '1', --manifest-path, crates/model-execution/Cargo.toml, --features, embedded-python]
+    rustpython_revision: "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b"
   gui:
     linux:
       packages: [libxkbcommon-x11-0]

@@ -13,12 +13,13 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory
 from cbpf_remote_verification.product import test
-from cbpf_remote_verification.execution import execution, cbpf_source, source_checkout
+from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import verify_package
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, prepare_gui
+from cbpf_remote_verification.report import generate
 
 
 def write_json(name, value):
@@ -69,7 +70,9 @@ def main():
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
-                 "primitive-cylinder_z-observations.json"):
+                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
+                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -136,6 +139,7 @@ def main():
 
     def compile_product():
         record_rustc()
+        get_source()
         build(settings["build"], "performance" in tasks)
 
     def verify_transport():
@@ -146,16 +150,19 @@ def main():
         record_rustc()
         execution(settings["execution"], args.ci)
 
-    # Acquire the pinned source lazily and once for both independent checks.
+    # The pinned Git submodule is the same source used by the linked product and reference tests.
     resources = ExitStack()
-    checkout = None
     prepared_gui = None
 
     def get_source():
-        nonlocal checkout
-        if checkout is None:
-            checkout = resources.enter_context(source_checkout(settings["cbpf-source"]))
-        return checkout
+        source = Path("vendor/cbpf").resolve()
+        expected = settings["cbpf-source"]["revision"]
+        actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+        if actual != expected or not (source / "src/cbpf/__init__.py").is_file():
+            raise ValueError("Initialize the exact pinned CBPF submodule before building or testing")
+        if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+            raise ValueError("Pinned CBPF source is modified")
+        return source
 
     def get_gui():
         nonlocal prepared_gui
@@ -176,7 +183,7 @@ def main():
         "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
         "control": lambda: control(settings["control"], binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   worker_settings=settings["cbpf-source"]["worker"]),
+                                   rustpython_revision=settings["cbpf-source"]["rustpython_revision"]),
         "performance": lambda: performance(settings["performance"]),
     }
     def unit():
@@ -198,6 +205,10 @@ def main():
         exported = Path("target/debug") / binary.name
         exported.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(binary, exported)
+    if {"test", "control"} <= set(tasks):
+        report = generate(EVIDENCE, plan, results)
+        if set(("build", "test", "transport", "execution", "cbpf-source", "gui", "control")) <= set(tasks) and not report["automated_acceptance"]:
+            raise SystemExit(1)
     if any(result["status"] in ("failed", "blocked") for result in results.values()):
         raise SystemExit(1)
 
