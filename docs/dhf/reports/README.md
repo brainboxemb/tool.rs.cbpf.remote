@@ -81,6 +81,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I030-01](I030-01.md) | Box Boolean operations merged; both-platform permanent qualification passed |
 
+| [I030a-01](I030a-01.md) | Parameter declaration implementation, Linux qualified; Windows pending at cutoff |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
