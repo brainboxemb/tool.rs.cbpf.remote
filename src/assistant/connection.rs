@@ -319,7 +319,6 @@ mod directory_tests{
 #[cfg(test)]
 mod process_tests {
     use super::*;
-    use std::path::Path;
 
     fn python() -> PathBuf {
         if let Some(path)=std::env::var_os("CBPF_TEST_PYTHON") {
@@ -367,7 +366,8 @@ mod process_tests {
     fn actual_local_peer_stream_cancel_denial_and_cleanup(){
         let tmp=tempfile::tempdir().unwrap();
         let script=tmp.path().join("peer.py");
-        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("modules/verification/fixtures/assistant_peer.py"),&script).unwrap();
+        // The same peer fixture is available to relocated test executables.
+        std::fs::write(&script, include_bytes!("../../modules/verification/fixtures/assistant_peer.py")).unwrap();
         let mut connection=Connection::start(Launch{
             executable:python(),
             // Match the GUI fixture, including Windows verbatim canonical paths.
