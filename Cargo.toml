@@ -8,12 +8,15 @@ publish = false
 eframe = { version = "=0.37.0", default-features = false, features = ["clipboard", "default_fonts", "glow", "x11", "wayland"] }
 
 serde_json = "=1.0.154"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_yaml_ng = "=0.10.0"
+tempfile = "=3.27.0"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
 
 # Native Windows file selection; this version is already present in Cargo.lock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com"] }
 
 [workspace]
 resolver = "3"

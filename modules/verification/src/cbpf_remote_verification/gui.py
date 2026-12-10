@@ -10,6 +10,7 @@ import tempfile
 from contextlib import contextmanager
 import time
 import urllib.request
+import yaml
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .clipboard import WindowsClipboard, PASTE_TEXT, COPY_TEXT
@@ -93,3 +94,28 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     errors = differences(observed.get("palettes"))
     if errors:
         raise ValueError("Workbench palette mismatch: " + "; ".join(errors))
+
+    # Separate actual window and local project fixture; no SolidCraft needed.
+    with tempfile.TemporaryDirectory(prefix="cbpf-project-smoke-") as directory:
+        root = Path(directory)
+        (root / "helpers").mkdir()
+        model = b"from cbpf import Box\nmodel = Box(1,2,3)\n"
+        helper = b"def helper():\n    return 1\n"
+        (root / "model.py").write_bytes(model)
+        (root / "helpers/helper.py").write_bytes(helper)
+        (root / "proj.yml").write_text("schema: 1\nentry: model.py\n", encoding="utf-8")
+        args = [str(prepared), "--gui-project-smoke", str(root)]
+        if ci and os.name != "nt":
+            args = ["xvfb-run", "-a", *args]
+        result = measured("Project Explorer GUI", args, capture_output=True, timeout=30, env=env)
+        project = json.loads(result.stdout)
+        if (project["source_tabs"] != 3 or project["dirty_tabs"] != 2
+                or not all(project[key] is True for key in ("project_saved","project_run_refused","failed_scan_preserved"))):
+            raise ValueError("Project Explorer GUI acceptance failed")
+        if (root / "model.py").read_bytes() != model or (root / "helpers/helper.py").read_bytes() != helper:
+            raise ValueError("Project Explorer changed a source file")
+        settings = yaml.safe_load((root / "proj.yml").read_text(encoding="utf-8"))
+        if settings != {"schema":1,"entry":"model.py","import_paths":["helpers"]}:
+            raise ValueError("Unexpected saved project descriptor")
+        project.update(source_files_unchanged=True, settings=settings)
+        (EVIDENCE / "project-check.json").write_text(json.dumps(project, indent=2)+"\n", encoding="utf-8")
