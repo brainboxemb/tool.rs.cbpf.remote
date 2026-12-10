@@ -149,8 +149,12 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
 
     # Separate actual window and local project fixture; no SolidCraft needed.
     with tempfile.TemporaryDirectory(prefix="cbpf-project-smoke-") as directory:
-        root = Path(directory)
+        root = Path(directory) / "Example catalog"
+        root.mkdir()
         (root / "helpers").mkdir()
+        for folder in ("assemblies", "basic", "components"):
+            (root / folder).mkdir()
+        (root / "ci.yml").write_text("schema: 1\n", encoding="utf-8")
         model = b"from cbpf import Box\nmodel = Box(1,2,3)\n"
         helper = b"def helper():\n    return 1\n"
         (root / "model.py").write_bytes(model)

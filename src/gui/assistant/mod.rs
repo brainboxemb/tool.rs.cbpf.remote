@@ -166,8 +166,8 @@ impl Setup {
         ui.horizontal(|ui|{
             ui.strong("Assistant");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.button("Close").clicked(){self.close();}
-                if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"})).clicked(){
+                if ui.add(egui::Button::new("×").frame_when_inactive(false).min_size(egui::vec2(20.0,20.0))).on_hover_text("Close Assistant").clicked(){self.close();}
+                if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"}).frame_when_inactive(false)).clicked(){
                     self.native=!native;ui.ctx().request_repaint();
                 }
             });
@@ -178,41 +178,45 @@ impl Setup {
         if !self.busy(){
             // The connection action stays outside all optional scrolling settings.
             ui.horizontal_wrapped(|ui|{
-                ui.strong(self.selected_name().unwrap_or("Choose agent"));
+                let selected=self.selected_name().unwrap_or("Choose agent").to_owned();
+                egui::ComboBox::from_id_salt("assistant-agent")
+                    .selected_text(selected).width((ui.available_width()-100.0).clamp(100.0,260.0))
+                    .show_ui(ui,|ui|{
+                        for (i,row) in self.candidates.iter().enumerate().filter(|(_,r)|Self::supported(r)){
+                            ui.selectable_value(&mut self.selected,Some(i),row.name);
+                        }
+                        for (i,row) in self.profiles.iter().enumerate(){
+                            ui.selectable_value(&mut self.selected,Some(self.candidates.len()+i),&row.name);
+                        }
+                        if !self.candidates.iter().any(Self::supported)&&self.profiles.is_empty(){
+                            ui.small("No available agent. Refresh or add a profile.");
+                        }
+                    });
                 if ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect")).clicked(){
                     self.message=self.connect().err();
                 }
             });
             if !self.busy(){
                 egui::ScrollArea::vertical().id_salt("assistant_setup").max_height((ui.available_height()-32.0).max(0.0)).show(ui,|ui|{
+                    egui::CollapsingHeader::new("Agent setup").default_open(self.selected.is_none()).show(ui,|ui|{
                     ui.horizontal_wrapped(|ui|{
                         if ui.add_enabled(self.scan.is_none(),egui::Button::new("Refresh")).clicked(){self.refresh(ui.ctx());}
                         if ui.add_enabled(self.profiles.len()<32,egui::Button::new("Add agent…")).clicked(){self.form=Some(Form::default());}
                         if self.scan.is_some(){ui.spinner();}
                     });
-                    if self.candidates.is_empty(){ui.small("Refresh to find installed agents.");}
-                    let mut copy=None;
-                    for (i,row) in self.candidates.iter().enumerate().filter(|(_,r)|Self::supported(r)){
-                        ui.horizontal_wrapped(|ui|{
-                            if ui.selectable_label(self.selected==Some(i),row.name).clicked(){self.selected=Some(i);}
-                            if self.profiles.len()<32&&ui.small_button("Copy profile").clicked(){
-                                copy=Some(Form{name:format!("{} (copy)",row.name),executable:row.executable.as_ref().unwrap().to_string_lossy().into_owned(),arguments:row.args.join("\n")});
+                    if let Some(i)=self.selected{
+                        if let Some(row)=self.candidates.get(i).filter(|r|Self::supported(r)){
+                            if self.profiles.len()<32&&ui.button("Copy selected profile").clicked(){
+                                self.form=Some(Form{name:format!("{} (copy)",row.name),executable:row.executable.as_ref().unwrap().to_string_lossy().into_owned(),arguments:row.args.join("\n")});
                             }
-                        });
-                    }
-                    if let Some(form)=copy{self.form=Some(form);}
-                    let mut remove=None;
-                    for (i,row) in self.profiles.iter().enumerate(){
-                        let index=self.candidates.len()+i;
-                        ui.horizontal_wrapped(|ui|{
-                            if ui.selectable_label(self.selected==Some(index),&row.name).clicked(){self.selected=Some(index);}
-                            if ui.small_button("Remove").clicked(){remove=Some(i);}
-                        });
-                    }
-                    if let Some(i)=remove{
-                        let index=self.candidates.len()+i;self.profiles.remove(i);
-                        self.selected=self.selected.and_then(|s|if s==index{None}else{Some(if s>index{s-1}else{s})});
-                    }
+                        }else if let Some(i)=i.checked_sub(self.candidates.len()).filter(|i|*i<self.profiles.len()){
+                            if ui.button("Remove selected profile").clicked(){
+                                self.profiles.remove(i);
+                                self.selected=self.candidates.iter().position(Self::supported)
+                                    .or_else(||(!self.profiles.is_empty()).then_some(self.candidates.len()));
+                            }
+                        }
+                    }else if self.candidates.is_empty(){ui.small("Refresh to find installed agents.");}
                     if self.candidates.iter().any(|r|!Self::supported(r)){
                         egui::CollapsingHeader::new("Unavailable agents").default_open(false).show(ui,|ui|{
                             for row in self.candidates.iter().filter(|r|!Self::supported(r)){
@@ -232,6 +236,7 @@ impl Setup {
                         }else if !self.directory.is_empty()&&!PathBuf::from(&self.directory).is_absolute(){
                             ui.colored_label(ui.visuals().error_fg_color,"Working directory must be absolute.");
                         }
+                    });
                     });
                 });
             }

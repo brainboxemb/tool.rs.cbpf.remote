@@ -54,15 +54,15 @@ impl ExplorerPane {
                 ui.horizontal(|ui| {
                     ui.strong("Explorer");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                        hide=ui.add(egui::Button::new("×").frame(false).min_size(egui::vec2(20.0,20.0)))
+                        hide=ui.add(egui::Button::new("×").frame_when_inactive(false).min_size(egui::vec2(20.0,20.0)))
                             .on_hover_text("Hide Explorer").clicked();
                     });
                 });
                 ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(can_open, egui::Button::new("Open…").frame(false)).clicked() {
+                    if ui.add_enabled(can_open, egui::Button::new("Open…").frame_when_inactive(false)).clicked() {
                         action = Some(Action::OpenFolder);
                     }
-                    if ui.add_enabled(can_open && self.root().is_some(), egui::Button::new("Refresh").frame(false)).on_hover_text("Refresh folder inventory").clicked() {
+                    if ui.add_enabled(can_open && self.root().is_some(), egui::Button::new("Refresh").frame_when_inactive(false)).on_hover_text("Refresh folder inventory").clicked() {
                         action = Some(Action::Refresh);
                     }
                 });

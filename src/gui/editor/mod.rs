@@ -71,26 +71,42 @@ impl Editor {
         let mut close_requested = None;
         egui::ScrollArea::horizontal().id_salt("source-tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x=1.0;
                 for tab in self.tabs() {
-                    let title = format!("{}{}", tab.label(), if tab.dirty() { " *" } else { "" });
-                    ui.push_id(tab.id(), |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            if ui.selectable_label(tab.id() == selected, title)
-                                .on_hover_text(tab.path()).clicked() {
-                                requested = Some(tab.id());
-                            }
-                            if ui.add(egui::Button::new("×").frame(false).min_size(egui::vec2(20.0,20.0))).on_hover_text("Close tab").clicked() {
-                                close_requested = Some(tab.id());
-                            }
+                    let active=tab.id()==selected;
+                    let title=format!("{}{}",tab.label(),if tab.dirty(){" *"}else{""});
+                    ui.push_id(tab.id(),|ui|{
+                        let fill=if active{ui.visuals().text_edit_bg_color()}else{ui.visuals().panel_fill};
+                        let frame=egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(3,1)).show(ui,|ui|{
+                            ui.horizontal(|ui|{
+                                ui.spacing_mut().item_spacing.x=0.0;
+                                if ui.add(egui::Button::new(title).frame_when_inactive(false))
+                                    .on_hover_text(tab.path()).clicked(){requested=Some(tab.id());}
+                                if ui.add(egui::Button::new("×").frame_when_inactive(false).min_size(egui::vec2(20.0,20.0)))
+                                    .on_hover_text("Close tab").clicked(){close_requested=Some(tab.id());}
+                            });
                         });
+                        let rect=frame.response.rect;
+                        if active{
+                            ui.painter().line_segment([rect.left_bottom(),rect.right_bottom()],
+                                egui::Stroke::new(2.0,ui.visuals().hyperlink_color));
+                        }else{
+                            ui.painter().line_segment([rect.right_top(),rect.right_bottom()],
+                                ui.visuals().widgets.noninteractive.bg_stroke);
+                        }
                     });
                 }
             });
         });
         if let Some(id) = requested { let _ = self.select(id); }
         ui.separator();
-        if !self.path().is_empty() { ui.label(self.path()); }
+        if !self.path().is_empty() {
+            let path=std::path::Path::new(self.path());
+            let file=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+            let parent=path.parent().and_then(|p|p.file_name()).map(|p|p.to_string_lossy());
+            let label=parent.map_or_else(||file.to_string(),|parent|format!("{parent}  /  {file}"));
+            ui.add(egui::Label::new(egui::RichText::new(label).weak()).truncate()).on_hover_text(self.path());
+        }
         if !self.notice.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.notice);
         }

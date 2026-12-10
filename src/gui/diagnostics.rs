@@ -92,9 +92,13 @@ impl Dock {
                 (Tab::Output, "Output".into()), (Tab::Communication, "Communication".into()), (Tab::Parameters, "Parameters".into()), (Tab::Runs, "Runs".into())] {
                 if ui.selectable_label(self.selected == tab, label).clicked() { self.select(tab); }
             }
-            if ui.button(if self.expanded { "Collapse" } else { "Expand" }).clicked() {
-                self.expanded = !self.expanded;
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                if ui.add(egui::Button::new(if self.expanded{"⌄"}else{"⌃"}).frame_when_inactive(false)
+                    .min_size(egui::vec2(24.0,22.0)))
+                    .on_hover_text(if self.expanded{"Collapse diagnostics"}else{"Expand diagnostics"}).clicked(){
+                    self.expanded=!self.expanded;
+                }
+            });
         });
     }
 
