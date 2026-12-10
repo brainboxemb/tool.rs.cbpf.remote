@@ -21,12 +21,13 @@ New  Open  Save  Save As | Connect  Disconnect  Run
 | Connection status | Problems | Version         |
 ```
 
-The dock can resize, collapse and expand. The status strip remains available when the dock is collapsed. Offer light and dark themes. Do not show controls for unimplemented Explorer, parameters, run history or Assistant.
+The dock can resize, collapse and expand. The status strip remains available when the dock is collapsed. Offer light and dark themes. The maintainer additionally requires working clipboard operations (10 December 2026): enable eframe's supported system clipboard feature, use its existing Cut/Copy/Paste commands and keyboard shortcuts, and preserve the selected editor's identity. Do not introduce a second clipboard implementation. Do not show controls for unimplemented Explorer, parameters, run history or Assistant.
 
 Problems displays real file, connection and execution errors with action and source context where available. Do not claim syntax or semantic validation when none has been performed. Output shows submitted actions, outcomes, measurements and bounded interpreter diagnostics. Communication shows actual exchange metadata from the control connection: request ID, method or fixed command name, outcome and elapsed time. Do not capture authentication tokens, arguments, full replies or source. Retain a bounded session log and allow clearing and copying its displayed contents. Trace collection must not alter connection semantics or block the window.
 
 ## 3. Acceptance criteria
 
+- Copy, cut and paste text through the operating system clipboard, including text from another application. Preserve multiline Python and Unicode text. Verify the actual Windows clipboard independently, not only egui's simulated clipboard. Test menu actions and record which shortcut/OS interactions remain manual.
 - Existing file and editor behavior remains unchanged; the actual window opens on Linux and Windows.
 - Select each diagnostics tab and exercise collapse/expand, theme and status controls. Confirm diagnostics reflect observed actions, not fabricated validation.
 - Actual connection and model tests record the matching request IDs, outcomes and CAD measurements. Refusal and failed transport remain distinguishable; no authentication token or raw payload is retained by the trace.

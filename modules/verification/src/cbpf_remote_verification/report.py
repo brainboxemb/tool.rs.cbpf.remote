@@ -195,12 +195,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
          "workbench-check.json", "gui")
-    rows = gui.get("communication", [])
+    exchanges = gui.get("communication", [])
     case("UI-002", "Real GUI model run records its source and result in Output, and actual CAD exchange IDs, operation names, outcomes and durations in Communication.",
-         {"output_verified":gui.get("workbench_output_verified"),"communication":rows} if gui else {},
+         {"output_verified":gui.get("workbench_output_verified"),"communication":exchanges} if gui else {},
          gui.get("workbench_output_verified") is True and gui.get("communication_verified") is True and
-         0 < len(rows) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} and row["status"] == "Success" for row in rows) and
-         {row["operation"] for row in rows} >= {"solid.box","file.new","inspect.measure","document.activate"},
+         0 < len(exchanges) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} and row["status"] == "Success" for row in exchanges) and
+         {row["operation"] for row in exchanges} >= {"solid.box","file.new","inspect.measure","document.activate"},
          "gui-model-check.json", "control")
 
     rust_log = root / "rust-test-output.txt"
