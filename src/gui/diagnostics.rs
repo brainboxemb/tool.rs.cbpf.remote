@@ -96,11 +96,21 @@ impl Dock {
                 if ui.selectable_label(self.selected == tab, label).clicked() { self.select(tab); }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if ui.add(egui::Button::new(if self.expanded{"⌄"}else{"⌃"}).frame_when_inactive(false)
-                    .min_size(egui::vec2(24.0,22.0)))
-                    .on_hover_text(if self.expanded{"Collapse diagnostics"}else{"Expand diagnostics"}).clicked(){
-                    self.expanded=!self.expanded;
+                // The default fonts do not contain the chevron glyphs on all
+                // platforms. Draw the same small control with native strokes.
+                let label=if self.expanded{"Collapse diagnostics"}else{"Expand diagnostics"};
+                let (rect,response)=ui.allocate_exact_size(egui::vec2(24.0,22.0),egui::Sense::click());
+                response.widget_info(||egui::WidgetInfo::labeled(egui::Role::Button,true,label));
+                let response=response.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.hovered()||response.has_focus(){
+                    ui.painter().rect_filled(rect,egui::CornerRadius::same(4),ui.visuals().widgets.hovered.bg_fill);
                 }
+                let y=if self.expanded{1.0}else{-1.0};
+                let center=rect.center();
+                ui.painter().add(egui::Shape::line(vec![center+egui::vec2(-4.0,-2.0*y),
+                    center+egui::vec2(0.0,2.0*y),center+egui::vec2(4.0,-2.0*y)],
+                    egui::Stroke::new(1.4,ui.visuals().text_color())));
+                if response.clicked(){self.expanded=!self.expanded;}
             });
         });
     }

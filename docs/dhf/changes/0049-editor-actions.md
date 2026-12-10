@@ -37,3 +37,5 @@ Lapce tab rendering reference: lapce-app/src/app.rs, editor_tab_header (file nam
 Additional review found that egui's add_undo does not clear the redo branch. Feed an accepted new edit through the existing undoer's state transition before recording its explicit undo point. Verify that a new replacement after Undo cannot resurrect the abandoned replacement and does not change another tab. Add focused tree row geometry/elision and diagnostic height-bound checks. No additional undo history.
 
 The actual disconnected Assistant fixture also switches to its native viewport and back before explicitly connecting. It observes the actual enabled Connect rectangle in both viewports and verifies no process launch during dock changes. Root framebuffer images are still the visual evidence; a native popup screenshot and manual provider acceptance are separate.
+
+Visual review of the real Linux render from 46fdc010 found an unsupported chevron glyph in the diagnostics collapse control. Draw the icon using the same native line strokes as the file tree. Include the native/docked Connect visibility in the existing Assistant GUI acceptance result.

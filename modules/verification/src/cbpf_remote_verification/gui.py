@@ -193,7 +193,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                     if marker.is_file():
                         shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
         assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
-        keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
+        keys = ("explicit_connect", "native_dock_verified", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
                 "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad",
                 "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
                 "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed",

@@ -603,7 +603,7 @@ impl Smoke {
                             return Err(format!("Reviewed model workflow failed: {}",view.message));
                         }
                         17 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
-                            println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
+                            println!("{}",json!({"explicit_connect":true,"native_dock_verified":!self.assistant_model,"configuration_confirmed":true,
                                 "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
                                 "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true,
                                 "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true,
