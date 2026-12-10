@@ -71,6 +71,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I028-02](I028-02.md) | Corrected palette; 21/21 acceptance on both platforms; merged; exact Windows ZIP |
 
+| [I020a-01](I020a-01.md) | Both cold seeds passed; separate Linux GUI edit reused all external packages; Windows and image qualification pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
