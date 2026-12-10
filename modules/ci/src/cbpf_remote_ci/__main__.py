@@ -13,10 +13,10 @@ import time
 from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
-from cbpf_remote_build.cross_windows import cross_windows
-from cbpf_remote_verification.product import test
+from cbpf_remote_build.cross_windows import TARGET, cross_windows
+from cbpf_remote_verification.product import test, verify_product_dependencies
 from cbpf_remote_verification.execution import execution, cbpf_source
-from cbpf_remote_verification.package import transport
+from cbpf_remote_verification.package import transport, package_settings, verify_package_dependencies
 from .config import APP_DEPENDENT_TASKS, EXPERIMENTAL_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control, control_settings
 from .event import hosted_context
@@ -68,12 +68,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Resolve scope without product commands")
     parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
+    parser.add_argument("--cross-runtime", action="store_true", help="Verify downloaded Windows cross-build artifacts without Cargo")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tasks", help="Comma-separated local tasks")
     mode.add_argument("--full", action="store_true", help="Run all local tasks")
     args = parser.parse_args()
     if args.ci and (args.tasks is not None or args.full):
         parser.error("Use workflow_dispatch for a hosted full run")
+    if args.cross_runtime and (not args.ci or args.plan):
+        parser.error("Cross-runtime requires the bound hosted execution plan")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
@@ -142,9 +145,8 @@ def main():
         selected_image = resolved["prepared_image"] if host == "linux" else ""
         if os.getenv("CBPF_CI_IMAGE", "") != selected_image:
             raise ValueError("Runner environment does not match the hosted plan")
-        # Cross-compilation is a Linux-only experiment, not a Windows test.
-        if host == "windows":
-            tasks = [task for task in tasks if task != "cross-windows"]
+        if args.cross_runtime != (host == "windows" and "cross-windows" in tasks):
+            raise ValueError("Cross-built Windows checks require the runtime-only route")
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
@@ -169,6 +171,11 @@ def main():
         revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
         os.environ["CBPF_REFERENCE_REVISION"] = revision
         cross_windows(head, revision)
+        verify_product_dependencies(target=TARGET, evidence_name="cross-windows-cargo-tree")
+        for name, package in (("transport", "cbpf-remote-control"), ("execution", "cbpf-remote-model-execution")):
+            verify_package_dependencies(package_settings(package), name=f"cross-windows-{name}", target=TARGET)
+        if args.ci:
+            subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "src/main.rs", "crates"], check=True)
 
     def verify_transport():
         record_rustc()
@@ -225,6 +232,14 @@ def main():
                 failed.append(module)
         if failed:
             raise RuntimeError("Module tests failed: " + ", ".join(failed))
+    if args.cross_runtime:
+        # Same checkout-bound plan and tooling tests; no Cargo or native build.
+        from cbpf_remote_verification.cross_candidate import verify_candidate
+        if resolved["module_tests"]:
+            unit()
+        verify_candidate(Path("cross-candidate"), Path("cross-tests"), head,
+                         get_source(), dependencies, args.ci)
+        return
     with resources:
         results = execute(tasks, config["tasks"], runners,
                           module_tests=unit if resolved["module_tests"] else None,

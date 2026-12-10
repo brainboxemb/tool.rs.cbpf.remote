@@ -25,4 +25,4 @@ After successful compilation, verify the exact cross-built EXE on Windows with e
 
 ## Staging
 
-A: opt-in real cross-build proof and measurements. B: exact binary Windows verification and test strategy. C: permanent Linux-first policy and prepared dependencies. The experiment is not a distributable product or a change to the existing release qualification.
+A: opt-in real cross-build proof and measurements, including a separate native Windows baseline. B: exact binary Windows verification and existing cross-built Rust harnesses, with no second Windows compilation job for the explicit experiment. Verify the Windows-target dependency graphs on Linux and recompute the bound CI plan on Windows. Do not remove required tests. C: permanent Linux-first policy and prepared dependencies. The experiment is not a distributable product or a change to the existing release qualification.

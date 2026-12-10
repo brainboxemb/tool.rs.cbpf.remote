@@ -1,12 +1,9 @@
 """Check Linux-built Windows product bytes without compiling on Windows."""
 
-import argparse
 import json
 from pathlib import Path
 import platform
 import subprocess
-
-import yaml
 
 from cbpf_remote_build.build import EVIDENCE, measured
 from cbpf_remote_build.cross_windows import TARGET, pe_identity
@@ -94,19 +91,3 @@ def verify_candidate(folder: Path, tests: Path, checkout: str, source: Path,
     result["control"] = "passed"
     result["status"] = "runtime-verified"
     save()
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate", required=True, type=Path)
-    parser.add_argument("--tests", required=True, type=Path)
-    parser.add_argument("--ci", action="store_true")
-    args = parser.parse_args()
-    root = Path.cwd()
-    checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    config = yaml.safe_load((root / "ci.yml").read_text(encoding="utf-8"))
-    verify_candidate(args.candidate, args.tests, checkout, root / "vendor/cbpf", config["dependencies"], args.ci)
-
-
-if __name__ == "__main__":
-    main()

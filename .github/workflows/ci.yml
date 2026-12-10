@@ -141,8 +141,8 @@ jobs:
           path: build-evidence/
           if-no-files-found: ignore
 
-  # Temporary equivalence proof only. The existing native baseline is retained
-  # until the cross-built product has passed real Windows runtime checks.
+  # Explicit cross-build experiment: the planner omits native Windows build.
+  # The one Windows runner verifies the Linux-built executable and test files.
   cross-windows-runtime:
     needs: [plan, build]
     if: needs.build.result == 'success' && contains(fromJSON(needs.plan.outputs.binding).tasks, 'cross-windows')
@@ -151,6 +151,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
           submodules: true
       - uses: actions/setup-python@v5
@@ -168,8 +169,9 @@ jobs:
           path: cross-tests
       - name: Verify the exact cross-built executable
         env:
-          PYTHONPATH: modules/build/src;modules/verification/src
-        run: python -m cbpf_remote_verification.cross_candidate --candidate cross-candidate --tests cross-tests --ci
+          PYTHONPATH: modules/ci/src;modules/build/src;modules/verification/src
+          CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
+        run: python -m cbpf_remote_ci --ci --cross-runtime
       - uses: actions/upload-artifact@v4
         if: always()
         with:
