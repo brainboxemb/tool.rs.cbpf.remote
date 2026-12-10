@@ -39,7 +39,9 @@ def main():
     path.with_suffix(".started").write_text("fixture entered",encoding="utf-8")
     marker=path.with_suffix(".expected_cwd")
     expected=Path(marker.read_text(encoding="utf-8")).resolve() if marker.exists() else path.parent
-    assert Path.cwd().resolve()==expected
+    # Windows resolves an explicit verbatim path differently from an ordinary
+    # drive path. Check actual directory identity, not the spelling of the path.
+    assert Path.cwd().samefile(expected), (str(Path.cwd()), str(expected))
     assert all(name not in os.environ for name in (
         "FORGE_REMOTE_CONTROL_TOKEN","FORGE_REMOTE_CONTROL_PORT","FORGE_REMOTE_MCP_TOKEN","SOLIDCRAFT_CONTROL_DIR"))
     helper=subprocess.Popen([sys.executable,"-c",
@@ -53,7 +55,8 @@ def main():
     reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True},"sessionCapabilities":{"systemPrompt":{}}}})
     new=read()
     assert new["method"]=="session/new"
-    assert Path(new["params"]["cwd"]).resolve()==expected
+    cwd=Path(new["params"]["cwd"])
+    assert cwd.is_absolute() and cwd.samefile(expected), (str(cwd), str(expected))
     assert new["params"]["mcpServers"] == []
     assert set(new["params"]) == {"cwd", "mcpServers"}
     reply(new,{"sessionId":"fixture","configOptions":options("fast")})

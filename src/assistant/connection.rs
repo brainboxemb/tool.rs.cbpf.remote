@@ -344,7 +344,8 @@ mod process_tests {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("modules/verification/fixtures/assistant_peer.py"),&script).unwrap();
         let mut connection=Connection::start(Launch{
             executable:python(),
-            arguments:vec!["-u".into(),script.to_str().unwrap().into()],
+            // Match the GUI fixture, including Windows verbatim canonical paths.
+            arguments:vec!["-u".into(),script.canonicalize().unwrap().to_str().unwrap().into()],
             directory:tmp.path().to_owned(),
         }).unwrap();
         wait(&connection,|s|s.phase==Phase::Ready);

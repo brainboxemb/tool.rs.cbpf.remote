@@ -33,3 +33,6 @@ Run 48568024731 passed Linux and the Windows Rust local peer test (85 applicatio
 
 ## GUI smoke acknowledgement race
 Run 48570641755 Linux failed in phase 3 with `Awaiting agent acknowledgement` (artifact 16418055993). The smoke driver combined the previous rendered phase with a newer worker snapshot before the GUI consumed its queued acknowledgement. Use the same immutable rendered snapshot and the composer's command gate for all smoke actions. Preserve streaming, cancellation and permission assertions; no sleep or retry hides a rejected operation.
+
+## Windows directory identity
+Run 48570641755 Windows failure artifact 16418215933 identifies the fixture assertion `Path.cwd().resolve()==expected`; the script path is explicitly verbatim (`\\?\C:\...`) and the worker passes an ordinary drive path. Python can preserve the input's verbatim prefix during resolution, so equality of path spellings is not directory identity. The fixture now checks `samefile` for both process cwd and the absolute ACP session cwd. A different actual directory still fails. The Rust peer regression now passes the canonical script path just like the GUI. No production transport or process policy change is required by this evidence. Confirm on both runners.
