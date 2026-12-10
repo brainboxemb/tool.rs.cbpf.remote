@@ -229,16 +229,17 @@ impl Smoke {
                     let snapshot=view.assistant.snapshot();
                     if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    let expected_source=if self.phase>=13{PROPOSAL_A}else{ASSISTANT_SOURCE};
+                    let before_approval=self.phase<=12||matches!(self.phase,31|32);
+                    let expected_source=if before_approval{ASSISTANT_SOURCE}else{PROPOSAL_A};
                     if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
                         ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
                         return Err("Assistant changed an unrelated source tab".into());
                     }
-                    if (!self.assistant_model||self.phase<=17)&&(client.state()!=State::Disconnected||client.pending()
+                    if (!self.assistant_model||self.phase<=17||before_approval)&&(client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
                         return Err("Assistant changed model or CAD state".into());
                     }
-                    if self.phase>=24&&(client.state()!=State::Connected||client.pending()
+                    if (24..=30).contains(&self.phase)&&(client.state()!=State::Connected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|Some(trace_signature(&trace))==self.feedback_trace)){
                         return Err("CAD traffic changed during retained-result feedback".into());
                     }
@@ -288,9 +289,11 @@ impl Smoke {
                             view.editor.set_text("Changed after capture".into());
                             let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
                             view.editor.set_text(ASSISTANT_SOURCE.into());
-                            if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context(){
-                                return Err("Stale source context was not rejected and retained".into());
+                            if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context()
+                                ||!view.assistant.submit_current_prompt(&view.editor,&view.history).is_err_and(|e|e.contains("Captured source no longer matches")){
+                                return Err("Stale source context was not rejected and retained after restoration".into());
                             }
+                            view.assistant.capture_source(&view.editor)?;
                             view.reference.open();
                             view.reference.search("Box");
                             if !view.reference.select("primitives3d.box"){return Err("Expected API reference missing".into());}
@@ -329,10 +332,6 @@ impl Smoke {
                         }
                         11 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==2&&current)=>{
                             let id=view.assistant.rendered_review().unwrap().0;
-                            view.editor.set_text("Changed after proposal".into());
-                            let stale=view.assistant.proposal_text(&view.editor).is_some_and(|(_,_,current)|!current);
-                            view.editor.set_text(ASSISTANT_SOURCE.into());
-                            if !stale{return Err("Proposal remained current after source change".into());}
                             view.assistant.dismiss_proposal();
                             view.assistant.select_proposal(&view.editor,id,1)?;
                             if view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_A,true)){
@@ -342,12 +341,35 @@ impl Smoke {
                         }
                         12 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
                             let approval=view.assistant.approval_id(&view.editor).ok_or("Approval identity missing")?;
+                            let old_turn=view.assistant.rendered_review().unwrap().0;
                             view.editor.set_text("Changed before approval".into());
                             let stale=view.apply_assistant_proposal(client,ctx,approval);
                             view.editor.set_text(ASSISTANT_SOURCE.into());
-                            if stale.is_ok()||view.assistant.proposal_text(&view.editor).is_none(){
-                                return Err("Stale approval was not refused".into());
+                            if stale.is_ok()||view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_A,false))
+                                ||view.apply_assistant_proposal(client,ctx,approval).is_ok(){
+                                return Err("Stale approval revived after source restoration".into());
                             }
+                            view.assistant.dismiss_proposal();
+                            if view.assistant.select_proposal(&view.editor,old_turn,1).is_ok(){
+                                return Err("Old proposal was reselected after source restoration".into());
+                            }
+                            view.assistant.capture_source(&view.editor)?;
+                            view.assistant.set_prompt("revision retry");
+                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
+                            self.phase=31;
+                        }
+                        31 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==4)
+                            &&root.join("peer.revision_verified").is_file()=>{
+                            let turn=snapshot.turns.last().ok_or("Fresh revision turn missing")?;
+                            if view.assistant.has_context()||turn.events!=vec![Event::Text(ASSISTANT_ANSWER.into()),Event::Ended]
+                                ||!turn.completion.as_ref().is_some_and(|c|c.normal()){
+                                return Err("Fresh revision did not receive an eligible response".into());
+                            }
+                            view.assistant.select_proposal(&view.editor,turn.id,1)?;
+                            self.phase=32;
+                        }
+                        32 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
+                            let approval=view.assistant.approval_id(&view.editor).ok_or("Fresh approval identity missing")?;
                             if view.apply_assistant_proposal(client,ctx,approval+1).is_ok(){
                                 return Err("Wrong approval identity accepted".into());
                             }
@@ -368,11 +390,11 @@ impl Smoke {
                             view.assistant.submit_current_prompt(&view.editor,&view.history)?;
                             self.phase=14;
                         }
-                        14 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==4
-                            &&s.turns[3].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
+                        14 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==5
+                            &&s.turns[4].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
                             view.assistant.submit(Acp::Cancel)?;self.phase=15;
                         }
-                        15 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==4)
+                        15 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==5)
                             &&root.join("peer.context_cancelled").is_file()=>{
                             let turn=snapshot.turns.last().ok_or("Cancelled context turn missing")?;
                             if !turn.completion.as_ref().is_some_and(|c|c.locally_cancelled&&c.stop_reason=="end_turn"&&!c.normal())
@@ -404,9 +426,16 @@ impl Smoke {
                             view.editor.set_text("Changed after result selection".into());
                             let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
                             view.editor.set_text(PROPOSAL_A.into());
-                            if !rejected.is_err_and(|e|e.contains("Selected Run result no longer matches"))||!view.assistant.has_context(){
-                                return Err("Stale retained result was not rejected and preserved".into());
+                            if !rejected.is_err_and(|e|e.contains("Selected Run result no longer matches"))||!view.assistant.has_context()
+                                ||!view.assistant.submit_current_prompt(&view.editor,&view.history).is_err_and(|e|e.contains("Selected Run result no longer matches")){
+                                return Err("Stale retained result revived after source restoration".into());
                             }
+                            view.history.start(104,Rc::new(view.editor.capture_source()),super::history::Kind::Run,Default::default());
+                            view.history.fail(104,"Synthetic failure: café");
+                            self.phase=33;
+                        }
+                        33 if view.history_rendered==Some(104)&&rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
+                            view.add_run_result_to_assistant(104)?;
                             self.phase=22;
                         }
                         22 if view.assistant.rendered_prompt().is_some()=>{
@@ -419,13 +448,13 @@ impl Smoke {
                             view.assistant.submit_current_prompt(&view.editor,&view.history)?;
                             self.phase=23;
                         }
-                        23 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==5)
+                        23 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==6)
                             &&root.join("peer.run_context_verified").is_file()&&root.join("peer.complete").is_file()=>{
                             let turn=snapshot.turns.last().ok_or("Run context turn missing")?;
                             if view.assistant.has_context()||!turn.events.contains(&Event::Text("Run context received".into()))
                                 ||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok()
-                                ||view.history.records(view.editor.active_id()).count()!=3
-                                ||view.history.selected(view.editor.active_id()).map(|r|r.id)!=Some(102){
+                                ||view.history.records(view.editor.active_id()).count()!=4
+                                ||view.history.selected(view.editor.active_id()).map(|r|r.id)!=Some(104){
                                 return Err("Run context changed retained history or remained attached".into());
                             }
                             view.assistant.disconnect();self.phase=16;
@@ -740,7 +769,8 @@ impl Smoke {
                     }
                     11 if self.parameter_model => {
                         let Some(record) = view.history.selected(self.history_tab) else { return; };
-                        if view.history_rendered != Some(record.id) || !view.editor.matches_run(&record.source) { return; }
+                        if view.history_rendered != Some(record.id) || view.editor.matches_run(&record.source)
+                            || view.editor.text() != record.source.text() { return; }
                         let Some(trace) = client.trace().snapshot() else { return; };
                         if self.history_trace != Some(trace_signature(&trace)) || client.pending()
                             || view.model_result.as_ref().map(|r| parameter_document(r)).as_ref() != self.parameter_documents.last()

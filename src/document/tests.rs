@@ -153,3 +153,68 @@ fn save_before_close_targets_only_requested_tab() {
     assert_eq!(editor.text(), "second draft");
     assert!(editor.dirty());
 }
+
+#[test]
+fn restored_text_does_not_revive_a_capture_and_noop_is_current() {
+    let mut editor = Editor::default();
+    editor.set_text("model = 1".into());
+    let initial = editor.capture_source();
+    editor.set_text("model = 1".into());
+    assert!(editor.matches_run(&initial));
+    editor.set_text("model = 2".into());
+    editor.set_text("model = 1".into());
+    assert!(!editor.matches_run(&initial));
+    assert!(editor.run_description(&initial).contains("source changed"));
+    let fresh = editor.capture_source();
+    assert!(editor.matches_run(&fresh));
+    let first = editor.active_id();
+    editor.new_buffer().unwrap();
+    editor.set_text("other".into());
+    assert!(!editor.matches_run(&fresh));
+    editor.select(first).unwrap();
+    assert!(editor.matches_run(&fresh));
+}
+
+#[test]
+fn open_reuse_save_as_and_discard_advance_only_changed_source_identity() {
+    let dir = Directory::new();
+    let first = dir.0.join("first.py");
+    let second = dir.0.join("second.py");
+    fs::write(&first, "").unwrap();
+    let mut editor = Editor::default();
+    let blank = editor.capture_source();
+    editor.open_path(first.to_str().unwrap()).unwrap();
+    assert_eq!(editor.active_id(), blank.id);
+    assert!(!editor.matches_run(&blank));
+    editor.set_text("model = 1".into());
+    let before_save = editor.capture_source();
+    editor.save().unwrap();
+    assert!(editor.matches_run(&before_save));
+    editor.save_path(second.to_str().unwrap()).unwrap();
+    assert!(!editor.matches_run(&before_save));
+    editor.save_path(first.to_str().unwrap()).unwrap();
+    assert!(!editor.matches_run(&before_save));
+    let saved = editor.capture_source();
+    editor.discard();
+    assert!(editor.matches_run(&saved));
+    editor.set_text("model = 2".into());
+    editor.discard();
+    assert_eq!(editor.text(), "model = 1");
+    assert!(!editor.matches_run(&saved));
+}
+
+#[test]
+fn exhausted_revision_cannot_match_or_capture_run() {
+    let mut editor = Editor::default();
+    editor.set_text("model = 1".into());
+    editor.current_mut().revision = u64::MAX - 1;
+    let last = editor.capture_source();
+    assert!(editor.matches_run(&last));
+    editor.set_text("model = 2".into());
+    assert_eq!(editor.current().revision, u64::MAX);
+    assert!(!editor.matches_run(&last));
+    assert!(!editor.matches_run(&editor.capture_source()));
+    assert!(editor.capture_run().is_err());
+    editor.set_text("model = 1".into());
+    assert_eq!(editor.current().revision, u64::MAX);
+}

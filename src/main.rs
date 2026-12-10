@@ -3,6 +3,7 @@
 mod assistant;
 mod cli;
 mod connection;
+mod document;
 mod gui;
 mod explorer;
 mod project;

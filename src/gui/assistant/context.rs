@@ -170,6 +170,8 @@ mod tests {
         editor.set_text("changed".into());
         assert!(draft.compose("question", &editor, &History::default()).is_err());
         editor.set_text(source.into());
+        assert!(draft.compose("question", &editor, &History::default()).is_err());
+        draft.capture_source(&editor).unwrap();
         assert!(draft.compose("question", &editor, &History::default()).is_ok());
         editor.close_tab(original, true).unwrap();
         assert!(draft.compose("question", &editor, &History::default()).is_err());
@@ -199,6 +201,9 @@ mod tests {
         editor.set_text("x".repeat(MAX_PROMPT));
         assert!(draft.capture_source(&editor).is_err());
         editor.set_text("original".into());
+        assert_eq!(payload(&draft.encode("ok").unwrap())["source"], "original");
+        assert!(draft.compose("ok", &editor, &History::default()).is_err());
+        draft.capture_source(&editor).unwrap();
         assert!(draft.compose(&"x".repeat(MAX_PROMPT), &editor, &History::default()).is_err());
         assert_eq!(payload(&draft.compose("ok", &editor, &History::default()).unwrap())["source"], "original");
     }
@@ -223,15 +228,21 @@ mod tests {
         editor.set_text("changed".into());
         assert!(draft.compose("question",&editor,&history).is_err());
         editor.set_text("private source".into());
+        assert!(draft.compose("question",&editor,&history).is_err());
+        assert_eq!(draft.run_info(),Some((1,"Run")));
         draft.capture_source(&editor).unwrap();
+        assert!(draft.compose("question",&editor,&history).is_err());
+        history.start(2,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
+        history.fail(2,"Failure: café");
+        draft.add_run_result(history.capture_assistant_result(&editor,2).unwrap(),"question").unwrap();
         let data=payload(&draft.compose("question",&editor,&history).unwrap());
         assert_eq!(data["source"],"private source");
         assert_eq!(data["run_result"]["diagnostic"],"Failure: café");
-        history.start(2,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
-        history.fail(2,&"x".repeat(MAX_PROMPT-512));
-        let next=history.capture_assistant_result(&editor,2).unwrap();
+        history.start(3,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
+        history.fail(3,&"x".repeat(MAX_PROMPT-512));
+        let next=history.capture_assistant_result(&editor,3).unwrap();
         assert!(draft.add_run_result(next,&"question".repeat(100)).is_err());
-        assert_eq!(draft.run_info(),Some((1,"Run")));
+        assert_eq!(draft.run_info(),Some((2,"Run")));
         draft.remove_run_result();
         assert_eq!(payload(&draft.compose("question",&editor,&history).unwrap()),
             json!({"question":"question","source":"private source"}));

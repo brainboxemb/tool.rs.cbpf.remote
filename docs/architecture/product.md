@@ -88,6 +88,8 @@ Workbench (human)        Contained agent (scoped session)
        Trusted CAD session -> isolated SolidCraft working document
 ```
 
+I044 moves the existing source-state owner into an application document module. Source captures include monotonic revisions: restoring earlier text does not reactivate an old approval or current-result association. This is a prerequisite only; it does not establish sandboxing or source provenance.
+
 The document interface exposes source, revision-bound edits, validation, Run, diagnostics, measurement and result inspection. An agent grant applies to one working document and bounded session, not a filesystem or terminal. The agent may iterate without prompting on every operation; the user retains revocation and explicit publication. The host independently restricts CAD requests to its working document; generic transport does not grant authorization. CBPF owns modeling semantics. No ambient guest filesystem/network/process access; approved project imports are immutable source snapshots. External ACP agents require separate containment of their process and tools before autonomous operation. See [I043](../dhf/changes/0043-sandbox-document-interface.md) for the interface proposal and verification gates.
 
 ## 5. Main user flow

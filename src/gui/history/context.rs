@@ -26,7 +26,7 @@ impl History {
         let record = self.selected(editor.active_id()).filter(|record| record.id == id)
             .ok_or("Select a retained result for the active source tab")?;
         if !editor.matches_run(&record.source) {
-            return Err("The selected result belongs to older source. Restore the exact source or select another result.".into());
+            return Err("The selected result belongs to an older source revision. Run the current source or select a current result.".into());
         }
         let value = projection(record)?;
         if value.to_string().len() > crate::assistant::MAX_PROMPT {
@@ -176,15 +176,22 @@ mod tests {
         assert!(!selected.matches(&history,&editor));
         assert!(history.capture_assistant_result(&editor,1).is_err());
         editor.set_text("original".into());
+        assert!(!selected.matches(&history,&editor));
+        assert!(history.capture_assistant_result(&editor,1).is_err());
+        let captured=source(&editor);
+        history.start(2,captured.clone(),Kind::Run,BTreeMap::new());
+        history.fail(2,"failed");
+        let selected=history.capture_assistant_result(&editor,2).unwrap();
         assert!(selected.matches(&history,&editor));
         editor.new_buffer().unwrap();
         assert!(!selected.matches(&history,&editor));
-        assert!(history.capture_assistant_result(&editor,1).is_err());
+        assert!(history.capture_assistant_result(&editor,2).is_err());
         editor.select(tab).unwrap();
-        for id in 2..=17 { history.start(id,captured.clone(),Kind::Run,BTreeMap::new()); history.fail(id,"failed"); }
+        assert!(selected.matches(&history,&editor));
+        for id in 3..=18 { history.start(id,captured.clone(),Kind::Run,BTreeMap::new()); history.fail(id,"failed"); }
         assert!(!selected.matches(&history,&editor));
-        assert!(history.capture_assistant_result(&editor,1).is_err());
-        let latest=history.capture_assistant_result(&editor,17).unwrap();
+        assert!(history.capture_assistant_result(&editor,2).is_err());
+        let latest=history.capture_assistant_result(&editor,18).unwrap();
         editor.close_tab(tab,true).unwrap();
         assert!(!latest.matches(&history,&editor));
     }

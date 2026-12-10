@@ -1,11 +1,10 @@
 //! Editor rendering. Tab state is independent of egui.
 
-mod state;
-pub(super) use state::{Editor, RunSource};
+pub(super) use crate::document::{Editor, RunSource};
 use eframe::egui;
 
 impl Editor {
-    pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.tabs[self.active].id)) }
+    pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.active_id())) }
 
     /// One exact-source replacement, using the existing editor undoer.
     pub(super) fn replace_captured_source(&mut self, ctx: &egui::Context, capture: &RunSource,
@@ -42,22 +41,22 @@ impl Editor {
     }
 
     pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<u64> {
-        let selected = self.tabs[self.active].id;
+        let selected = self.active_id();
         let mut requested = None;
         let mut close_requested = None;
         egui::ScrollArea::horizontal().id_salt("source-tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
-                for tab in &self.tabs {
+                for tab in self.tabs() {
                     let title = format!("{}{}", tab.label(), if tab.dirty() { " *" } else { "" });
-                    ui.push_id(tab.id, |ui| {
+                    ui.push_id(tab.id(), |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            if ui.selectable_label(tab.id == selected, title)
-                                .on_hover_text(&tab.path).clicked() {
-                                requested = Some(tab.id);
+                            if ui.selectable_label(tab.id() == selected, title)
+                                .on_hover_text(tab.path()).clicked() {
+                                requested = Some(tab.id());
                             }
                             if ui.small_button("×").on_hover_text("Close tab").clicked() {
-                                close_requested = Some(tab.id);
+                                close_requested = Some(tab.id());
                             }
                         });
                     });
@@ -71,24 +70,28 @@ impl Editor {
             ui.colored_label(ui.visuals().error_fg_color, &self.notice);
         }
         let widget = self.widget_id();
-        let tab = &mut self.tabs[self.active];
-        ui.push_id(("source-tab", tab.id), |ui| {
+        let tab = self.active_tab_mut();
+        ui.push_id(("source-tab", tab.id()), |ui| {
             egui::ScrollArea::both().id_salt("model-source-scroll").show(ui, |ui| {
                 let height = ui.available_height().max(240.0);
                 let width = ui.available_width().max(200.0);
                 // Use the editor's actual layout rather than estimating row height.
                 // This keeps blank lines, Unicode and wrapped rows aligned.
                 let font = egui::TextStyle::Monospace.resolve(ui.style());
-                let digits = (tab.text.bytes().filter(|&b| b == b'\n').count() + 1)
+                let digits = (tab.text().bytes().filter(|&b| b == b'\n').count() + 1)
                     .to_string().len().max(3);
                 let gutter_width = ui.painter().layout_no_wrap(
                     "0".repeat(digits), font.clone(), ui.visuals().text_color()).size().x + 12.0;
                 ui.horizontal_top(|ui| {
                     let (_, gutter) = ui.allocate_space(egui::vec2(gutter_width, 0.0));
                     let edit_width = (width - gutter_width - ui.spacing().item_spacing.x).max(100.0);
-                    let output = egui::TextEdit::multiline(&mut tab.text)
-                        .id(widget).code_editor().desired_width(f32::INFINITY).desired_rows(20)
-                        .min_size(egui::vec2(edit_width, height)).show(ui);
+                    let output = tab.edit_text(|text| {
+                        let output = egui::TextEdit::multiline(text)
+                            .id(widget).code_editor().desired_width(f32::INFINITY).desired_rows(20)
+                            .min_size(egui::vec2(edit_width, height)).show(ui);
+                        let changed = output.response.changed();
+                        (output, changed)
+                    });
                     let gutter = egui::Rect::from_min_max(
                         egui::pos2(gutter.left(), output.response.rect.top()),
                         egui::pos2(gutter.right(), output.response.rect.bottom()));
@@ -166,10 +169,13 @@ mod tests {
         draw(&mut editor, egui::RawInput::default());
         draw(&mut editor, key(egui::Modifiers::COMMAND));
         assert_eq!(editor.text(), original);
+        assert!(!editor.matches_run(&capture), "Undo must not revive the original capture");
+        let undone = editor.capture_source();
         assert!(editor.dirty());
         draw(&mut editor, egui::RawInput::default());
         draw(&mut editor, key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT));
         assert_eq!(editor.text(), replacement);
+        assert!(!editor.matches_run(&undone), "Redo must advance the revision");
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
         assert!(editor.contains_dirty_source("other dirty source"));
