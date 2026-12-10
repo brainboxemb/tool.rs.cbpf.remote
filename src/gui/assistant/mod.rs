@@ -1,6 +1,8 @@
 //! Optional local Assistant workbench, adapted from the previous Remote (MIT).
 // Source: 6a236ac32bbc6cfce22b17c67fce7bf1191732b3; see LICENSES/forge-cad-remote-MIT.txt.
 mod chat;
+#[cfg(test)]
+mod changed_range;
 mod context;
 mod transcript;
 
