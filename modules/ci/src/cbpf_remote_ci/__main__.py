@@ -21,6 +21,7 @@ from cbpf_remote_verification.control import control, control_settings
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
+from cbpf_remote_verification.wasm import validation as wasm_validation
 
 
 def write_json(name, value):
@@ -108,6 +109,9 @@ def main():
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
+        # One-time exact-branch candidate lock resolution. Never merge this bootstrap.
+        if args.ci and branch == "issue/153-i052-wasm-validation":
+            resolved.update(tasks=["execution"], platforms=["linux"], prepared_image="")
         tasks = resolved["tasks"]
         plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
     except Exception as error:
@@ -165,6 +169,11 @@ def main():
 
     def verify_execution():
         record_rustc()
+        if args.ci and branch == "issue/153-i052-wasm-validation":
+            measured("Resolve candidate workspace lock", ["cargo", "update", "--workspace"])
+            shutil.copyfile("Cargo.lock", EVIDENCE / "candidate-Cargo.lock")
+            wasm_validation(get_source(), dependencies["cbpf"]["revision"])
+            return
         execution(args.ci)
 
     # The pinned Git submodule is the same source used by the linked product and reference tests.

@@ -1,0 +1,36 @@
+"""Compile and run the actual no-import CBPF guest, independent of the GUI."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from cbpf_remote_build.build import EVIDENCE, cargo_command, measured, target_directory
+
+TARGET = "wasm32-unknown-unknown"
+
+
+def validation(source: Path, revision: str) -> None:
+    if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip() != revision:
+        raise ValueError("Wrong pinned CBPF source")
+    if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+        raise ValueError("Modified pinned CBPF source")
+    measured("WASM target setup", ["rustup", "target", "add", TARGET])
+    env = dict(os.environ,
+               CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS='--cfg=getrandom_backend="unsupported" -Clink-arg=--max-memory=268435456 -Clink-arg=-zstack-size=16777216')
+    cargo_command("Actual CBPF WASM guest build", ["cargo", "build", "--locked", "-p",
+                  "cbpf-remote-model-guest", "--target", TARGET, "--profile", "guest"], "wasm-guest", env=env)
+    guest = (target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm").resolve()
+    with guest.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    identity = {"target": TARGET, "cbpf_revision": revision, "bytes": guest.stat().st_size,
+                "sha256": digest, "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip()}
+    (EVIDENCE / "wasm-identity.json").write_text(json.dumps(identity, indent=2)+"\n", encoding="utf-8")
+    env.update(CBPF_WASM_GUEST=str(guest), CBPF_TEST_SOURCE=str(source),
+               CBPF_TEST_PYTHON=sys.executable, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve()),
+               CBPF_WASM_TEST_SECRET="synthetic-host-only-environment-marker")
+    cargo_command("Wasmtime CBPF validation tests", ["cargo", "test", "--locked", "-p",
+                  "cbpf-remote-model-execution", "--features", "wasm-validation",
+                  "--test", "wasm_validation", "--", "--include-ignored", "--nocapture"],
+                  "wasm-validation", env=env)
