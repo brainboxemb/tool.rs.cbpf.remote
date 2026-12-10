@@ -60,6 +60,8 @@ def observed_summary(identifier, observed):
     if identifier == "UI-001":
         return (f"Panels: {observed.get('rendered_panels')}/7; themes: {observed.get('rendered_themes')}/3; "
                 f"collapsed dock: {observed.get('collapsed_rendered')}; connection problem: {observed.get('connection_problem_recorded')}.")
+    if identifier == "UI-003":
+        return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
     if identifier == "UI-002":
         return f"Output verified: {observed.get('output_verified')}; {len(observed.get('communication', []))} recorded exchanges."
     return str(observed)
@@ -203,6 +205,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          {row["operation"] for row in exchanges} >= {"solid.box","file.new","inspect.measure","document.activate"},
          "gui-model-check.json", "control")
 
+    windows = str(plan.get("platform", "")).lower().startswith("windows")
+    case("UI-003", "Multiline Unicode text survives the real GUI paste, cut, paste, copy and paste path. On Windows CI, another process seeds and reads the system clipboard.",
+         {key: workbench[key] for key in ("clipboard_round_trip","clipboard_external_seed","clipboard_external_verified") if key in workbench},
+         workbench.get("clipboard_round_trip") is True and
+         (not windows or (workbench.get("clipboard_external_seed") is True and workbench.get("clipboard_external_verified") is True)),
+         "workbench-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
     if rust_log.is_file():
@@ -210,7 +218,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                                        rust_log.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
             individual.append({"name": name, "status": {"ok":"PASS", "FAILED":"FAIL", "ignored":"SKIP"}[result]})
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
-                                 ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface.")):
+                                 ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface."),
+                                 ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application.")):
         rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
                      "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})
