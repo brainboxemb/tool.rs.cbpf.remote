@@ -64,7 +64,7 @@ def observed_summary(identifier, observed):
     if identifier == "UI-004":
         errors = differences(observed)
         return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
-    if identifier in ("UI-005", "MAN-004"):
+    if identifier == "UI-005":
         return (f"Source tabs: {observed.get('source_tabs')}; dirty: {observed.get('dirty_tabs')}; "
                 f"project saved: {observed.get('project_saved')}; unsupported Run refused: {observed.get('project_run_refused')}; "
                 f"inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
@@ -80,7 +80,7 @@ def requirement(identifier):
         return "I018 / I026"
     if identifier in ("PY-005", "PY-006", "CAD-006"):
         return "I025 / I026"
-    if identifier == "UI-005":
+    if identifier in ("UI-005", "MAN-004"):
         return "I029"
     if identifier.startswith("UI-"):
         return "I028"
