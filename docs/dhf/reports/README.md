@@ -73,6 +73,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I020a-01](I020a-01.md) | Both cold seeds passed; separate Linux GUI edit reused all external packages; Windows and image qualification pending |
 
+| [I020a-02](I020a-02.md) | Reconstructed short image diagnostic session; retry pending at cutoff |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
