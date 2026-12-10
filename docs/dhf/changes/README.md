@@ -57,6 +57,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I027 | [Change document rewrite](0027-change-documents.md) |
 
 | I028 | [Workbench and diagnostics](0028-workbench.md) |
+| I028a | [Source editor line numbers](0028a-editor-line-numbers.md) |
 
 | I020a | [Reuse compiled dependencies](0020a-compiled-dependencies.md) |
 | I029 | [Local Project Explorer](0029-project-explorer.md) |
