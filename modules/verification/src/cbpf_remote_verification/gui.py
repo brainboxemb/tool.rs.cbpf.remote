@@ -60,6 +60,34 @@ def prepare_gui(settings: dict, binary: Path, ci: bool):
             record("GUI setup", time.monotonic() - started)
         yield prepared
 
+def prepare_assistant_fixture(root: Path) -> bytes:
+    """Prepare a fresh deterministic peer and independent expected context.
+
+    Used by the disconnected GUI check and the separately connected model check.
+    No agent credentials or CAD token are included in the payload.
+    """
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "assistant_peer.py"
+    shutil.copyfile(fixture, root / "peer.py")
+    saved_source = b"# Saved model source\n"
+    (root / "model.py").write_bytes(saved_source)
+    reference_root = Path(__file__).resolve().parents[4] / "src" / "reference"
+    catalog = json.loads((reference_root / "modeling.json").read_text(encoding="utf-8"))
+    provenance = json.loads((reference_root / "provenance.json").read_text(encoding="utf-8"))
+    box = next(row for row in catalog["operations"] if row["id"] == "primitives3d.box")
+    fields = ("id", "name", "syntax", "summary", "description", "parameters",
+              "returns", "return_description")
+    public_box = {key: box[key] for key in fields if key in box}
+    for key in ("usage", "examples"):
+        if key in box:
+            public_box[key] = [{field: row[field] for field in ("name", "description", "code") if field in row}
+                               for row in box[key]]
+    expected = {"question": "context question", "source": 'model = Box(\n# Unsaved "é" ```\n',
+                "cbpf_reference": {"revision": provenance["source_sha"],
+                                   "entries": [public_box]}}
+    (root / "peer.context").write_text(json.dumps(expected), encoding="utf-8")
+    return saved_source
+
+
 def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) -> None:
     if prepared is None:
         with prepare_gui(settings, binary, ci) as executable:
@@ -134,25 +162,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     # Separate actual Assistant window, using the same supervised peer as Rust tests.
     with tempfile.TemporaryDirectory(prefix="cbpf-assistant-smoke-") as directory:
         root = Path(directory)
-        fixture = Path(__file__).resolve().parents[2] / "fixtures" / "assistant_peer.py"
-        shutil.copyfile(fixture, root / "peer.py")
-        saved_source = b"# Saved model source\n"
-        (root / "model.py").write_bytes(saved_source)
-        reference_root = Path(__file__).resolve().parents[4] / "src" / "reference"
-        catalog = json.loads((reference_root / "modeling.json").read_text(encoding="utf-8"))
-        provenance = json.loads((reference_root / "provenance.json").read_text(encoding="utf-8"))
-        box = next(row for row in catalog["operations"] if row["id"] == "primitives3d.box")
-        fields = ("id", "name", "syntax", "summary", "description", "parameters",
-                  "returns", "return_description")
-        public_box = {key: box[key] for key in fields if key in box}
-        for key in ("usage", "examples"):
-            if key in box:
-                public_box[key] = [{field: row[field] for field in ("name", "description", "code") if field in row}
-                                   for row in box[key]]
-        expected = {"question": "context question", "source": 'model = Box(\n# Unsaved "é" ```\n',
-                    "cbpf_reference": {"revision": provenance["source_sha"],
-                                       "entries": [public_box]}}
-        (root / "peer.context").write_text(json.dumps(expected), encoding="utf-8")
+        saved_source = prepare_assistant_fixture(root)
         args = [str(prepared), "--gui-assistant-smoke", sys.executable, str(root)]
         if ci and os.name != "nt":
             args = ["xvfb-run", "-a", *args]
