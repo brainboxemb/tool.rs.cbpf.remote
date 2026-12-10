@@ -19,6 +19,9 @@ Read [the product purpose and architecture baseline](docs/architecture/product.m
 
 ## Independent model execution
 
+- Maintainer decision 2026-12-10: [I043](docs/dhf/changes/0043-sandbox-document-interface.md) requires all agent model execution to be sandboxed, with one eventual WASM execution path for human and agent. Wasmtime is permitted for this independent implementation; do not reinstate the old Forge Runtime dependency. One executable remains mandatory.
+- Agents work through a scoped document interface, not arbitrary terminal, filesystem, network or CAD tools. A grant covers routine edits, validation, isolated Run and inspection of a working document; publication and external effects stay under user control. Never run agent-originated source in the trusted native path, including after approval. Keep autonomous execution unavailable until model sandbox, host CAD scope and external agent containment are verified. Existing trusted-local execution is transitional, not a sandbox.
+
 Forge Runtime is reference material only. Do not depend on it directly or transitively, or copy its host, guest, ABI or artifact acquisition as the default. Follow [I013](docs/dhf/changes/0013-independent-execution.md). Justify new dependencies against measured requirements; keep execution independent of UI and SolidCraft. Historical qualification is not acceptance of the withdrawn architecture.
 
 ## Keep the build simple

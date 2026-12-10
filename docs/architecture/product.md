@@ -13,7 +13,7 @@ The new application is a clean engineering rebuild of that workbench. It is not 
 ## 2. Product requirements
 
 - Deliver one self-contained Windows executable, `cbpf-remote.exe`, containing RustPython, CBPF and the required standard library. The installed SolidCraft desktop is external to Remote.
-- Do not require a separate worker executable, runtime directory, system Python, CBPF checkout, Forge Runtime or Wasmtime.
+- Do not require a separate worker executable, runtime directory, system Python, CBPF checkout or Forge Runtime. I043 permits an embedded Wasmtime engine for the mandatory sandbox target.
 - Preserve the established editor workflow. Opening a source file does not run it; editing a source does not silently overwrite it; running a model uses the selected source.
 - Use the public CBPF modeling interface. Do not duplicate its geometry translation or add an application-specific modeling language.
 - Keep the interface responsive and associate diagnostics and CAD results with the exact source that produced them.
@@ -70,6 +70,25 @@ CBPF Remote (one application executable)
 | Control protocol | Performs authenticated, bounded request/reply communication. Does not interpret geometry or presentation. |
 
 These are logical responsibilities, not separate processes, distributable programs or a requirement to create a crate for every row. I026 links RustPython and frozen Python libraries into the application. Each model run uses an internal mode of the same executable. The application owns the CAD connection and supervises the child process with bounded input, output and a timeout. No companion runtime is distributed. This is not a security sandbox.
+
+## 4a. Approved target: sandbox and document interface (I043)
+
+The 2026-12-10 maintainer decision supersedes the earlier prohibition on Wasmtime. The existing native evaluator is transitional and does not provide isolation. The target uses one shared WASM model execution path for human and agent, with RustPython and actual CBPF inside the guest. No agent-originated source may fall back to native, even if a human accepts it. This is a target, not a claim about the current executable.
+
+```text
+Workbench (human)        Contained agent (scoped session)
+          \                    /
+           Document interface (trusted Remote)
+            | source revisions, working copies, results
+            | session authorization and publication
+            v
+       WASM execution (RustPython + CBPF)
+            | bounded document-local CAD requests
+            v
+       Trusted CAD session -> isolated SolidCraft working document
+```
+
+The document interface exposes source, revision-bound edits, validation, Run, diagnostics, measurement and result inspection. An agent grant applies to one working document and bounded session, not a filesystem or terminal. The agent may iterate without prompting on every operation; the user retains revocation and explicit publication. The host independently restricts CAD requests to its working document; generic transport does not grant authorization. CBPF owns modeling semantics. No ambient guest filesystem/network/process access; approved project imports are immutable source snapshots. External ACP agents require separate containment of their process and tools before autonomous operation. See [I043](../dhf/changes/0043-sandbox-document-interface.md) for the interface proposal and verification gates.
 
 ## 5. Main user flow
 

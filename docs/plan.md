@@ -70,5 +70,17 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I040 | [Hosted Linux setup](dhf/changes/0040-linux-gui-setup.md) | Existing bounded package-index recovery reused; PR and permanent DEV passed. |
 | I041 | [Successful Run feedback](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/131) | Verify actual CAD observation through the selected result-only peer context. |
 
+| I042 | [Retained result request bound](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/133) | Preserve the previous preview on serialized request overflow. |
+| I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
+
+### Sandbox migration priority
+
+The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.
+
+- Enforce provenance and fail-closed native admission; extract the shared revision-bound document interface and session grant tests.
+- Independently qualify embedded WASM evaluation with RustPython and actual CBPF, bounded resources and no ambient I/O. Measure normal incremental build and runtime cost.
+- Qualify the trusted host CAD document capability and isolated Run/inspection with real SolidCraft on both platforms. Keep existing native path limited to trusted local source until equivalent WASM acceptance.
+- Qualify agent process/tool containment, revocation and repeated edit/validate/run/inspect without per-action approvals. Retire native evaluation after equivalent human workflow acceptance.
+
 Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.
 
