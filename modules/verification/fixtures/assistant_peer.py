@@ -61,6 +61,29 @@ def main():
     assert new["params"]["mcpServers"] == []
     assert set(new["params"]) == {"cwd", "mcpServers"}
     reply(new,{"sessionId":"fixture","configOptions":options("fast")})
+    if path.with_suffix(".feedback").is_file():
+        prompt=read()
+        assert prompt["method"]=="session/prompt"
+        params=prompt["params"]
+        assert set(params)=={"sessionId","prompt"} and params["sessionId"]=="fixture"
+        assert len(params["prompt"])==1 and params["prompt"][0]["type"]=="text"
+        text=params["prompt"][0]["text"]
+        prefix="CBPF context (JSON):\n"
+        assert text.startswith(prefix)
+        data=json.loads(text[len(prefix):])
+        assert set(data)=={"question","run_result"} and data["question"]=="Explain the measured model"
+        result=data["run_result"]
+        assert set(result)=={"kind","outcome","geometry","parameters","diagnostic"}
+        assert result["kind"]=="Run" and result["outcome"]=="succeeded"
+        geometry=result["geometry"]
+        assert geometry["available"] is True and geometry["body_count"]==1
+        assert abs(geometry["bodies"][0]["volume_mm3"]-6.0)<=.001
+        path.with_suffix(".received").write_bytes(text.encode("utf-8"))
+        update("agent_message_chunk",content={"type":"text","text":"Feedback received\n```python\nmodel = Box(9, 9, 9)\n```"})
+        reply(prompt,{"stopReason":"end_turn"})
+        path.with_suffix(".complete").write_text("exact result received",encoding="utf-8")
+        assert sys.stdin.buffer.read()==b""
+        return
     config=read()
     assert config["method"]=="session/set_config_option"
     assert config["params"]=={"sessionId":"fixture","configId":"model","value":"smart"}
