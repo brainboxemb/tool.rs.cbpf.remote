@@ -1,7 +1,7 @@
 //! Explicit, bounded, read-only context for one Assistant prompt.
 //! The editor identity stays local; only selected data enters the prompt.
 use super::super::{editor::{Editor, RunSource},history::{History,RunContext}};
-use crate::assistant::MAX_PROMPT;
+use crate::assistant::{MAX_PROMPT, MAX_REQUEST};
 use crate::reference::{Catalog, Entry};
 use serde_json::{Value, json};
 
@@ -34,9 +34,17 @@ impl Draft {
     pub(super) fn run_info(&self) -> Option<(u64,&'static str)> {
         self.run.as_ref().map(|run|(run.id(),if run.value()["kind"]=="Apply"{"Apply"}else{"Run"}))
     }
-    pub(super) fn add_run_result(&mut self, run:RunContext, question:&str) -> Result<(),String> {
+    pub(super) fn add_run_result(&mut self, run:RunContext, question:&str,
+        frame_size:impl FnOnce(&str)->Option<usize>) -> Result<(),String> {
         let previous=self.run.replace(run);
-        if let Err(error)=self.encode(question){self.run=previous;return Err(error);}
+        let checked=self.encode(question).and_then(|text|{
+            let size=frame_size(&text).ok_or("Assistant is not ready")?;
+            if size>MAX_REQUEST{
+                return Err("Serialized request exceeds 32 KiB. Shorten the question or remove context.".into());
+            }
+            Ok(())
+        });
+        if let Err(error)=checked{self.run=previous;return Err(error);}
         Ok(())
     }
     pub(super) fn remove_run_result(&mut self){self.run=None;}
@@ -214,7 +222,7 @@ mod tests {
         history.fail(1,"Failure: café");
         let mut draft=Draft::default();
         assert_eq!(draft.compose("question",&editor,&history).unwrap(),"question");
-        draft.add_run_result(history.capture_assistant_result(&editor,1).unwrap(),"question").unwrap();
+        draft.add_run_result(history.capture_assistant_result(&editor,1).unwrap(),"question",test_frame_size).unwrap();
         let data=payload(&draft.compose("question",&editor,&history).unwrap());
         assert_eq!(data,json!({"question":"question","run_result":{
             "kind":"Run","outcome":"failed_outcome_uncertain","geometry":{"available":false},
@@ -230,11 +238,66 @@ mod tests {
         history.start(2,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
         history.fail(2,&"x".repeat(MAX_PROMPT-512));
         let next=history.capture_assistant_result(&editor,2).unwrap();
-        assert!(draft.add_run_result(next,&"question".repeat(100)).is_err());
+        assert!(draft.add_run_result(next,&"question".repeat(100),test_frame_size).is_err());
         assert_eq!(draft.run_info(),Some((1,"Run")));
         draft.remove_run_result();
         assert_eq!(payload(&draft.compose("question",&editor,&history).unwrap()),
             json!({"question":"question","source":"private source"}));
+    }
+
+    // Independent serialization of the documented ACP request shape with
+    // a permitted long session identifier (not exposed to the workbench).
+    fn test_frame_size(text:&str)->Option<usize>{
+        Some(json!({"jsonrpc":"2.0","id":9,"method":"session/prompt","params":{
+            "sessionId":"s".repeat(128),"prompt":[{"type":"text","text":text}]
+        }}).to_string().len())
+    }
+
+    #[test]
+    fn result_replacement_checks_exact_serialized_request_bound(){
+        use super::super::super::history::Kind;
+        use std::{collections::BTreeMap,rc::Rc};
+        let editor=Editor::default();
+        let mut history=History::default();
+        let mut draft=Draft::default();
+        let capture=Rc::new(editor.capture_source());
+        history.start(1,capture.clone(),Kind::Run,BTreeMap::new());
+        history.fail(1,"small diagnostic");
+        draft.add_run_result(history.capture_assistant_result(&editor,1).unwrap(),"x",test_frame_size).unwrap();
+        let original=draft.compose("x",&editor,&history).unwrap();
+
+        // Each raw backslash becomes two bytes in the inner JSON and four in
+        // the outer request. Derive the exact inclusive boundary, not a guess.
+        let compose=|diagnostic:&str| format!("{PREFIX}{}",json!({"question":"x","run_result":{
+            "kind":"Run","outcome":"failed_outcome_uncertain","geometry":{"available":false},
+            "parameters":{"available":false},"diagnostic":diagnostic}}));
+        let remaining=MAX_REQUEST-test_frame_size(&compose("")).unwrap();
+        let exact="\\".repeat(remaining/4)+&"x".repeat(remaining%4);
+        let boundary=compose(&exact);
+        assert!(boundary.len()<MAX_PROMPT);
+        assert_eq!(test_frame_size(&boundary),Some(MAX_REQUEST));
+        let over=exact.clone()+"x";
+        let over_text=compose(&over);
+        assert!(over_text.len()<=MAX_PROMPT);
+        assert_eq!(test_frame_size(&over_text),Some(MAX_REQUEST+1));
+
+        history.start(2,capture.clone(),Kind::Run,BTreeMap::new());
+        history.fail(2,&over);
+        let candidate=history.capture_assistant_result(&editor,2).unwrap();
+        assert!(draft.add_run_result(candidate,"x",test_frame_size)
+            .is_err_and(|e|e.contains("Serialized request exceeds 32 KiB")));
+        assert_eq!(draft.run_info(),Some((1,"Run")));
+        assert_eq!(draft.compose("x",&editor,&history).unwrap(),original);
+
+        history.start(3,capture.clone(),Kind::Run,BTreeMap::new());
+        history.fail(3,&exact);
+        draft.add_run_result(history.capture_assistant_result(&editor,3).unwrap(),"x",test_frame_size).unwrap();
+        assert_eq!(draft.compose("x",&editor,&history).unwrap(),boundary);
+        history.start(4,capture,Kind::Run,BTreeMap::new());
+        history.fail(4,"replacement");
+        assert!(draft.add_run_result(history.capture_assistant_result(&editor,4).unwrap(),"x",|_|None).is_err());
+        assert_eq!(draft.run_info(),Some((3,"Run")));
+        assert_eq!(draft.compose("x",&editor,&history).unwrap(),boundary);
     }
 
     #[test]

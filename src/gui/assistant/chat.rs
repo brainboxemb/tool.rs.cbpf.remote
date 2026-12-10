@@ -64,7 +64,8 @@ impl Chat {
     pub(super) fn add_run_result(&mut self,history:&History,editor:&Editor,id:u64)->Result<(),String>{
         if !self.context_ready(){return Err("Assistant is not ready".into());}
         let run=history.capture_assistant_result(editor,id)?;
-        self.context.add_run_result(run,&self.prompt)
+        let snapshot=self.snapshot();
+        self.context.add_run_result(run,&self.prompt,|text|snapshot.prompt_frame_size(text))
     }
     pub(super) fn set_prompt(&mut self,text:&str){self.prompt=text.to_owned();}
     pub(super) fn submit_current_prompt(&mut self,editor:&Editor,history:&History)->Result<(),String>{
