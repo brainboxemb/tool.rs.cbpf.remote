@@ -212,6 +212,24 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def geometry_baseline(execute, inventory: dict, previous: dict | None) -> dict:
+    """Keep independently verified geometry across contiguous cases."""
+    identifiers = [row["document_id"] for row in inventory["documents"]]
+    if len(set(identifiers)) != len(identifiers):
+        raise AssertionError("Duplicate document ID in geometry inventory")
+    if previous is None:
+        return {document: execute("inspect.measure", {}, document) for document in identifiers}
+    if set(identifiers) != set(previous):
+        raise AssertionError("Document inventory changed between geometry cases")
+    return previous
+
+
+def verify_preserved_geometry(execute, previous: dict) -> None:
+    for document, expected in previous.items():
+        if execute("inspect.measure", {}, document) != expected:
+            raise AssertionError(f"Previous document geometry changed: {document}")
+
+
 def check_primitives(port: int, token: str, binary: Path, token_file: Path,
                      cbpf_source: Path, original: str, before: dict,
                      app_env: dict, cwd: Path) -> None:
@@ -249,10 +267,10 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             ("intersect", cbpf_source / "examples/intersect/model.py",
              [-10, -5, -5], [10, 5, 5], 2000, 2),
         ]
+        previous = None
         for name, path, low, high, volume, calls in cases:
             inventory = execute("document.list", {})
-            previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
-                        for row in inventory["documents"]}
+            previous = geometry_baseline(execute, inventory, previous)
             saved = path.read_bytes()
             result = measured(f"Actual CBPF primitive {name}", [*args, str(path)],
                               capture_output=True, timeout=45, env=app_env, cwd=cwd)
@@ -265,6 +283,10 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert {row["document_id"] for row in after["documents"]} == set(previous) | {target}
             row = next(row for row in after["documents"] if row["document_id"] == target)
             assert row["path"] is None and row["active"] is True
+            execute("document.activate", {"document_id": original})
+            assert read_revision(port, token) == before
+            execute("document.activate", {"document_id": target})
+            assert execute("document.list", {})["active_document_id"] == target
             geometry = execute("inspect.measure", {}, target)
             # Keep both observations even when qualification fails. Do not retry
             # or relax the geometric acceptance criteria to hide a mismatch.
@@ -281,12 +303,8 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["max"], high, strict=True))
             assert observed["design"]["backend"] == "solidcraft"
             assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == calls
-            for document, preserved in previous.items():
-                assert execute("inspect.measure", {}, document) == preserved
-            execute("document.activate", {"document_id": original})
-            assert read_revision(port, token) == before
-            execute("document.activate", {"document_id": target})
-            assert execute("document.list", {})["active_document_id"] == target
+            verify_preserved_geometry(execute, previous)
+            previous[target] = geometry
             observed.update(independent_measurement=geometry, previous_documents_preserved=True,
                             source_file_unchanged=True, new_tab_active=True)
             results[name] = observed
@@ -307,6 +325,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
 
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
+    previous = None
     for name, calls, count in (("parameter_box", 6, 1),
                                ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
                                ("flex_bench_dog", None, 1)):
@@ -314,8 +333,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
                 if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
         inventory = execute("document.list", {})
-        previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
-                    for row in inventory["documents"]}
+        previous = geometry_baseline(execute, inventory, previous)
         result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
                           capture_output=True, timeout=45, env=app_env, cwd=cwd)
         observed = json.loads(result.stdout)
@@ -325,6 +343,9 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert {row["document_id"] for row in after["documents"]} == set(previous) | {target}
         assert after["active_document_id"] == target
         assert next(row for row in after["documents"] if row["document_id"] == target)["path"] is None
+        execute("document.activate", {"document_id": original})
+        assert read_revision(port, token) == before
+        execute("document.activate", {"document_id": target})
         geometry = execute("inspect.measure", {}, target)
         assert observed["measurement"] == geometry and geometry["body_count"] == count
         # A recorded connector fixture and a real CAD session can return
@@ -334,11 +355,6 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert observed["design"]["backend"] == "solidcraft", observed
         assert observed["native_calls"] > (8 if calls is None else 0), observed
         assert path.read_bytes() == saved
-        for document, measurement in previous.items():
-            assert execute("inspect.measure", {}, document) == measurement
-        execute("document.activate", {"document_id": original})
-        assert read_revision(port, token) == before
-        execute("document.activate", {"document_id": target})
         table_all = execute("parameters.list", {"filter":"all"}, target)
         revision = execute("document.revision", {}, target)
         assert observed["parameter_error"] is None
@@ -359,6 +375,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
+        verify_preserved_geometry(execute, previous)
+        previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
                         previous_documents_preserved=True, new_tab_active=True)
         results[name] = observed

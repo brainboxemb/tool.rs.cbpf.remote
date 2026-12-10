@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/137-i044-document-revisions
+branch: issue/143-i047-cad-verification
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]
