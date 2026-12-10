@@ -89,6 +89,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I031-01](I031-01.md) | Confirmed parameter table and local drafts; permanent Linux/Windows green; Apply separate |
 
+| [I031-02](I031-02.md) | Apply implemented; repeated real Linux GUI/CAD verification green; Windows pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
