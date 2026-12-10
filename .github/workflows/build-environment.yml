@@ -14,6 +14,11 @@ on:
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - 'build.rs'
+  # Temporary I020a diagnostic: qualify the already published digest without publishing from a PR.
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/build-environment.yml'
   workflow_dispatch:
     inputs:
       force:
@@ -58,14 +63,14 @@ jobs:
           docker logout ghcr.io
   qualify:
     needs: publish
-    if: needs.publish.outputs.image != ''
+    if: always() && (needs.publish.outputs.image != '' || (github.event_name == 'pull_request' && github.head_ref == 'issue/83-i020a-compiled-dependencies' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: read
     timeout-minutes: 10
     env:
-      IMAGE: ${{ needs.publish.outputs.image }}
+      IMAGE: ${{ needs.publish.outputs.image || 'ghcr.io/brainboxemb/cbpf-remote-build@sha256:aa2a8ac177b434c8d7de223bfa358397813d0dc7c2e42ae9faced27c21f68a3b' }}
     steps:
       - uses: actions/checkout@v4
         with:
