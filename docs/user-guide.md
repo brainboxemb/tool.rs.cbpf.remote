@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the integrated I029 workbench. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the integrated I029 workbench and the I030 box Boolean model execution scope. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -58,6 +58,6 @@ Use **View > Problems**, **Output** or **Communication**, or select the diagnost
 
 ## 6. Current limits and verification
 
-- The I029 build supports qualified Box, Sphere and Cylinder creation. General model operations, parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
+- Box, Sphere and Cylinder creation are qualified. I030 adds single-target Box cut, join and intersect, using the existing CBPF operators and the returned SolidCraft body identity. Other Boolean operands and composite tools are not yet qualified. Parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
 - Run trusted local Python only. The interpreter is not a security sandbox.
 - The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.

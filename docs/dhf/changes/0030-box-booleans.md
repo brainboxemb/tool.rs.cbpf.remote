@@ -28,4 +28,4 @@ Independent Rust tests cover all allowed operations and forbidden command/target
 
 ## 4. Status
 
-Implementation and qualification pending. This is the first I030 scope, not full CBPF operation coverage.
+Implemented and merged after both-platform PR qualification. See the [verification report index](../reports/README.md) for the permanent DEV results. This is the first I030 scope, not full CBPF operation coverage.
