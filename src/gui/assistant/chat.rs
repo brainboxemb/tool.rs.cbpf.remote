@@ -35,7 +35,7 @@ impl Chat {
         let id=self.connection.as_mut().ok_or("Agent is disconnected")?.submit(command)?;
         self.pending=Some((id,clear)); self.message=None; Ok(())
     }
-    pub(super) fn show(&mut self,ui:&mut egui::Ui){
+    pub(super) fn show(&mut self,ui:&mut egui::Ui)->std::sync::Arc<Snapshot>{
         self.repaint(ui.ctx());
         let snap=self.snapshot();
         if let Some((id,clear))=self.pending{
@@ -59,7 +59,7 @@ impl Chat {
         if let Some(error)=snap.error.as_ref().or(self.message.as_ref()){
             ui.colored_label(ui.visuals().error_fg_color,error);
         }
-        if self.connection.is_none(){return;}
+        if self.connection.is_none(){return snap;}
         let ready=active&&snap.phase==Phase::Ready&&self.pending.is_none();
         if !snap.config.is_empty(){
             ui.add_enabled_ui(ready,|ui|ui.horizontal_wrapped(|ui|{
@@ -105,6 +105,7 @@ impl Chat {
         if let Some(command)=command{
             if let Err(error)=self.submit(command){self.message=Some(error);}
         }
+        snap
     }
     pub(super) fn snapshot(&self)->std::sync::Arc<Snapshot>{
         self.connection.as_ref().map(Connection::snapshot).unwrap_or_default()

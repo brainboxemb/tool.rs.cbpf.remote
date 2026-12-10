@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-010":
+        return "I034"
     if identifier == "UI-009":
         return "I033"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
@@ -303,6 +305,10 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and workbench.get("reference_source_unchanged") is True
          and workbench.get("reference_no_cad") is True,
          "workbench-check.json", "gui")
+    assistant = read("assistant-check.json")
+    case("UI-010", "Actual Assistant dock opens without launching, connects explicitly, renders streamed text and permission denial, cancels and disconnects without changing source or CAD.",
+         assistant, all(assistant.get(key) is True for key in ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered", "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad", "peer_verified")),
+         "assistant-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,

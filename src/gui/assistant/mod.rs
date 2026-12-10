@@ -36,12 +36,13 @@ pub(super) struct Setup {
     directory:String,
     message:Option<String>,
     chat:chat::Chat,
-    pub(super) rendered:Option<(crate::assistant::Phase,usize,bool)>,
+    pub(super) rendered:Option<(crate::assistant::Phase,usize,bool,bool,bool)>,
 }
 
 impl Setup {
     pub(super) fn open(&mut self){self.open=true;}
     pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.disconnect();}
+    pub(super) fn disconnect(&self){self.chat.disconnect();}
     pub(super) fn snapshot(&self)->Arc<Snapshot>{self.chat.snapshot()}
     pub(super) fn busy(&self)->bool{self.chat.active()}
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{self.chat.submit(command)}
@@ -145,7 +146,7 @@ impl Setup {
                         ui.horizontal_wrapped(|ui|{
                             let supported=row.executable.as_ref().is_some_and(|p|connection::executable_supported(p));
                             let label=if supported{row.name.to_owned()}else if row.found{format!("{} (manual executable required)",row.name)}else{format!("{} (not detected)",row.name)};
-                            if ui.add_enabled(supported,egui::Button::selectable(self.selected==Some(i),label)).clicked(){self.selected=Some(i);}
+                            if ui.add_enabled_ui(supported,|ui|ui.selectable_label(self.selected==Some(i),label)).inner.clicked(){self.selected=Some(i);}
                             if supported&&self.profiles.len()<32&&ui.small_button("Copy profile").clicked(){
                                 copy=Some(Form{name:format!("{} (copy)",row.name),executable:row.executable.as_ref().unwrap().to_string_lossy().into_owned(),arguments:row.args.join("\n")});
                             }
@@ -180,9 +181,10 @@ impl Setup {
         }
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());
-        self.chat.show(ui);
-        let snap=self.snapshot();
-        self.rendered=Some((snap.phase,snap.turns.len(),native));
+        let snap=self.chat.show(ui);
+        self.rendered=Some((snap.phase,snap.turns.len(),native,
+            snap.turns.last().is_some_and(|t|t.events.iter().any(|e|matches!(e,crate::assistant::Event::Text(_)))),
+            snap.turns.last().is_some_and(|t|t.events.contains(&crate::assistant::Event::PermissionDenied))));
     }
     fn show_form(&mut self,ctx:&egui::Context){
         let Some(form)=self.form.as_mut() else{return;};

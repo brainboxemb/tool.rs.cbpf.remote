@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 from contextlib import contextmanager
 import time
@@ -129,3 +130,23 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Unexpected saved project descriptor")
         project.update(source_files_unchanged=True, settings=settings)
         (EVIDENCE / "project-check.json").write_text(json.dumps(project, indent=2)+"\n", encoding="utf-8")
+
+    # Separate actual Assistant window, using the same supervised peer as Rust tests.
+    with tempfile.TemporaryDirectory(prefix="cbpf-assistant-smoke-") as directory:
+        root = Path(directory)
+        fixture = Path(__file__).resolve().parents[2] / "fixtures" / "assistant_peer.py"
+        shutil.copyfile(fixture, root / "peer.py")
+        args = [str(prepared), "--gui-assistant-smoke", sys.executable, str(root)]
+        if ci and os.name != "nt":
+            args = ["xvfb-run", "-a", *args]
+        with (EVIDENCE / "assistant-out.txt").open("wb") as out, (EVIDENCE / "assistant-error.txt").open("wb") as err:
+            measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
+        assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
+        keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
+                "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad")
+        if not all(assistant.get(key) is True for key in keys):
+            raise ValueError("Assistant GUI acceptance failed")
+        if not (root / "peer.complete").is_file() or (root / "not-granted.txt").exists():
+            raise ValueError("Assistant peer did not verify denial and cancellation")
+        assistant["peer_verified"] = True
+        (EVIDENCE / "assistant-check.json").write_text(json.dumps(assistant, indent=2)+"\n", encoding="utf-8")

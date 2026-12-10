@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the workbench, model execution, parameter editing and session run history through I033. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the workbench, model execution, parameter editing and session run history through I034. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -66,12 +66,20 @@ Choose **View > Runs** or the Runs tab in the bottom dock. The active source tab
 
 Choose **Help > CBPF API reference…**. The browser uses the generated reference for the exact CBPF source included in the executable. Search by name, operation ID, signature or category; choose the specific entry when several methods have the same name. The selected entry shows its signature, description, parameters, return type and examples. Geometry value types are included. Copy signature or example to the clipboard explicitly; browsing does not run code or change your model. The step and source revision are shown. If source identity was not verified at build time, the browser reports that the reference is unavailable instead of offering mismatched entries.
 
+## Assistant — local agent chat (I034)
+
+Choose **View > Assistant…**. Refresh detects known local ACP adapter files; detection is not a provider compatibility test. Select an installed adapter, or use Add agent to configure an absolute executable and one argument per line. Profiles are kept only for this application session. Windows batch wrappers are not run through a shell; known supported npm shims resolve to the installed Node executable and validated script entry. Other adapters need an explicit executable profile. No automatic installation or provider login is performed.
+
+The optional working directory must be absolute; if empty, the application directory is used. Connect launches the selected local process. Provider-supplied settings appear when offered. Send a message, read streamed text, use Stop to cancel a turn, and Disconnect to end the session. Closing the Assistant also disconnects. Dock/Undock moves the same conversation between the workbench and an independent window where supported.
+
+This is chat only. Remote sends the explicit prompt, not editor contents, the API catalog, CAD state, or automatic file/terminal grants. The selected agent itself runs with your ordinary OS permissions; this is not a sandbox. Keep credentials out of prompts and arguments. Model context and authoring are separate future changes.
+
 ## 8. Diagnostics and appearance
 
 Use **View > Problems**, **Output** or **Communication**, or select the diagnostics tab. Problems shows recorded action failures, not automatic syntax analysis. Output shows the actual source action and run result. Communication shows observed CAD request IDs, operations, results and durations, not credentials. The panels can be collapsed, expanded, copied or cleared. Use the Light/Dark button to change the theme.
 
 ## 9. Current limits and verification
 
-- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports and Assistant features remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
+- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports and Assistant model context/authoring remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
 - Run trusted local Python only. The interpreter is not a security sandbox.
 - The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.
