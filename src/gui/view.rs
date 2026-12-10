@@ -6,6 +6,8 @@ use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snap
 use crate::model_run::ModelResult;
 use eframe::egui;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use super::history::{History, Kind as RunKind};
 
 #[derive(Clone, Copy)]
 pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
@@ -17,9 +19,11 @@ pub(super) struct View {
     pub(super) message: String,
     pub(super) snapshot: Option<Snapshot>,
     pub(super) box_result: Option<BoxResult>,
-    pub(super) model_result: Option<ModelResult>,
+    pub(super) model_result: Option<Rc<ModelResult>>,
     pub(super) editor: Editor,
-    run_source: Option<RunSource>,
+    run_source: Option<Rc<RunSource>>,
+    pub(super) history: History,
+    pub(super) history_rendered: Option<u64>,
     pub(super) parameter_draft: crate::parameters::Draft,
     parameter_filter: super::parameters::Filter,
     pub(super) parameter_rows_rendered: usize,
@@ -120,6 +124,8 @@ impl View {
                         self.dock.select(Tab::Output);
                         self.box_result = None;
                         self.model_result = None;
+                        let source = Rc::new(source);
+                        self.history.start(id, source.clone(), RunKind::Run, Default::default());
                         self.run_source = Some(source);
                         self.message.clear();
                     }
@@ -151,6 +157,9 @@ impl View {
                 self.dock.record(&action, "Submitted for a new CAD tab", false);
                 self.pending_action = Some(action);
                 self.parameter_apply_pending = true;
+                if let Some(source) = &self.run_source {
+                    self.history.start(id, source.clone(), RunKind::Apply, self.parameter_draft.pending().clone());
+                }
                 self.message.clear();
                 true
             }
@@ -200,6 +209,8 @@ impl View {
                     self.dock.record(&action, &format!("Confirmed parameter changes: {}", applied["changes"]), false);
                     self.dock.select(Tab::Parameters);
                 }
+                let result = Rc::new(result);
+                self.history.succeed(event.id, result.clone());
                 self.model_result = Some(result);
             }
             Outcome::BoxFailed(error) => {
@@ -215,6 +226,7 @@ impl View {
                 self.message.clear();
             }
             Outcome::Failed(error) => {
+                self.history.fail(event.id, &error);
                 self.snapshot = None;
                 self.box_result = None;
                 self.message = error;
@@ -551,7 +563,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
-                    for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters)] {
+                    for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
                     }
                     if ui.button(if self.dock.expanded { "Collapse diagnostics" } else { "Expand diagnostics" }).clicked() {
@@ -630,7 +642,12 @@ impl View {
         panel.show(root, |ui| {
             self.dock.header(ui);
             if !expanded || !self.dock.expanded { self.rendered_collapsed = true; return; }
-            if self.dock.selected != Tab::Parameters { self.rendered_panels |= 1 << (self.dock.selected as u8); }
+            if !matches!(self.dock.selected, Tab::Parameters | Tab::Runs) { self.rendered_panels |= 1 << (self.dock.selected as u8); }
+            if self.dock.selected == Tab::Runs {
+                self.history_rendered = egui::ScrollArea::both().id_salt("run-history-scroll").show(ui, |ui|
+                    self.history.draw(ui, &self.editor, &self.dock.trace)).inner;
+                return;
+            }
             if self.dock.selected == Tab::Parameters {
                 let enabled = client.state() == State::Connected && !client.pending() && !self.modal_open()
                     && self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source));
@@ -655,7 +672,7 @@ impl View {
                         Tab::Problems => self.dock.problem_text(),
                         Tab::Output => self.dock.output_text(),
                         Tab::Communication => self.dock.communication_text(),
-                        Tab::Parameters => String::new(),
+                        Tab::Parameters | Tab::Runs => String::new(),
                     };
                     ctx.copy_text(text);
                 }
@@ -674,7 +691,7 @@ impl View {
                     }
                     Tab::Output => { self.draw_output(ui, client); ui.separator(); ui.label(self.dock.output_text()); }
                     Tab::Communication => self.dock.draw_communication(ui),
-                    Tab::Parameters => {},
+                    Tab::Parameters | Tab::Runs => {},
                 }
             });
         });

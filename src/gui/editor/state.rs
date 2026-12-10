@@ -38,6 +38,10 @@ pub(in crate::gui) struct RunSource {
     text: String,
 }
 
+impl RunSource {
+    pub(in crate::gui) fn tab_id(&self) -> u64 { self.id }
+}
+
 pub(in crate::gui) struct Editor {
     pub(super) tabs: Vec<Tab>,
     pub(super) active: usize,
@@ -95,7 +99,7 @@ impl Editor {
         self.active = self.tabs.len() - 1;
     }
 
-    pub(super) fn select(&mut self, id: u64) -> Result<(), String> {
+    pub(in crate::gui) fn select(&mut self, id: u64) -> Result<(), String> {
         self.active = self.tabs.iter().position(|tab| tab.id == id).ok_or("Unknown source tab")?;
         self.notice.clear();
         Ok(())
