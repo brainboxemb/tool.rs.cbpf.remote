@@ -126,7 +126,10 @@ class ReportTests(unittest.TestCase):
                        communication=[{"action_id":2,"request_id":i,"operation":name,"status":"Success","duration_ms":1.0}
                                       for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
             write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
-                                               "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
+                                               "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,
+                                               "reference_verified":True,"reference_operation":"primitives3d.box",
+                                               "reference_signature":"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)",
+                                               "reference_source_unchanged":True,"reference_no_cad":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
             write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
@@ -138,7 +141,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 32)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 33)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

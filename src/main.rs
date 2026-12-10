@@ -7,6 +7,7 @@ mod explorer;
 mod project;
 mod model_run;
 mod parameters;
+mod reference;
 mod verification;
 
 use std::path::PathBuf;

@@ -74,6 +74,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I032a | [Direct control failure evidence](0032a-control-evidence.md) |
 
+| I033 | [Version-matched API reference](0033-api-reference.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

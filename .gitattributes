@@ -1,0 +1,2 @@
+# Preserve exact upstream generated API reference bytes.
+src/reference/modeling.json -text

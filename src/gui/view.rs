@@ -41,6 +41,7 @@ pub(super) struct View {
     pub(super) rendered_collapsed: bool,
     pending_action: Option<String>,
     about_open: bool,
+    pub(super) reference: super::reference::Browser,
     pub(super) manual_connection: bool,
     settings_open: bool,
     close_prompt: bool,
@@ -576,6 +577,7 @@ impl View {
                     }
                 });
                 ui.menu_button("Help", |ui| {
+                    if ui.button("CBPF API reference…").clicked() { self.reference.open(); ui.close(); }
                     if ui.button("About…").clicked() { self.about_open = true; ui.close(); }
                 });
                 ui.separator();
@@ -695,6 +697,7 @@ impl View {
                 }
             });
         });
+        self.reference.show(&ctx);
         if self.about_open {
             egui::Window::new("About CBPF Remote").open(&mut self.about_open).collapsible(false).show(&ctx, |ui| {
                 ui.label(format!("CBPF Remote {}", env!("CARGO_PKG_VERSION")));
