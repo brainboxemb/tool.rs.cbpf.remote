@@ -237,7 +237,8 @@ mod tests {
         editor.new_buffer().unwrap();
         editor.set_text("# original café".into());
         let active=editor.active_id();
-        let _=ctx.run_ui(egui::RawInput::default(),|ui|{editor.draw_source(ui);});
+        let mut output=ctx.run_ui(egui::RawInput::default(),|ui|{editor.draw_source(ui);});
+        output.textures_delta.clear(); // Headless input test; no renderer.
         let initial=editor.capture_source();
         editor.replace_captured_source(&ctx,&initial,"# first".into()).unwrap();
         editor.history_action(&ctx,false);

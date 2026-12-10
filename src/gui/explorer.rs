@@ -111,7 +111,10 @@ fn tree_row(ui:&mut egui::Ui,name:&str,kind:RowKind,depth:usize,open:bool,
         painter.rect_filled(rect,egui::CornerRadius::same(3),visual.widgets.hovered.bg_fill);
     }
     let ink=if !enabled||kind==RowKind::Other{visual.weak_text_color()}else{visual.text_color()};
-    let x=rect.left()+5.0+depth as f32*12.0;
+    // Keep disclosure, icon and part of the name visible even in a deeply
+    // nested tree at the minimum Explorer width.
+    let indent=(depth as f32*12.0).min((rect.width()-90.0).max(0.0));
+    let x=rect.left()+5.0+indent;
     let y=rect.center().y;
     let point=|dx:f32,dy:f32|egui::pos2(x+dx,y+dy);
     if kind==RowKind::Folder{
@@ -185,13 +188,14 @@ mod tests{
             let ctx=egui::Context::default();
             crate::gui::theme::apply(&ctx,dark);
             let mut rows=Vec::new();
-            let output=ctx.run_ui(egui::RawInput::default(),|ui|{
+            let mut output=ctx.run_ui(egui::RawInput::default(),|ui|{
                 ui.set_max_width(170.0);
                 ui.spacing_mut().item_spacing.y=0.0;
                 rows.push(tree_row(ui,"components",RowKind::Folder,0,true,false,true).rect);
                 rows.push(tree_row(ui,"a very long Python model filename.py",RowKind::Source,1,false,true,true).rect);
                 rows.push(tree_row(ui,"ci.yml",RowKind::Other,0,false,false,true).rect);
             });
+            output.textures_delta.clear(); // Headless layout test; no renderer.
             assert_eq!(rows.len(),3);
             assert!(rows.iter().all(|r|(r.height()-22.0).abs()<0.1));
             assert!(rows.iter().all(|r|(r.width()-rows[0].width()).abs()<0.1));
