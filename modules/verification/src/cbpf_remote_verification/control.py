@@ -135,7 +135,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     with tempfile.TemporaryDirectory(prefix="cbpf-invalid-") as directory:
         for name, source, expected in (
             ("invalid.py", "from cbpf import Box\nmodel = Box(", b"Runtime"),
-            ("unsupported.py", "from cbpf import Cone\nmodel = Cone(20, 10, 30)\n",
+            ("unsupported.py", (cbpf_source / "examples/cone/model.py").read_text(encoding="utf-8"),
              b"unsupported native command: solid.cone"),
         ):
             path = Path(directory) / name
