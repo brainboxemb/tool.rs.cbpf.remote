@@ -1,6 +1,5 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
-// The Assistant is not exposed until transport and GUI acceptance.
 mod assistant;
 mod cli;
 mod connection;

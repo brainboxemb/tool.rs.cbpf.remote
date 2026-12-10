@@ -4,6 +4,8 @@
 // See LICENSES/forge-cad-remote-MIT.txt.
 pub mod wire;
 #[cfg(any(target_os="linux",windows))]
+pub mod discovery;
+#[cfg(any(target_os="linux",windows))]
 pub mod connection;
 #[cfg(any(target_os="linux",windows))]
 mod transport;
