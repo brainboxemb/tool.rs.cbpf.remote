@@ -36,6 +36,7 @@ pub(super) struct Smoke {
     started: Option<Instant>,
     completed: Rc<Cell<bool>>,
     external_clipboard: bool,
+    last_frame: Option<u64>,
 }
 
 impl Smoke {
@@ -67,21 +68,28 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some() }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
         // A viewport close is asynchronous; do not emit another result next frame.
         if self.completed.get() { return; }
+        let frame = ctx.cumulative_frame_nr();
+        if self.last_frame == Some(frame) { return; }
+        self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
         let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45 };
         if elapsed >= Duration::from_secs(limit) {
-            eprintln!("GUI smoke deadline: {}", view.message);
+            eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
+                self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
+                ctx.memory(|memory| memory.has_focus(view.editor.widget_id())), view.editor.text().len(),
+                view.editor.text() == PASTE_TEXT, view.editor.text() == COPY_TEXT, view.message);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
         match self.kind {
             Kind::Connection => {
+                let prior = self.phase;
                 match self.phase {
                     0 => { view.connect(client); self.phase = 1; }
                     1 if client.state() == State::Failed && !view.message.is_empty() => {
@@ -95,6 +103,7 @@ impl Smoke {
                     5 if view.rendered_panels == 7 && view.rendered_themes == 3 && view.rendered_collapsed => {
                         // CI on Windows seeds the system clipboard from its independent Python process.
                         // Other hosts use the actual egui copy path to seed the same GUI round trip.
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                         if !self.external_clipboard { ctx.copy_text(PASTE_TEXT.into()); }
                         self.phase = 6;
                     }
@@ -115,8 +124,10 @@ impl Smoke {
                         view.clipboard_action(ctx, egui::ViewportCommand::RequestCopy);
                         self.phase = 11;
                     }
-                    11 => {
-                        // Allow the integration to publish the Copy output before clearing the editor.
+                    11 if ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Copy))) => {
+                        // RequestCopy is dispatched by eframe after rendering and the event
+                        // arrives in a subsequent frame. Keep the text until that frame has
+                        // rendered and its clipboard output has been processed.
                         self.phase = 12;
                     }
                     12 => {
@@ -126,6 +137,9 @@ impl Smoke {
                     13 => { view.clipboard_action(ctx, egui::ViewportCommand::RequestPaste); self.phase = 14; }
                     14 if view.editor.text() == COPY_TEXT => self.phase = 15,
                     _ => {}
+                }
+                if self.phase != prior {
+                    eprintln!("Workbench smoke phase {prior} -> {} (frame {frame})", self.phase);
                 }
                 if self.phase == 15 && elapsed >= Duration::from_millis(250) {
                     println!("GUI smoke passed");

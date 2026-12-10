@@ -28,6 +28,16 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(result["cases"][0]["status"], "FAIL")
             self.assertEqual(result["individual_rust_tests"][1]["status"], "FAIL")
 
+    def test_failed_gui_smoke_is_reported_as_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "gui-error.txt").write_text("GUI smoke deadline: phase=11", encoding="utf-8")
+            report = generate(root, {}, {"gui":{"status":"failed","error":"GUI check failed"}})
+            result = next(row for row in report["cases"] if row["id"] == "GUI-002")
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("phase=11", result["observed"])
+            self.assertFalse(report["automated_acceptance"])
+
     def test_exact_executable_and_all_acceptance_cases(self):
         import math
 

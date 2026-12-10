@@ -190,8 +190,13 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "gui-model-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
+    smoke_error = root / "gui-error.txt"
+    smoke_observation = smoke
+    if not smoke_observation and tasks.get("gui", {}).get("status") == "failed":
+        smoke_observation = (smoke_error.read_text(encoding="utf-8", errors="replace").strip()
+                             if smoke_error.is_file() else tasks["gui"].get("error", "GUI check failed"))
     case("GUI-002", "Actual desktop window opens and handles the failed connection smoke check.",
-         smoke, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt", "gui")
+         smoke_observation, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt" if smoke else "gui-error.txt", "gui")
     workbench = read("workbench-check.json")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
