@@ -19,7 +19,7 @@ Start the installed SolidCraft desktop with its local control channel enabled. I
 | Close selected tab | File > Close tab, Ctrl+W |
 | Clipboard | Edit > Cut, Copy, Paste; Ctrl+X/C/V |
 
-Open a saved file or create a new tab, enter CBPF source and edit it. Each tab retains its own text and dirty state. Opening a source already open selects its existing tab instead of replacing its unsaved text. Closing a dirty tab or exiting with unsaved changes requires an explicit decision. Opening source does not execute it.
+Open a saved file or create a new tab, enter CBPF source and edit it. The gutter shows logical source line numbers, including blank lines; it follows the source when scrolling. Each tab retains its own text and dirty state. Opening a source already open selects its existing tab instead of replacing its unsaved text. Closing a dirty tab or exiting with unsaved changes requires an explicit decision. Opening source does not execute it.
 
 Example:
 
