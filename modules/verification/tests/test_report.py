@@ -139,6 +139,12 @@ class ReportTests(unittest.TestCase):
                             communication=[{"action_id":1 if i<3 else 2,"operation":op,"status":"Success"}
                                            for i,op in enumerate(("document.revision","document.list","document.revision",
                                                "file.new","solid.box","inspect.measure","document.activate"))])
+            reviewed.update({key:True for key in ("feedback_preview_verified", "feedback_trace_unchanged", "feedback_history_unchanged", "feedback_no_proposal_authority", "feedback_context_cleared", "feedback_disconnected", "feedback_peer_verified", "feedback_parameter_observation_verified")})
+            feedback = {"question":"Explain the measured model","run_result":{
+                "kind":"Run","outcome":"succeeded","geometry":{"available":True,"body_count":1,
+                    "bodies":reviewed["measurement"]["bodies"]},
+                "parameters":{"available":True,"rows":[]},"diagnostic":""}}
+            reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
             write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
@@ -151,7 +157,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 40)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 41)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
@@ -188,6 +194,12 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-016"), "FAIL")
             assistant["run_result_peer_verified"] = True
             write("assistant-check.json", assistant)
+
+            reviewed["feedback_received"]["run_result"]["outcome"] = "failed_outcome_uncertain"
+            write("reviewed-model-check.json", reviewed)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-017"), "FAIL")
+            reviewed["feedback_received"] = copy.deepcopy(reviewed["feedback_expected"])
+            write("reviewed-model-check.json", reviewed)
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))

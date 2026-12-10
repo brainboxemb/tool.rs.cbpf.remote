@@ -481,6 +481,25 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
+    """Independent expected public fields for the fixed 1 x 2 x 3 mm fixture."""
+    bodies = [{key: body[key] for key in ("name", "closed", "volume_mm3", "bbox")}
+              for body in geometry["bodies"]]
+    parameters = []
+    for row in table["parameters"]:
+        # This fixed fixture has only finite integral numeric dimensions.
+        assert row["error"] is None
+        value = row.get("display_value")
+        assert isinstance(value, (int, float)) and int(value) == value
+        assert not isinstance(row.get("text"), str)
+        parameters.append({"name": row["name"], "expression": row["expression"],
+                           "value": str(int(value)), "unit": row["unit"]})
+    return {"question": "Explain the measured model", "run_result": {
+        "kind": "Run", "outcome": "succeeded", "geometry": {
+            "available": True, "body_count": geometry["body_count"], "bodies": bodies},
+        "parameters": {"available": True, "rows": parameters}, "diagnostic": diagnostic}}
+
+
 def check_reviewed_model(port: int, token: str, binary: Path, original: str,
                          before: dict, app_env: dict, cwd: Path) -> None:
     """Verify a deliberately approved, fixed test source through the ordinary Run."""
@@ -496,6 +515,10 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
     with tempfile.TemporaryDirectory(prefix="cbpf-reviewed-model-", dir=cwd) as directory:
         root = Path(directory)
         saved = prepare_assistant_fixture(root)
+        feedback = root / "feedback"
+        feedback.mkdir()
+        shutil.copyfile(root / "peer.py", feedback / "peer.py")
+        (feedback / "peer.feedback").write_text("result-only", encoding="utf-8")
         args = [str(binary), "--gui-assistant-model-smoke", sys.executable, str(root)]
         result = measured_control_check("Reviewed source GUI model Run", "reviewed-model", token, args,
                                         timeout=100, env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
@@ -508,6 +531,15 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
         assert not (root / "not-granted.txt").exists()
         assert (root / "model.py").read_bytes() == saved
         assert observed["approved_source"] == "from cbpf import Box\nmodel = Box(1, 2, 3)\n"
+        assert (feedback / "peer.complete").is_file()
+        text = (feedback / "peer.received").read_text(encoding="utf-8")
+        prefix = "CBPF context (JSON):\n"
+        assert text.startswith(prefix)
+        assert token not in text
+        received = json.loads(text[len(prefix):])
+    assert all(observed[key] is True for key in (
+        "feedback_preview_verified", "feedback_trace_unchanged", "feedback_history_unchanged",
+        "feedback_no_proposal_authority", "feedback_context_cleared", "feedback_disconnected"))
     assert all(observed[key] is True for key in ("assistant_disconnected", "no_cad_before_connect",
                "pre_run_read_only", "history_source_matches", "background_source_preserved"))
     assert observed["source_tabs"] == observed["dirty_source_tabs"] == 2
@@ -539,6 +571,14 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
     for actual, expected in zip(body["bbox"]["max"], [.5, 1, 1.5], strict=True):
         assert abs(actual - expected) <= .001
     assert observed["native_calls"] == 1
+    assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
+    table = execute("parameters.list", {"filter":"all"}, target)
+    revision = execute("document.revision", {}, target)
+    assert observed["parameter_observation"] == {**revision, "table": table}
+    expected_feedback = expected_box_feedback(geometry, table, observed["run_diagnostic"])
+    assert received == expected_feedback, (received, expected_feedback)
+    observed.update(feedback_received=received, feedback_expected=expected_feedback,
+                    feedback_peer_verified=True, feedback_parameter_observation_verified=True)
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
     execute("document.activate", {"document_id": original})

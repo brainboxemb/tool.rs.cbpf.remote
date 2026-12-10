@@ -53,6 +53,9 @@ pub(super) struct Smoke {
     project_root: Option<PathBuf>,
     parameter_model: bool,
     assistant_model: bool,
+    assistant_python: Option<PathBuf>,
+    feedback_trace: Option<(usize, usize, Option<u64>)>,
+    feedback_preview: Option<String>,
     parameter_documents: Vec<serde_json::Value>,
     background_tab: u64,
     history_tab: u64,
@@ -69,6 +72,7 @@ impl Smoke {
         let mut project_root = None;
         let mut parameter_model = false;
         let mut assistant_model = false;
+        let mut assistant_python = None;
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
@@ -86,6 +90,7 @@ impl Smoke {
             Mode::AssistantSmoke { python,root,run_model } => {
                 assistant_model=run_model;
                 let root=root.canonicalize().map_err(|error|error.to_string())?;
+                assistant_python=Some(python.clone());
                 view.assistant.configure_fixture(python,root.clone())?;
                 view.editor.set_text("# Unshared background source".into());
                 view.editor.open_path(&root.join("model.py").to_string_lossy())?;
@@ -112,7 +117,8 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, assistant_python,
+            feedback_trace:None,feedback_preview:None, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new() }))
     }
 
@@ -221,7 +227,7 @@ impl Smoke {
                 let root=self.project_root.as_ref().unwrap();
                 let result:Result<(),String>=(||{
                     let snapshot=view.assistant.snapshot();
-                    if root.join("peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
+                    if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
                     let expected_source=if self.phase>=13{PROPOSAL_A}else{ASSISTANT_SOURCE};
                     if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
@@ -231,6 +237,10 @@ impl Smoke {
                     if (!self.assistant_model||self.phase<=17)&&(client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
                         return Err("Assistant changed model or CAD state".into());
+                    }
+                    if self.phase>=24&&(client.state()!=State::Connected||client.pending()
+                        ||!client.trace().snapshot().is_some_and(|trace|Some(trace_signature(&trace))==self.feedback_trace)){
+                        return Err("CAD traffic changed during retained-result feedback".into());
                     }
                     // Use the snapshot actually rendered, with its command acknowledgement gate.
                     let rendered=view.assistant.rendered.as_ref().map(|(snap,ready)|(std::sync::Arc::clone(snap),*ready));
@@ -463,6 +473,70 @@ impl Smoke {
                                 ||!operations.contains(&"inspect.measure")||!operations.contains(&"document.activate"){
                                 return Err("Expected one ordinary model Run with actual CAD commands".into());
                             }
+                            self.feedback_trace=Some(trace_signature(&trace));
+                            view.assistant.configure_fixture(self.assistant_python.clone().ok_or("Fixture Python missing")?,
+                                root.join("feedback"))?;
+                            view.assistant.open();
+                            self.phase=24;
+                        }
+                        24 if view.assistant.rendered.is_some()=>{
+                            if root.join("feedback/peer.launched").exists(){return Err("Opening feedback panel launched agent".into());}
+                            view.assistant.connect()?;self.phase=25;
+                        }
+                        25 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.is_empty())=>{
+                            let tab=view.editor.active_id();
+                            let id=view.history.records(tab).next().ok_or("Retained Run missing")?.id;
+                            view.history.select(tab,Some(id));
+                            view.dock.select(Tab::Runs);
+                            view.assistant.set_prompt("Explain the measured model");
+                            self.phase=26;
+                        }
+                        26 if view.history_rendered==view.history.selected(view.editor.active_id()).map(|r|r.id)
+                            &&view.history_rendered.is_some()=>{
+                            let id=view.history_rendered.unwrap();
+                            view.add_run_result_to_assistant(id)?;
+                            self.phase=27;
+                        }
+                        27 if view.assistant.rendered_prompt().is_some()=>{
+                            let preview=view.assistant.rendered_prompt().unwrap();
+                            let text=preview.strip_prefix("CBPF context (JSON):\n").ok_or("Feedback preview missing")?;
+                            let data:serde_json::Value=serde_json::from_str(text).map_err(|e|e.to_string())?;
+                            if data.as_object().map(|o|o.len())!=Some(2)||data["question"]!="Explain the measured model"
+                                ||data["run_result"]["kind"]!="Run"||data["run_result"]["outcome"]!="succeeded"{
+                                return Err("Result-only preview differs from selected Run".into());
+                            }
+                            self.feedback_preview=Some(preview.to_owned());
+                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
+                            self.phase=28;
+                        }
+                        28 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==1)
+                            &&root.join("feedback/peer.complete").is_file()=>{
+                            let turn=snapshot.turns.last().ok_or("Feedback turn missing")?;
+                            let received=std::fs::read_to_string(root.join("feedback/peer.received")).map_err(|e|e.to_string())?;
+                            if self.feedback_preview.as_deref()!=Some(received.as_str())||view.assistant.has_context()
+                                ||!turn.completion.as_ref().is_some_and(|c|c.normal())
+                                ||!turn.events.contains(&Event::Text("Feedback received\n```python\nmodel = Box(9, 9, 9)\n```".into()))
+                                ||view.assistant.select_proposal(&view.editor,turn.id,1).is_ok(){
+                                return Err("Feedback was changed or gained source proposal authority".into());
+                            }
+                            view.assistant.disconnect();self.phase=29;
+                        }
+                        29 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
+                            view.assistant.close();self.phase=30;
+                        }
+                        30 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                            let result=view.model_result.as_ref().ok_or("Run result lost during feedback")?;
+                            let tab=view.editor.active_id();
+                            let records:Vec<_>=view.history.records(tab).collect();
+                            let record=records.first().ok_or("Retained Run missing after feedback")?;
+                            if records.len()!=1||record.kind!=super::history::Kind::Run
+                                ||!view.editor.matches_run(&record.source)||record.source.text()!=PROPOSAL_A
+                                ||!record.result().is_some_and(|r|std::ptr::eq(r,result.as_ref()))
+                                ||view.history.selected(tab).map(|r|r.id)!=Some(record.id)
+                                ||view.history.records(self.background_tab).next().is_some(){
+                                return Err("Feedback changed retained Run or source".into());
+                            }
+                            let trace=client.trace().snapshot().ok_or("Run trace missing after feedback")?;
                             println!("{}",json!({"assistant_disconnected":true,"no_cad_before_connect":true,
                                 "pre_run_read_only":self.history_trace.is_some(),"history_source_matches":true,
                                 "approved_source":view.editor.text(),"run_action_id":record.id,
@@ -470,6 +544,11 @@ impl Smoke {
                                 "native_calls":result.native_calls,"total_ms":result.elapsed.as_secs_f64()*1000.0,
                                 "background_source_preserved":true,"source_tabs":view.editor.tab_count(),
                                 "dirty_source_tabs":view.editor.dirty_count(),
+                                "feedback_preview_verified":true,"feedback_trace_unchanged":true,
+                                "feedback_history_unchanged":true,"feedback_no_proposal_authority":true,
+                                "feedback_context_cleared":true,"feedback_disconnected":true,
+                                "run_diagnostic":result.execution.diagnostic,
+                                "parameter_observation":result.parameters.as_ref().ok().map(|s|s.observation()),
                                 "communication":trace.rows.iter().map(|row|json!({"action_id":row.action_id,
                                     "request_id":row.request_id,"operation":row.operation,"status":row.status.label(),
                                     "duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()}));
