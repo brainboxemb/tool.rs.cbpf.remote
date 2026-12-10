@@ -231,7 +231,8 @@ mod tests {
         editor.set_text("changed".into());
         assert!(!editor.matches_run(&captured));
         editor.set_text("model = Box(1,2,3)".into());
-        assert!(editor.matches_run(&captured));
+        assert!(!editor.matches_run(&captured));
+        assert!(std::ptr::eq(history.selected(editor.active_id()).unwrap().result().unwrap(), result.as_ref()));
         let first = editor.active_id();
         editor.new_buffer().unwrap();
         assert!(history.select(editor.active_id(), Some(2)).is_none());
