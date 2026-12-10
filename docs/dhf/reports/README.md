@@ -69,6 +69,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I028-01](I028-01.md) | Workbench and clipboard implemented; partial Linux evidence, final qualification pending |
 
+| [I028-02](I028-02.md) | Corrected palette; 21/21 acceptance on both platforms; merged; exact Windows ZIP |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
