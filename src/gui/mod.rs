@@ -2,6 +2,7 @@
 
 mod diagnostics;
 mod history;
+mod reference;
 mod editor;
 mod explorer;
 mod project;

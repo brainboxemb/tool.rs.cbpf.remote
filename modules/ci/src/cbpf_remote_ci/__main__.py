@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory
+from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
@@ -155,6 +155,8 @@ def main():
     def compile_product():
         record_rustc()
         get_source()
+        revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
+        os.environ["CBPF_REFERENCE_REVISION"] = revision
         build("performance" in tasks)
 
     def verify_transport():
