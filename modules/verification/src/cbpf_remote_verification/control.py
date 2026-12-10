@@ -528,6 +528,7 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
         (EVIDENCE / "reviewed-model-error.txt").write_bytes(
             re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
         assert (root / "peer.complete").is_file() and (root / "peer.context_verified").is_file()
+        assert (root / "peer.revision_verified").is_file()
         assert not (root / "not-granted.txt").exists()
         assert (root / "model.py").read_bytes() == saved
         assert observed["approved_source"] == "from cbpf import Box\nmodel = Box(1, 2, 3)\n"

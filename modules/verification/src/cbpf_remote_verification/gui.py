@@ -176,7 +176,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                 measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
             finally:
                 # Preserve synthetic peer startup evidence before the temporary directory is removed.
-                for name in ("started", "launched", "complete", "failure", "context_verified", "context_cancelled", "run_context_verified"):
+                for name in ("started", "launched", "complete", "failure", "context_verified", "revision_verified", "context_cancelled", "run_context_verified"):
                     marker = root / f"peer.{name}"
                     if marker.is_file():
                         shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
@@ -194,6 +194,8 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Assistant peer did not verify denial and cancellation")
         if not (root / "peer.context_verified").is_file() or (root / "model.py").read_bytes() != saved_source:
             raise ValueError("Assistant context or saved source verification failed")
+        if not (root / "peer.revision_verified").is_file():
+            raise ValueError("Fresh source revision was not independently verified")
         if not (root / "peer.run_context_verified").is_file():
             raise ValueError("Selected retained Run context was not independently verified")
         assistant["run_result_peer_verified"] = True

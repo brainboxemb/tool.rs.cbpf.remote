@@ -89,3 +89,7 @@ Use **View > Problems**, **Output** or **Communication**, or select the diagnost
 ### Retained Run result in Assistant
 
 Open Runs, select a completed Run or Apply that still matches the active source, and choose **Add result to Assistant** when connected. The draft includes only that retained result; source and API context remain separate. The exact preview includes recorded diagnostics, which may contain local paths or source text. Review before sending. Pending, stale or evicted results and oversized messages are refused. No live CAD access or automatic Run is granted.
+
+### Source revision identity
+
+Changing source text (including Undo/Redo), discarding changed text, or changing the file path invalidates previous source captures. Restoring identical text does not restore an earlier revision. Retained Runs remain readable, but Run the current source before applying parameters or sharing a current result; recapture source and request a new Assistant proposal after an edit. Selecting another tab and returning without editing does not invalidate its revision.
