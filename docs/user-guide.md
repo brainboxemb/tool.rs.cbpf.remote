@@ -1,0 +1,63 @@
+# CBPF Remote — User guide
+
+This guide describes the integrated I029 workbench. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+
+## 1. Start the workbench
+
+Extract the qualified Windows ZIP and run `cbpf-remote.exe`. RustPython, CBPF and the required standard library are included. No second executable, separate runtime directory or system Python is required. The ZIP also contains an executable-specific test report.
+
+Start the installed SolidCraft desktop with its local control channel enabled. In Remote, choose **Connect**. Local session discovery is the default. Use **Settings…** or **Tools > Connection settings…** only if a manual port and token-file path are needed. The status bar shows the last observed connection state.
+
+## 2. Open and edit source
+
+| Action | Menu / shortcut |
+| --- | --- |
+| New independent source tab | File > New, Ctrl+N |
+| Open Python source | File > Open…, Ctrl+O |
+| Save selected source | File > Save, Ctrl+S |
+| Save under a different name | File > Save As… |
+| Close selected tab | File > Close tab, Ctrl+W |
+| Clipboard | Edit > Cut, Copy, Paste; Ctrl+X/C/V |
+
+Open a saved file or create a new tab, enter CBPF source and edit it. Each tab retains its own text and dirty state. Opening a source already open selects its existing tab instead of replacing its unsaved text. Closing a dirty tab or exiting with unsaved changes requires an explicit decision. Opening source does not execute it.
+
+Example:
+
+```python
+from cbpf import Box
+
+model = Box(20, 30, 40)
+```
+
+With a connection, select **Run**. Remote uses the selected editor text, including unsaved edits. The CAD result appears in a new separate unsaved SolidCraft document. Earlier documents and saved source are not deliberately changed. Unsupported commands fail explicitly. A failed operation may leave a partially created new document; Remote does not retry writes or automatically close or roll back the document.
+
+## 3. Explorer
+
+Choose **File > Open Folder…**. On Windows this opens the folder picker; on Linux enter a path in the workbench prompt. The left Explorer lists directories before files. Expand directories and double-click a Python file to open it. Double-click `proj.yml` to open its settings. Use **Refresh** to rescan after external filesystem changes. Use **Hide** or **View > Toggle Explorer** to control visibility.
+
+Scanning happens outside the GUI frame. It is bounded to 4,096 examined entries and 24 directory levels. Symlinks, directory junctions and common generated directories are excluded. Incomplete scans are indicated; a failed refresh reports a problem and retains the previous inventory.
+
+## 4. Project settings
+
+A project describes one entry script and an ordered list of relative import paths:
+
+```yaml
+schema: 1
+entry: model.py
+import_paths:
+  - ../../../components/**/cbpf
+```
+
+Use **File > Open Project…** to open an existing descriptor and its entry source. To create a descriptor, first save the Python source, then choose **File > Create Project…**. An existing descriptor is not overwritten by Create. **View > Project Settings…** opens the descriptor associated with the selected source. Double-clicking a descriptor in Explorer opens its settings without changing the source selection.
+
+In the settings window, edit Entry, add paths or browse to folders, reorder or remove import paths, then choose **Save** or **Revert**. Save is explicit, checks for an externally changed descriptor, and rewrites changed settings as standard YAML (comments are not preserved when changed). The descriptor does not grant permission to execute imports. Entry must be a relative Python file inside the project; configured import paths are retained for later execution support. Running with unresolved configured import paths is refused, rather than silently ignoring them.
+
+## 5. Diagnostics and appearance
+
+Use **View > Problems**, **Output** or **Communication**, or select the diagnostics tab. Problems shows recorded action failures, not automatic syntax analysis. Output shows the actual source action and run result. Communication shows observed CAD request IDs, operations, results and durations, not credentials. The panels can be collapsed, expanded, copied or cleared. Use the Light/Dark button to change the theme.
+
+## 6. Current limits and verification
+
+- The I029 build supports qualified Box, Sphere and Cylinder creation. General model operations, parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
+- Run trusted local Python only. The interpreter is not a security sandbox.
+- The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.
