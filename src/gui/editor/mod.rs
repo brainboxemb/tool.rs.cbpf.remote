@@ -12,7 +12,7 @@ impl Editor {
         use egui::text::{CCursor, CCursorRange};
         if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
         crate::model_run::validate_source(&replacement)?;
-        if self.text() == replacement { return Ok(()); }
+        if self.text() == replacement { return self.accept_agent_source(capture, replacement); }
         let id = self.widget_id();
         let mut state = egui::TextEdit::load_state(ctx, id)
             .ok_or("The source editor state is unavailable; reopen the review.")?;
@@ -33,7 +33,7 @@ impl Editor {
         undo.add_undo(&(new_selection, replacement.clone()));
         state.set_undoer(undo);
         state.cursor.set_char_range(Some(new_selection));
-        self.set_text(replacement);
+        self.accept_agent_source(capture, replacement)?;
         state.store(ctx, id);
         ctx.memory_mut(|m| m.request_focus(id));
         ctx.request_repaint();
