@@ -142,10 +142,11 @@ mod tests {
         let capture = editor.capture_source();
         let ctx = egui::Context::default();
         let draw = |editor: &mut Editor, input: egui::RawInput| {
-            let _ = ctx.run_ui(input, |ui| {
+            let mut output = ctx.run_ui(input, |ui| {
                 ui.set_max_width(500.0); ui.set_max_height(300.0);
                 editor.draw_source(ui);
             });
+            output.textures_delta.clear(); // Headless input test; no renderer.
         };
         draw(&mut editor, egui::RawInput::default());
         editor.replace_captured_source(&ctx, &capture, replacement.into()).unwrap();
