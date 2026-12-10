@@ -378,4 +378,39 @@ mod process_tests {
         }
         assert!(!tmp.path().join("not-granted.txt").exists());
     }
+
+    #[test]
+    fn malformed_peer_fails_and_cleans_up(){
+        let tmp=tempfile::tempdir().unwrap();
+        let script=tmp.path().join("peer.py");
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("modules/verification/fixtures/assistant_peer.py"),&script).unwrap();
+        let connection=Connection::start(Launch{
+            executable:python(),
+            arguments:vec!["-u".into(),script.to_str().unwrap().into(),"--bad-handshake".into()],
+            directory:tmp.path().to_owned(),
+        }).unwrap();
+        let deadline=Instant::now()+Duration::from_secs(40);
+        loop {
+            let state=connection.snapshot();
+            if state.phase==Phase::Failed&&connection.finished(){
+                assert!(state.error.is_some());
+                assert!(state.turns.is_empty());
+                break;
+            }
+            assert!(Instant::now()<deadline,"Malformed peer was not rejected: {:?}",state.phase);
+            thread::sleep(Duration::from_millis(10));
+        }
+        let pids:serde_json::Value=serde_json::from_slice(&std::fs::read(script.with_extension("launched")).unwrap()).unwrap();
+        drop(connection);
+        for name in ["pid","helper"]{
+            let pid=pids[name].as_u64().unwrap() as u32;
+            let deadline=Instant::now()+Duration::from_secs(5);
+            while !exited(pid){
+                assert!(Instant::now()<deadline,"Malformed peer process still running: {name}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert!(!script.with_extension("complete").exists());
+    }
+
 }

@@ -27,3 +27,6 @@ Linux uses the existing locked nix 0.31.4 signal/process API with process-group 
 
 ## Workbench checkpoint
 Adapt the previous Remote's optional right dock, native viewport, session profiles, filesystem-only discovery, known npm shim resolution, provider controls and transcript. No automatic launch or installation, no endpoint credentials and no attachment, sharing or authority controls. Show the exact executable, separate argument count and optional cwd before Connect. Discovery scans off-thread; closing the panel requests disconnect. The UI never receives an editor or CAD client handle. The first native GUI test will exercise the same setup/connect/send/cancel/disconnect actions against the deterministic peer and prove source and CAD trace remain unchanged. Provider-specific manual acceptance remains separate.
+
+## Evidence review
+Every invocation clears prior Assistant and direct control/discovery evidence before qualification. The executable report requires both real local peer tests: normal two-turn streaming/cancellation with cleanup, and a duplicate-key handshake that fails before session creation and terminates both the peer and helper process. Missing either test result cannot yield automated acceptance. Actual provider login/compatibility and manual Dock/Undock remain separate manual acceptance.

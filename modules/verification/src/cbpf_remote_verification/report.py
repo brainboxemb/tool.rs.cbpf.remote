@@ -80,7 +80,7 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
-    if identifier == "UI-010":
+    if identifier in ("UI-010", "MAN-005"):
         return "I034"
     if identifier == "UI-009":
         return "I033"
@@ -345,14 +345,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
                                  ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface."),
                                  ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application."),
-                                 ("MAN-004", "Native Windows folder and project dialogs, cancellation, and mouse-driven Explorer navigation.")):
+                                 ("MAN-004", "Native Windows folder and project dialogs, cancellation, and mouse-driven Explorer navigation."),
+                                 ("MAN-005", "Connect an actual user-installed ACP provider, authenticate outside Remote if required, and exercise Dock/Undock and mouse-driven chat controls.")):
         rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
                      "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
                       "linked_refusal_timeout_and_recovery",
-                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks"}
+                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                      "assistant::connection::process_tests::actual_local_peer_stream_cancel_denial_and_cleanup",
+                      "assistant::connection::process_tests::malformed_peer_fails_and_cleans_up"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,

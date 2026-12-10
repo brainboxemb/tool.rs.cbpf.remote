@@ -48,6 +48,11 @@ def main():
     assert init["method"]=="initialize"
     assert init["params"]["clientCapabilities"]["fs"]=={"readTextFile":False,"writeTextFile":False}
     assert init["params"]["clientCapabilities"]["terminal"] is False
+    if sys.argv[1:] == ["--bad-handshake"]:
+        print('{"jsonrpc":"2.0","id":1,"id":1,"result":{"protocolVersion":1}}',flush=True)
+        # Remain alive until Remote rejects the malformed frame and cleans up.
+        time.sleep(120)
+        return
     reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True},"sessionCapabilities":{"systemPrompt":{}}}})
     new=read()
     assert new["method"]=="session/new"

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from cbpf_remote_ci.config import matrix, read_config, resolve
 from cbpf_remote_ci.event import changed_paths, event_base
-from cbpf_remote_ci.__main__ import execute
+from cbpf_remote_ci.__main__ import execute, clear_evidence
 
 
 class ConfigTests(unittest.TestCase):
@@ -35,6 +35,17 @@ class ConfigTests(unittest.TestCase):
     def hosted(self, paths, branch="issue/1", target="dev", event="pull_request"):
         return resolve(self.root, self.config, branch, target,
                        hosted=True, paths=paths, event=event)
+
+    def test_clear_evidence_removes_old_assistant_and_control_failures(self):
+        names = ("assistant-check.json", "assistant-out.txt", "assistant-error.txt",
+                 "direct-control-error-stdout.txt", "direct-control-error-stderr.txt",
+                 "discovery-error-stdout.txt", "discovery-error-stderr.txt")
+        for name in names:
+            (self.root / name).write_text("stale", encoding="utf-8")
+        (self.root / "unrelated.txt").write_text("keep", encoding="utf-8")
+        clear_evidence(self.root)
+        self.assertTrue(all(not (self.root / name).exists() for name in names))
+        self.assertEqual((self.root / "unrelated.txt").read_text(encoding="utf-8"), "keep")
 
     def test_local_default(self):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "test", "transport"])

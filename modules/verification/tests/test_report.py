@@ -138,13 +138,21 @@ class ReportTests(unittest.TestCase):
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
                           "linked_refusal_timeout_and_recovery",
-                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks"]
+                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                          "assistant::connection::process_tests::actual_local_peer_stream_cancel_denial_and_cleanup",
+                          "assistant::connection::process_tests::malformed_peer_fails_and_cleans_up"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
             self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 34)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
+
+            provider = next(row for row in report["cases"] if row["id"] == "MAN-005")
+            self.assertEqual((provider["status"], provider["requirement"], provider["task"]), ("SKIP", "I034", "manual"))
+            log.write_text("".join(f"test {name} ... ok\n" for name in test_names[:-1]), encoding="utf-8")
+            self.assertFalse(generate(root, {}, tasks)["automated_acceptance"])
+            log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))

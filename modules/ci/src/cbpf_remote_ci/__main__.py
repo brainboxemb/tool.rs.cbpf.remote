@@ -63,6 +63,26 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
     return results
 
 
+def clear_evidence(root: Path):
+    """Discard observations from a previous invocation, not the build cache."""
+    root.mkdir(exist_ok=True)
+    for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
+                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
+                 "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
+                 "desktop-error.log", "portable-manifest.json", "primitive-check.json",
+                 "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
+                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
+                 "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
+                 "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
+                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json",
+                 "assistant-check.json", "assistant-out.txt", "assistant-error.txt",
+                 "direct-control-error-stdout.txt", "direct-control-error-stderr.txt",
+                 "discovery-error-stdout.txt", "discovery-error-stderr.txt"):
+        (root / name).unlink(missing_ok=True)
+    (root / "timings.txt").write_text("", encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", action="store_true", help="Resolve scope without product commands")
@@ -73,19 +93,7 @@ def main():
     args = parser.parse_args()
     if args.ci and (args.tasks is not None or args.full):
         parser.error("Use workflow_dispatch for a hosted full run")
-    EVIDENCE.mkdir(exist_ok=True)
-    for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
-                 "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
-                 "desktop-error.log", "portable-manifest.json", "primitive-check.json",
-                 "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
-                 "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
-                 "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
-                 "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
-                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
-                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
-        (EVIDENCE / name).unlink(missing_ok=True)
-    (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
+    clear_evidence(EVIDENCE)
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as stream:
             stream.write("| Command | Seconds | Exit |\n| --- | ---: | ---: |\n")
