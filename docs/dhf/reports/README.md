@@ -112,6 +112,8 @@ Write a report after every work session. A report records results, not intended 
 | [I035-01](I035-01.md) | Explicit model context, request-size preflight and Windows UTF-8 fixture correction |
 | [I035-02](I035-02.md) | PR and permanent DEV qualified; exact Windows package |
 
+| [I036-01](I036-01.md) | Source proposal review; both PR platforms passed and merged, permanent DEV tracked separately |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

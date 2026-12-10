@@ -36,7 +36,7 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
 | Runs and parameters | Run history, confirmed values and pending edits | I031 restores the confirmed parameter table and guarded Apply to a new CAD tab. I032 adds read-only session Run/Apply history. |
 | API reference | Search the matching CBPF modeling API | I033 restores the read-only version-matched catalog and browser. |
-| Assistant | Optional docked or separate window, explicit model access | I034 restores opt-in local ACP chat; I035 adds explicit, previewed source and API context. Source application remains separate. |
+| Assistant | Optional docked or separate window, explicit model access | I034 restores opt-in local ACP chat; I035 adds explicit, previewed source and API context; I036 adds read-only source proposal review. Source application remains separate. |
 
 This table records integrated scope, not a completed manual visual inspection. The previous interface is the reference; the target feature scope and acceptance order need review. No new layout or toolkit is proposed here.
 
@@ -104,6 +104,8 @@ I033 uses the existing generated API artifact for the exact embedded CBPF revisi
 I034 restores the optional chat workflow with an independent bounded ACP connection worker, explicit local adapter selection and read-only immutable UI snapshots. It uses no CAD client or editor handle, no MCP endpoint and no new application runtime. Ordinary process descendants are supervised using Linux process groups or Windows Job Objects. The external agent retains its OS permissions; this is not a sandbox. Real provider compatibility is manual acceptance, separate from the deterministic Linux and Windows peer. See [I034](../dhf/changes/0034-assistant.md).
 
 I035 captures the selected editor's exact unsaved text and explicitly selected documentation from the same verified catalog. The UI previews the actual composed text and serialized request size; the worker rejects oversized requests before changing the session. Ordinary chat sends no implicit model context. Tab identity and path comparison remain local; no new file, terminal, MCP or CAD authority. The external agent retains its ordinary OS permissions. See [I035](../dhf/changes/0035-assistant-model-context.md).
+
+I036 retains a local source capture for the exact accepted prompt ID, bounded by the existing turn retention. Only a complete Python block from a normally completed, non-cancelled source-bound response can be selected for review. The original source and replacement remain read-only; a stale source mismatch is explicit. No editor mutation, save, MCP or CAD operation is granted. See [I036](../dhf/changes/0036-assistant-source-proposals.md).
 
 File operations, validation, execution, CAD publication, parameter editing and Assistant access have different effects. Their contracts must be described separately. In particular, syntax validation is not model execution, and a timed-out CAD write may already have taken effect.
 

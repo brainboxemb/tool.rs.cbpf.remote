@@ -40,7 +40,7 @@ Use the existing deterministic peer and native workbench checks on Linux and Win
 
 ## Status
 
-Design and independent metadata checkpoint proposed. I035 qualification is a separate integration gate.
+Historical design checkpoint. The implementation and qualification are recorded below.
 
 ## Implemented review choices
 
@@ -49,3 +49,7 @@ Reuse a single parser for rendering and selection. Backtick fences on their own 
 The local accepted command ID and correlated stop reason are retained with each turn. The workbench moves the accepted source capture into a map pruned against the existing eight-turn history. The selection rechecks the exact retained turn, normal completion and source match. The read-only review uses the same source capture. Changed source marks a pending review as stale; only a return to the exact captured tab/path/text makes it current again. No Apply in I036. Explicit disconnect, panel close, new connection or loss of the active connection clears proposal metadata. This uses the existing snapshot comparison semantics, not a monotonically increasing revision.
 
 Native workbench smoke selects one of two Python blocks, refuses another until dismissal, checks stale source and alternate selection, and independently verifies source file bytes and unchanged CAD trace. Unit tests cover correlated cancellation, exact ID, other/incomplete fences and eviction. UI-012 is an additional executable-specific acceptance case.
+
+## Integration
+
+PR #122 passed Linux and Windows and was squash merged at 17dba65ba74cac3c12c53959dc392ba595e511d5. See [I036-01](../reports/I036-01.md). Permanent DEV is tracked separately. I037 adds a separate local acceptance action; I036 itself has no editor mutation authority.

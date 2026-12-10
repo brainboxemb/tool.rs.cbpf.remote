@@ -63,7 +63,8 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I033 | [API reference](dhf/changes/0033-api-reference.md) | Integrate the exact generated CBPF reference and read-only browser. |
 | I034 | [Assistant](dhf/changes/0034-assistant.md) | Explicit local ACP chat; PR and permanent DEV qualified. Real configured provider manual acceptance remains open. |
 | I035 | [Explicit model context](dhf/changes/0035-assistant-model-context.md) | Exact unsaved source and selected API entries; PR and permanent DEV qualified. |
-| I036 | [Source proposal selection](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/121) | Proposed local review of a complete replacement from an eligible finished response; no application or execution. |
+| I036 | [Source proposal selection](dhf/changes/0036-assistant-source-proposals.md) | Local review of a complete replacement from an eligible finished response; PR qualified, merged, permanent DEV tracked separately. |
+| I037 | [Compare and accept source](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/123) | Deliberate local unsaved replacement, existing editor undo/redo; no save or CAD Run. |
 
 Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.
 
