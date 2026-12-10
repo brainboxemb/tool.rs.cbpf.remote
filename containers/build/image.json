@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "image": "ghcr.io/brainboxemb/cbpf-remote-build@sha256:040e1d06ddef623670a2f5103e9fb617436b99b0209335146422484741e6dbb5",
+  "image": "ghcr.io/brainboxemb/cbpf-remote-build@sha256:eb2a5f7aa6bba2e1bc543c09cec750df7c2b2ff6e99810789142bdad68360bfc",
   "inputs": {
-    "Cargo.lock": "1e18771e3a34f3f192b1bde7cb581cc7b41bc49f",
-    "Cargo.toml": "cc9bbc24cfde44e0da2a1adf5042c8cf5736a7df",
+    "Cargo.lock": "a67bc4a0dba79d09d92e16fa5c7dd526e17711fe",
+    "Cargo.toml": "51ec558c1dd4f46c74391dd0ff23bb2551c87afe",
     "containers/build/Dockerfile": "2ace6fc7f31ccf1b1351f8653b1440c0eeb5d6bb",
     "containers/build/Dockerfile.dockerignore": "cce340bd284c67848814dcf5573df7f31dcbd77f",
     "crates/control/Cargo.toml": "a5e781a53363eadef6bd81220abf96d3a6ba8310",
