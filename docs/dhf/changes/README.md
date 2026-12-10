@@ -61,7 +61,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I020a | [Reuse compiled dependencies](0020a-compiled-dependencies.md) |
 | I029 | [Local Project Explorer](0029-project-explorer.md) |
 
-| I030 | [Model execution: primitive box Boolean operations](0030-box-booleans.md) |
+| I030 | [Model execution: primitive box Boolean operations (superseded)](0030-box-booleans.md) |
+| I030r | [Generic CBPF model execution](0030r-generic-execution.md) |
 
 ## Evidence
 

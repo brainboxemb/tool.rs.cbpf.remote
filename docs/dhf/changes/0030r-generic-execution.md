@@ -28,4 +28,4 @@ Retain the existing lazy document creation, distinct empty target, source/previo
 
 ## Status
 
-Issue #97. Design recorded before implementation. Integration pending actual checks and document-scope verification.
+Issue #97. PR #100 merged after full Linux and Windows qualification, including the maintainer's standalone FlexBenchDog. Permanent DEV qualification is tracked in the work reports. The current document-family boundary still requires review for configuration, rule libraries and drawings; it must not become a per-operation CAD dispatch.

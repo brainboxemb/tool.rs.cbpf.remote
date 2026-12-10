@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the integrated I029 workbench and the I030 box Boolean model execution scope. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the integrated I029 workbench and the corrected I030r model execution path. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -29,7 +29,7 @@ from cbpf import Box
 model = Box(20, 30, 40)
 ```
 
-With a connection, select **Run**. Remote uses the selected editor text, including unsaved edits. The CAD result appears in a new separate unsaved SolidCraft document. Earlier documents and saved source are not deliberately changed. Unsupported commands fail explicitly. A failed operation may leave a partially created new document; Remote does not retry writes or automatically close or roll back the document.
+With a connection, select **Run**. Remote uses the selected editor text, including unsaved edits. The CAD result appears in a new separate unsaved SolidCraft document. Earlier documents and saved source are not deliberately changed. CBPF owns model semantics and SolidCraft executes the document-scoped commands. Compilation failures before document creation report that no CAD document was created. Failures after creation may leave a partial new document; Remote does not retry writes or automatically close or roll back the document.
 
 ## 3. Explorer
 
@@ -58,6 +58,6 @@ Use **View > Problems**, **Output** or **Communication**, or select the diagnost
 
 ## 6. Current limits and verification
 
-- Box, Sphere and Cylinder creation are qualified. I030 adds single-target Box cut, join and intersect, using the existing CBPF operators and the returned SolidCraft body identity. Other Boolean operands and composite tools are not yet qualified. Parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
+- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
 - Run trusted local Python only. The interpreter is not a security sandbox.
 - The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.

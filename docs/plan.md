@@ -54,7 +54,8 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I028 | [Workbench](dhf/changes/0028-workbench.md) | Restore menu, toolbar, editor, docking layout, status bar, themes and functional Problems, Output and Communication panels. |
 | I020a | [Reuse compiled dependencies](dhf/changes/0020a-compiled-dependencies.md) | Correct repeated cold builds before I029; prove reuse across separate hosted runs on both platforms. |
 | I029 | [Project Explorer](dhf/changes/0029-project-explorer.md) | Local files, directories and project descriptors. |
-| I030 | [Model execution](dhf/changes/0030-box-booleans.md) | Extend supported CBPF operations through the existing execution path. |
+| I030 | [Box Boolean qualification (historical)](dhf/changes/0030-box-booleans.md) | Operation-specific implementation superseded by I030r; retain regression evidence. |
+| I030r | [Generic CBPF model execution](dhf/changes/0030r-generic-execution.md) | Remove application CAD-operation dispatch, retain explicit document ownership, qualify representative real models. I030a/I030b operation slices superseded. |
 | I031 | Parameters | Read, edit and apply confirmed parameter values. |
 | I032 | Run history | Present model runs and results. |
 | I033 | API reference | Integrate matching CBPF API documentation. |
