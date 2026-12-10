@@ -98,6 +98,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I031b-02](I031b-02.md) | Permanent DEV qualified after targeted Linux retry |
 
+| [I032-01](I032-01.md) | Source Run History; both PR platforms green; Windows test ZIP; permanent DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
