@@ -50,3 +50,7 @@ First independent checkpoint is the projection and local identity/retention help
 ## Status
 
 Proposed product extension, implementation choices above are not an execution-authority decision. No new dependency or protocol.
+
+## Implementation checkpoint
+
+I038 PR #126 passed both platforms and was merged at 434509bb9b9e2d5deb17b65873cae65c2f9d55d7. The independent I039 helper run 48591412404 passed Linux (109 application tests, including all four result projection and identity tests). Integrate the existing Runs selection and Assistant draft; the connected actual CAD check remains unchanged. The result selection is deliberately separate from source selection and never creates source-proposal authority by itself.

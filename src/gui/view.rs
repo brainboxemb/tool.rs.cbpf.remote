@@ -521,6 +521,38 @@ impl View {
         Ok(())
     }
 
+    // The executable's deterministic GUI check drives the actual approval owner
+    // under existing local guards. No CAD commands or agent authority are added.
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) fn fixture_check_approval_guards(&mut self, client:&Client, ctx:&egui::Context, id:u64)->Result<(),String>{
+        if !self.can_edit(client){return Err("Expected idle workbench before guard checks".into());}
+        let before=self.editor.capture_source();
+        let replacement=self.assistant.proposal_text(&self.editor).ok_or("Missing proposal")?.1.to_owned();
+        self.settings_open=true;
+        let modal=self.apply_assistant_proposal(client,ctx,id);
+        self.settings_open=false;
+        if !modal.is_err_and(|e|e.contains("pending workbench action"))||!self.editor.matches_run(&before)
+            ||self.assistant.approval_id(&self.editor)!=Some(id){
+            return Err("Modal approval guard did not preserve the source and proposal".into());
+        }
+        let revision=serde_json::json!({"document_id":"guard-fixture","revision":1});
+        let table=serde_json::json!({"count":1,"cycles":[],"parameters":[{
+            "name":"width","expression":"10 mm","unit":"mm","display_value":10,
+            "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+        }]});
+        let observed=crate::parameters::Snapshot::from_observation("guard-fixture",&revision,table,&revision)?;
+        self.parameter_draft.set(&observed,"width",20.0)?;
+        let pending=self.apply_assistant_proposal(client,ctx,id);
+        let draft_preserved=self.parameter_draft.pending().get("width")==Some(&20.0);
+        self.parameter_draft.revert();
+        if !pending.is_err_and(|e|e.contains("pending workbench action"))||!draft_preserved
+            ||!self.editor.matches_run(&before)||self.assistant.approval_id(&self.editor)!=Some(id)
+            ||self.assistant.proposal_text(&self.editor).map(|(_,text,current)|(text,current))!=Some((replacement.as_str(),true)){
+            return Err("Parameter-draft approval guard did not preserve pending work".into());
+        }
+        Ok(())
+    }
+
     fn can_edit(&self, client: &Client) -> bool {
         !self.modal_open() && !client.pending() && !self.project.busy() && !self.parameter_draft.dirty()
     }
