@@ -182,7 +182,7 @@ impl Chat {
             let r=ui.add_enabled(ready,egui::TextEdit::multiline(&mut self.prompt).font(egui::FontId::proportional(15.0))
                 .desired_rows(3).desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the Assistant…"));
             let shortcut=r.has_focus()&&ui.input(|i|i.modifiers.command&&i.key_pressed(egui::Key::Enter));
-            let composed=self.context.compose(&self.prompt,editor);
+            let composed=self.context.compose(&self.prompt,editor,history);
             let frame_bytes=composed.as_ref().ok().and_then(|text|snap.prompt_frame_size(text));
             if self.context.has_context(){
                 match &composed{
