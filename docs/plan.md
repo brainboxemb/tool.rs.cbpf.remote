@@ -73,6 +73,10 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
 | I044 | [Shared document revisions](dhf/changes/0044-document-revisions.md) | Extract the existing document owner; invalidate stale source captures even after text is restored. |
 
+| I047 | [Independent measurement reuse](dhf/changes/0047-independent-measurement-reuse.md) | Keep geometry verification coverage; PR and permanent DEV passed. |
+| I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |
+| I049 | [Workbench layout and editing actions](dhf/changes/0049-editor-actions.md) | Restore standard editing and visual hierarchy; actual native-platform render evidence. |
+
 ### Sandbox migration priority
 
 The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.

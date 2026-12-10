@@ -128,6 +128,11 @@ Write a report after every work session. A report records results, not intended 
 
 | [I044-01](I044-01.md) | Shared document revisions merged; PR and permanent DEV passed on both platforms |
 
+| [I047-01](I047-01.md) | Independent CAD measurement reuse; both PR and permanent DEV platforms passed |
+
+| [I048-01](I048-01.md) | Compact Assistant separately qualified; integrated candidate and visual review pending |
+| [I049-01](I049-01.md) | Initial editing, diagnostic and Explorer corrections passed both native platforms |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
