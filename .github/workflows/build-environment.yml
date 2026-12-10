@@ -14,11 +14,12 @@ on:
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - 'build.rs'
-  # Temporary I020a diagnostic: qualify the already published digest without publishing from a PR.
+  # Temporary I020a check: qualify the corrected recipe without publishing from a PR.
   pull_request:
     branches: [dev]
     paths:
       - '.github/workflows/build-environment.yml'
+      - 'containers/build/Dockerfile'
   workflow_dispatch:
     inputs:
       force:
@@ -68,15 +69,19 @@ jobs:
     permissions:
       contents: read
       packages: read
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
-      IMAGE: ${{ needs.publish.outputs.image || 'ghcr.io/brainboxemb/cbpf-remote-build@sha256:aa2a8ac177b434c8d7de223bfa358397813d0dc7c2e42ae9faced27c21f68a3b' }}
+      IMAGE: ${{ needs.publish.outputs.image || 'cbpf-remote-build:i020a-check' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           submodules: true
+      - name: Build corrected recipe locally (temporary PR check)
+        if: github.event_name == 'pull_request'
+        run: docker build --platform linux/amd64 -f containers/build/Dockerfile -t "$IMAGE" .
       - name: Pull candidate by digest on a fresh runner
+        if: github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -97,6 +102,7 @@ jobs:
             CBPF_TEST_PYTHON=/usr/local/bin/python3 cargo test --locked --offline -p cbpf-remote-model-execution
           '
       - name: Record reviewed candidate input pin
+        if: github.event_name != 'pull_request'
         env:
           PYTHONPATH: modules/ci/src
         run: python3 -m cbpf_remote_ci.environment --candidate "$IMAGE" > build-evidence/image.json
