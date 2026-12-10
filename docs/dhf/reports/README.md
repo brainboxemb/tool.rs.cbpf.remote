@@ -103,6 +103,9 @@ Write a report after every work session. A report records results, not intended 
 | [I032-02](I032-02.md) | Permanent DEV qualified after targeted Linux retry |
 | [I033-01](I033-01.md) | Exact CBPF reference; both PR platforms green; Windows test ZIP; permanent DEV pending |
 
+| [I032a-01](I032a-01.md) | Failure evidence retention merged; PR and permanent DEV green |
+| [I033-02](I033-02.md) | Permanent DEV qualified on both platforms |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
