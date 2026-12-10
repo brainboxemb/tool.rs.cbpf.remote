@@ -6,12 +6,14 @@ use crate::assistant::{Phase, connection::{Snapshot, Turn}};
 use std::collections::BTreeMap;
 
 struct Candidate {
+    approval_id: u64,
     turn: u64,
     section: usize,
     replacement: String,
 }
 
 pub(super) struct Review<'a> {
+    pub approval_id: u64,
     pub turn: u64,
     pub section: usize,
     pub original: &'a str,
@@ -23,6 +25,7 @@ pub(super) struct Review<'a> {
 pub(super) struct Proposals {
     sources: BTreeMap<u64, RunSource>,
     pending: Option<Candidate>,
+    next_approval: u64,
 }
 
 impl Proposals {
@@ -66,15 +69,32 @@ impl Proposals {
         crate::model_run::validate_source(replacement)?;
         // The entire response is already limited by the Assistant session.
         // Never truncate the selected code or interpret it as instructions.
-        self.pending = Some(Candidate { turn: id, section, replacement: replacement.to_owned() });
+        let approval_id = self.next_approval.checked_add(1).ok_or("Proposal identifiers exhausted")?;
+        self.next_approval = approval_id;
+        self.pending = Some(Candidate { approval_id, turn: id, section, replacement: replacement.to_owned() });
         Ok(())
     }
 
     pub(super) fn review(&self, editor: &Editor) -> Option<Review<'_>> {
         let pending = self.pending.as_ref()?;
         let source = self.sources.get(&pending.turn)?;
-        Some(Review { turn: pending.turn, section: pending.section, original: source.text(),
+        Some(Review { approval_id: pending.approval_id, turn: pending.turn, section: pending.section, original: source.text(),
             replacement: &pending.replacement, current: editor.matches_run(source) })
+    }
+
+    /// One local approval, consumed before synchronous workbench dispatch.
+    pub(super) fn take_approved(&mut self, snapshot: &Snapshot, editor: &Editor, approval_id: u64)
+        -> Result<(RunSource, String), String>
+    {
+        self.reconcile(snapshot);
+        if snapshot.phase != Phase::Ready { return Err("Assistant is not ready.".into()); }
+        let pending = self.pending.as_ref().ok_or("No pending source proposal")?;
+        if pending.approval_id != approval_id { return Err("Source proposal changed.".into()); }
+        let turn = snapshot.turns.iter().find(|t| t.id == pending.turn).ok_or("Assistant turn no longer retained")?;
+        if !self.eligible(turn, editor) { return Err("The active source changed before approval.".into()); }
+        let pending = self.pending.take().expect("checked proposal");
+        let source = self.sources.remove(&pending.turn).expect("checked source");
+        Ok((source, pending.replacement))
     }
 
     pub(super) fn dismiss(&mut self) { self.pending = None; }
@@ -143,6 +163,27 @@ mod tests {
         for id in 2..=8 { proposals.bind(id, editor.capture_source(), &snapshot); }
         for id in 1..=8 { assert!(proposals.select(&snapshot, &editor, id, 0).is_err(), "accepted {id}"); }
         assert!(proposals.review(&editor).is_none());
+    }
+
+    #[test]
+    fn approval_is_exact_one_shot_and_stale_refused() {
+        let mut editor = Editor::default();
+        editor.set_text("original".into());
+        let snapshot = ready(vec![turn(3, "```py\nreplacement\n```", "end_turn", false)]);
+        let mut proposals = Proposals::default();
+        proposals.bind(3, editor.capture_source(), &snapshot);
+        proposals.select(&snapshot, &editor, 3, 0).unwrap();
+        let id = proposals.review(&editor).unwrap().approval_id;
+        assert!(proposals.take_approved(&snapshot, &editor, id + 1).is_err());
+        editor.set_text("changed".into());
+        assert!(proposals.take_approved(&snapshot, &editor, id).is_err());
+        editor.set_text("original".into());
+        let (source, replacement) = proposals.take_approved(&snapshot, &editor, id).unwrap();
+        assert!(editor.matches_run(&source));
+        assert_eq!(replacement, "replacement\n");
+        assert_eq!(editor.text(), "original");
+        assert!(proposals.take_approved(&snapshot, &editor, id).is_err());
+        assert!(proposals.select(&snapshot, &editor, 3, 0).is_err());
     }
 
     #[test]

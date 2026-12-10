@@ -9,7 +9,7 @@ mod transcript;
 
 use crate::assistant::{connection::{self, Launch, Command, Snapshot}, discovery::{self,Candidate}};
 use eframe::egui;
-use super::editor::Editor;
+use super::editor::{Editor,RunSource};
 use std::path::PathBuf;
 use std::sync::{Arc,mpsc::{self,Receiver,TryRecvError}};
 
@@ -65,6 +65,11 @@ impl Setup {
     pub(super) fn proposal_text(&self,editor:&Editor)->Option<(&str,&str,bool)>{self.chat.proposal_text(editor)}
     pub(super) fn rendered_review(&self)->Option<(u64,usize,bool)>{self.chat.rendered_review}
     pub(super) fn dismiss_proposal(&mut self){self.chat.dismiss_proposal();}
+    pub(super) fn approval_id(&self,editor:&Editor)->Option<u64>{self.chat.approval_id(editor)}
+    pub(super) fn take_approved(&mut self,editor:&Editor,id:u64)->Result<(RunSource,String),String>{
+        if !self.open{return Err("Assistant is closed".into());}
+        self.chat.take_approved(editor,id)
+    }
     fn selected_launch(&self)->Option<Launch>{
         let index=self.selected?;
         let (executable,arguments)=if index<self.candidates.len(){
@@ -119,28 +124,30 @@ impl Setup {
             }
         }
     }
-    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,editor:&Editor){
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,editor:&Editor,can_edit:bool)->Option<u64>{
+        let mut approval=None;
         self.poll();
         self.chat.repaint(ctx);
         self.rendered=None;
-        if !self.open{return;}
+        if !self.open{return None;}
         if ctx.embed_viewports(){self.native=false;}
         if self.native{
             ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("cbpf-assistant"),
                 egui::ViewportBuilder::default().with_title("CBPF Assistant").with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
                 |ui,_|{
                     if ui.input(|input|input.viewport().close_requested()){self.close();return;}
-                    self.body(ui,true,editor);
+                    approval=self.body(ui,true,editor,can_edit);
                 });
         }else{
             let available=root.available_width();
-            if available<600.0&&!ctx.embed_viewports(){self.native=true;ctx.request_repaint();return;}
+            if available<600.0&&!ctx.embed_viewports(){self.native=true;ctx.request_repaint();return None;}
             let max=(available-300.0).max(180.0);
             egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
-                .size_range(180.0..=max).show(root,|ui|self.body(ui,false,editor));
+                .size_range(180.0..=max).show(root,|ui|{approval=self.body(ui,false,editor,can_edit);});
         }
+        approval
     }
-    fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor){
+    fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor,can_edit:bool)->Option<u64>{
         ui.horizontal(|ui|{
             ui.strong("Assistant");
             if ui.button("Close").clicked(){self.close();}
@@ -148,7 +155,7 @@ impl Setup {
                 self.native=!native;ui.ctx().request_repaint();
             }
         });
-        if !self.open{return;}
+        if !self.open{return None;}
         ui.small("Only explicit prompt/context · no file, terminal or CAD access granted.");
         ui.small("Local agents run with your OS permissions. This is not a sandbox.");
         if !self.busy(){
@@ -200,8 +207,9 @@ impl Setup {
         }
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());
-        let snap=self.chat.show(ui,editor);
+        let (snap,approval)=self.chat.show(ui,editor,can_edit);
         self.rendered=Some((snap,self.chat.can_submit()));
+        approval
     }
     fn show_form(&mut self,ctx:&egui::Context){
         let Some(form)=self.form.as_mut() else{return;};
