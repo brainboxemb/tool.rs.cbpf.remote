@@ -64,6 +64,9 @@ Write a report after every work session. A report records results, not intended 
 
 | [I026-01](I026-01.md) | Single-executable PR passed both OS and merged; exact Windows EXE and CI report verified |
 
+| [I026-02](I026-02.md) | Permanent DEV passed; maintainer confirmed the Windows ZIP works |
+| [I027-01](I027-01.md) | Documentation baseline merged, documentation-only DEV green |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
