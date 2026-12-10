@@ -195,13 +195,6 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert observed["design"]["bodies"] == [body["name"]]
     assert observed["native_calls"] == 1
     assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
-    table = execute("parameters.list", {"filter":"all"}, target)
-    revision = execute("document.revision", {}, target)
-    assert observed["parameter_observation"] == {**revision, "table": table}
-    expected_feedback = expected_box_feedback(geometry, table, observed["run_diagnostic"])
-    assert received == expected_feedback, (received, expected_feedback)
-    observed.update(feedback_received=received, feedback_expected=expected_feedback,
-                    feedback_peer_verified=True, feedback_parameter_observation_verified=True)
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
     assert execute("inspect.measure", {}, original) == original_geometry
@@ -577,6 +570,14 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
     for actual, expected in zip(body["bbox"]["max"], [.5, 1, 1.5], strict=True):
         assert abs(actual - expected) <= .001
     assert observed["native_calls"] == 1
+    assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
+    table = execute("parameters.list", {"filter":"all"}, target)
+    revision = execute("document.revision", {}, target)
+    assert observed["parameter_observation"] == {**revision, "table": table}
+    expected_feedback = expected_box_feedback(geometry, table, observed["run_diagnostic"])
+    assert received == expected_feedback, (received, expected_feedback)
+    observed.update(feedback_received=received, feedback_expected=expected_feedback,
+                    feedback_peer_verified=True, feedback_parameter_observation_verified=True)
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
     execute("document.activate", {"document_id": original})
