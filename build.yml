@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/82-i029-project-explorer
+branch: issue/88-i030-box-booleans
 modules: [ci, build, verification]
 tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]
