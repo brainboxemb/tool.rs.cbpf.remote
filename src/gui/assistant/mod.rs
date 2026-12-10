@@ -42,10 +42,15 @@ pub(super) struct Setup {
     message:Option<String>,
     chat:chat::Chat,
     pub(super) rendered:Option<(Arc<Snapshot>,bool)>,
+    pub(super) rendered_setup:Option<(bool,bool)>,
 }
 
 impl Setup {
     pub(super) fn open(&mut self){self.open=true;}
+    pub(super) fn set_native(&mut self,native:bool,ctx:&egui::Context){
+        self.native=native;
+        ctx.request_repaint();
+    }
     pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.clear_context();self.chat.disconnect();}
     pub(super) fn disconnect(&mut self){self.chat.disconnect();}
     pub(super) fn snapshot(&self)->Arc<Snapshot>{self.chat.snapshot()}
@@ -144,6 +149,7 @@ impl Setup {
         self.poll();
         self.chat.repaint(ctx);
         self.rendered=None;
+        self.rendered_setup=None;
         if !self.open{return None;}
         if ctx.embed_viewports(){self.native=false;}
         if self.native{
@@ -168,7 +174,7 @@ impl Setup {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                 if ui.add(egui::Button::new("×").frame_when_inactive(false).min_size(egui::vec2(20.0,20.0))).on_hover_text("Close Assistant").clicked(){self.close();}
                 if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"}).frame_when_inactive(false)).clicked(){
-                    self.native=!native;ui.ctx().request_repaint();
+                    self.set_native(!native,ui.ctx());
                 }
             });
         });
@@ -192,9 +198,10 @@ impl Setup {
                             ui.small("No available agent. Refresh or add a profile.");
                         }
                     });
-                if ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect")).clicked(){
-                    self.message=self.connect().err();
-                }
+                let connect=ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect"));
+                self.rendered_setup=Some((ui.ctx().viewport_id()!=egui::ViewportId::ROOT,
+                    connect.enabled()&&ui.clip_rect().contains_rect(connect.rect)));
+                if connect.clicked(){self.message=self.connect().err();}
             });
             if !self.busy(){
                 egui::ScrollArea::vertical().id_salt("assistant_setup").max_height((ui.available_height()-32.0).max(0.0)).show(ui,|ui|{

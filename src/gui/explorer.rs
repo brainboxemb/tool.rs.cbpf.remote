@@ -102,6 +102,7 @@ fn tree_row(ui:&mut egui::Ui,name:&str,kind:RowKind,depth:usize,open:bool,
     let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),22.0),
         if interactive{egui::Sense::click()}else{egui::Sense::hover()});
     response.widget_info(||egui::WidgetInfo::selected(egui::Role::Button,interactive,selected,name));
+    if !ui.is_rect_visible(rect){return response;}
     let painter=ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let visual=ui.visuals();
     if selected{

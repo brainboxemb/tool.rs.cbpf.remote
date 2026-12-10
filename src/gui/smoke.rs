@@ -230,7 +230,7 @@ impl Smoke {
                     let snapshot=view.assistant.snapshot();
                     if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    let before_approval=self.phase<=12||matches!(self.phase,31|32);
+                    let before_approval=self.phase<=12||matches!(self.phase,31|32|34|35);
                     let expected_source=if before_approval{ASSISTANT_SOURCE}else{PROPOSAL_A};
                     if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
                         ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
@@ -254,7 +254,18 @@ impl Smoke {
                         }
                         1 if view.assistant.rendered.is_some()=>{
                             if root.join("peer.launched").exists(){return Err("Opening panel launched agent".into());}
-                            if !self.assistant_model&&!self.capture.take(ctx,"assistant-setup-dark")?{return Ok(());}
+                            if !self.assistant_model{
+                                if view.assistant.rendered_setup!=Some((false,true)){return Err("Docked Connect is not visible".into());}
+                                if !self.capture.take(ctx,"assistant-setup-dark")?{return Ok(());}
+                                view.assistant.set_native(true,ctx);self.phase=34;
+                            }else{view.assistant.connect()?;self.phase=2;}
+                        }
+                        34 if view.assistant.rendered_setup==Some((true,true))=>{
+                            if root.join("peer.launched").exists(){return Err("Undocking launched the agent".into());}
+                            view.assistant.set_native(false,ctx);self.phase=35;
+                        }
+                        35 if view.assistant.rendered_setup==Some((false,true))=>{
+                            if root.join("peer.launched").exists(){return Err("Docking launched the agent".into());}
                             view.assistant.connect()?;self.phase=2;
                         }
                         2 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
