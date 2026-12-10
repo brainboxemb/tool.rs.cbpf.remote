@@ -1,0 +1,195 @@
+//! Explicit, bounded, read-only context for one Assistant prompt.
+//! The editor identity stays local; only selected data enters the prompt.
+use super::super::editor::{Editor, RunSource};
+use crate::assistant::MAX_PROMPT;
+use crate::reference::{Catalog, Entry};
+use serde_json::{Value, json};
+
+pub(super) const PREFIX: &str = "CBPF context (JSON):\n";
+
+struct Source {
+    capture: RunSource,
+    title: String,
+    dirty: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Draft {
+    source: Option<Source>,
+    entries: Vec<String>,
+}
+
+impl Draft {
+    pub(super) fn has_context(&self) -> bool {
+        self.source.is_some() || !self.entries.is_empty()
+    }
+
+    pub(super) fn source_info(&self) -> Option<(&str, bool)> {
+        self.source.as_ref().map(|s| (s.title.as_str(), s.dirty))
+    }
+
+    pub(super) fn entries(&self) -> &[String] { &self.entries }
+
+    pub(super) fn capture_source(&mut self, editor: &Editor) -> Result<(), String> {
+        if editor.text().len() > MAX_PROMPT {
+            return Err("Source exceeds the 16 KiB Assistant text limit.".into());
+        }
+        let (title, _, dirty) = editor.tab_details(editor.active_id()).ok_or("Source tab unavailable")?;
+        let source = Source { capture: editor.capture_source(), title, dirty };
+        let previous = self.source.replace(source);
+        if let Err(error) = self.encode("") {
+            self.source = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn remove_source(&mut self) { self.source = None; }
+
+    pub(super) fn add_reference(&mut self, id: &str) -> Result<(), String> {
+        let catalog = Catalog::load()?;
+        catalog.detail(id).ok_or("Unknown CBPF API entry")?;
+        if self.entries.iter().any(|entry| entry == id) { return Ok(()); }
+        self.entries.push(id.to_owned());
+        if let Err(error) = self.encode("") {
+            self.entries.pop();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn remove_reference(&mut self, index: usize) {
+        if index < self.entries.len() { self.entries.remove(index); }
+    }
+
+    pub(super) fn compose(&self, question: &str, editor: &Editor) -> Result<String, String> {
+        if self.source.as_ref().is_some_and(|s| !editor.matches_run(&s.capture)) {
+            return Err("Captured source no longer matches the active tab. Recapture or remove it.".into());
+        }
+        self.encode(question)
+    }
+
+    fn encode(&self, question: &str) -> Result<String, String> {
+        if question.len() > MAX_PROMPT { return Err("Question exceeds the 16 KiB text limit.".into()); }
+        if !self.has_context() { return Ok(question.to_owned()); }
+        let mut payload = json!({"question": question});
+        if let Some(source) = &self.source {
+            payload["source"] = json!(source.capture.text());
+        }
+        if !self.entries.is_empty() {
+            let catalog = Catalog::load()?;
+            let entries = self.entries.iter().map(|id| {
+                catalog.detail(id).map(documented_entry).ok_or("Selected CBPF API entry unavailable")
+            }).collect::<Result<Vec<_>, _>>()?;
+            payload["cbpf_reference"] = json!({"revision": catalog.revision, "entries": entries});
+        }
+        let text = format!("{PREFIX}{payload}");
+        if text.len() > MAX_PROMPT {
+            return Err("Selected context and question exceed the 16 KiB text limit. Remove context or shorten the question.".into());
+        }
+        Ok(text)
+    }
+}
+
+/// Derive the public documentation from the same verified entry as the API browser.
+/// Do not include implementation or verification metadata.
+fn documented_entry(entry: &Entry) -> Value {
+    let mut result = json!({"id": entry.id, "name": entry.name, "syntax": entry.syntax, "summary": entry.summary});
+    let fields = if entry.geometry {
+        &["description", "fields", "members", "values", "usage", "examples"][..]
+    } else {
+        &["description", "parameters", "returns", "return_description", "usage", "examples"][..]
+    };
+    for key in fields {
+        if let Some(value) = entry.detail.get(*key) { result[*key] = value.clone(); }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(text: &str) -> Value {
+        serde_json::from_str(text.strip_prefix(PREFIX).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn chat_only_does_not_share_editor_text() {
+        let mut editor = Editor::default();
+        editor.set_text("private source".into());
+        assert_eq!(Draft::default().compose("  chat\n", &editor).unwrap(), "  chat\n");
+    }
+
+    #[test]
+    fn source_snapshot_is_exact_and_bound_to_active_tab() {
+        let mut editor = Editor::default();
+        let original = editor.active_id();
+        let source = "model = Box(\n# \"é\" `\n";
+        editor.set_text(source.into());
+        let mut draft = Draft::default();
+        draft.capture_source(&editor).unwrap();
+        assert_eq!(payload(&draft.compose("question", &editor).unwrap()),
+            json!({"question":"question","source":source}));
+        assert_eq!(draft.source_info(), Some(("Untitled 1", true)));
+        editor.new_buffer().unwrap();
+        assert!(draft.compose("question", &editor).is_err());
+        editor.select(original).unwrap();
+        assert!(draft.compose("question", &editor).is_ok());
+        editor.set_text("changed".into());
+        assert!(draft.compose("question", &editor).is_err());
+        editor.set_text(source.into());
+        assert!(draft.compose("question", &editor).is_ok());
+        editor.close_tab(original, true).unwrap();
+        assert!(draft.compose("question", &editor).is_err());
+        draft.remove_source();
+        assert_eq!(draft.compose("question", &editor).unwrap(), "question");
+    }
+
+    #[test]
+    fn oversized_context_is_not_truncated_or_retained() {
+        let mut editor = Editor::default();
+        editor.set_text("original".into());
+        let mut draft = Draft::default();
+        draft.capture_source(&editor).unwrap();
+        editor.set_text("x".repeat(MAX_PROMPT));
+        assert!(draft.capture_source(&editor).is_err());
+        editor.set_text("original".into());
+        assert!(draft.compose(&"x".repeat(MAX_PROMPT), &editor).is_err());
+        assert_eq!(payload(&draft.compose("ok", &editor).unwrap())["source"], "original");
+    }
+
+    #[test]
+    fn documented_entry_omits_internal_metadata() {
+        let entry = Entry { id:"example".into(), name:"Example".into(), syntax:"Example()".into(),
+            summary:"summary".into(), categories:vec![], geometry:false,
+            detail:json!({"description":"description","parameters":[],"examples":[{"code":"Example()"}],
+                "implementation":"internal","evidence":"internal"}) };
+        assert_eq!(documented_entry(&entry), json!({"id":"example","name":"Example","syntax":"Example()",
+            "summary":"summary","description":"description","parameters":[],"examples":[{"code":"Example()"}]}));
+    }
+
+    #[test]
+    fn selected_reference_uses_only_verified_catalog() {
+        let editor = Editor::default();
+        let mut draft = Draft::default();
+        if option_env!("CBPF_REFERENCE_REVISION").is_none() {
+            assert!(draft.add_reference("primitives3d.box").is_err());
+            assert!(!draft.has_context());
+            return;
+        }
+        let catalog = Catalog::load().unwrap();
+        draft.add_reference("primitives3d.box").unwrap();
+        draft.add_reference("primitives3d.box").unwrap();
+        assert!(draft.add_reference("unknown").is_err());
+        let actual = payload(&draft.compose("box question", &editor).unwrap());
+        assert_eq!(actual["cbpf_reference"]["revision"], catalog.revision);
+        let entries = actual["cbpf_reference"]["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["id"], "primitives3d.box");
+        assert_eq!(entries[0]["syntax"], catalog.detail("primitives3d.box").unwrap().syntax);
+        assert!(actual.get("source").is_none());
+        draft.remove_reference(0);
+        assert_eq!(draft.compose("box question", &editor).unwrap(), "box question");
+    }
+}
