@@ -56,7 +56,7 @@ def verify_tests(folder: Path, checkout: str, application: Path, source: Path) -
                CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve()), CBPF_TEST_SOURCE=str(source.resolve()))
     log_path = EVIDENCE / "cross-rust-test-output.txt"
     observed = []
-    with log_path.open("wb") as stream:
+    with log_path.open("wb") as stream, (EVIDENCE / "rust-test-output.txt").open("wb") as app_log:
         for row, path in tests:
             group, target = row["group"], row["target"]
             # The independent execution crate uses serial tests; its source-only
@@ -71,11 +71,15 @@ def verify_tests(folder: Path, checkout: str, application: Path, source: Path) -
                                       [str(path), *arguments], capture_output=True,
                                       env=env, cwd=root, timeout=180)
                 except Exception as error:
-                    stream.write(getattr(error, "stdout", None) or b"")
-                    stream.write(getattr(error, "stderr", None) or b"")
+                    failure = (getattr(error, "stdout", None) or b"") + (getattr(error, "stderr", None) or b"")
+                    stream.write(failure)
+                    if group == "application":
+                        app_log.write(failure)
                     raise
-                stream.write(output.stdout)
-                stream.write(output.stderr)
+                output_bytes = output.stdout + output.stderr
+                stream.write(output_bytes)
+                if group == "application":
+                    app_log.write(output_bytes)
                 summary = re.findall(rb"test result: ok\. (\d+) passed; 0 failed; (\d+) ignored;", output.stdout)
                 if len(summary) != 1:
                     raise ValueError("Missing or unexpected Rust test summary")
@@ -90,3 +94,4 @@ def verify_tests(folder: Path, checkout: str, application: Path, source: Path) -
     if digest(application) != before:
         raise ValueError("Rust tests changed the candidate application")
     (EVIDENCE / "cross-rust-tests.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
+    (EVIDENCE / "test-binary.json").write_text(json.dumps({"sha256": before, "unchanged": True}), encoding="utf-8")

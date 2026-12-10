@@ -176,6 +176,16 @@ def main():
             verify_package_dependencies(package_settings(package), name=f"cross-windows-{name}", target=TARGET)
         if args.ci:
             subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "src/main.rs", "crates"], check=True)
+        identity_path = EVIDENCE / "cross-windows/identity.json"
+        identity = json.loads(identity_path.read_text(encoding="utf-8"))
+        graphs = {}
+        for name, file in (("application", "cross-windows-cargo-tree.txt"),
+                           ("transport", "cross-windows-transport-cargo-tree.txt"),
+                           ("execution", "cross-windows-execution-cargo-tree.txt")):
+            with (EVIDENCE / file).open("rb") as stream:
+                graphs[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        identity["dependency_graphs"] = graphs
+        write_json("cross-windows/identity.json", identity)
 
     def verify_transport():
         record_rustc()
@@ -237,8 +247,31 @@ def main():
         from cbpf_remote_verification.cross_candidate import verify_candidate
         if resolved["module_tests"]:
             unit()
-        verify_candidate(Path("cross-candidate"), Path("cross-tests"), head,
-                         get_source(), dependencies, args.ci)
+        candidate = verify_candidate(Path("cross-candidate"), Path("cross-tests"), head,
+                                     get_source(), dependencies, args.ci)
+        # Reuse the normal executable-specific report, based on the actual
+        # relocated checks. The build entry describes the verified Linux artifact,
+        # not a Windows compilation. Failed checks raise before this point.
+        methods = {
+            "build": "Verified exact Linux cross-built product",
+            "test": "Relocated application Rust harnesses and CLI",
+            "transport": "Relocated independent transport harness",
+            "execution": "Relocated independent execution harnesses",
+            "cbpf-source": "Relocated explicitly selected CBPF-source harness",
+            "gui": "Actual Windows workbench",
+            "control": "Actual Windows SolidCraft",
+            "cross-windows": "Exact candidate and all relocated harnesses verified",
+        }
+        results = {task: ({"status": "passed", "method": methods[task]}
+                          if task in methods else {"status": "skipped"})
+                   for task in config["tasks"]}
+        results["module_tests"] = {"status": "passed" if resolved["module_tests"] else "skipped"}
+        plan["cross_build_identity"] = candidate["build_identity"]
+        plan["product_compiled_on_runtime_host"] = False
+        write_json("task-results.json", results)
+        write_json("build-plan.json", plan)
+        if not generate(EVIDENCE, plan, results)["automated_acceptance"]:
+            raise SystemExit(1)
         return
     with resources:
         results = execute(tasks, config["tasks"], runners,

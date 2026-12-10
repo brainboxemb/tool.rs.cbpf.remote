@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import platform
+import re
 import subprocess
 
 from cbpf_remote_build.build import EVIDENCE, measured
@@ -28,6 +29,11 @@ def candidate_identity(folder: Path, checkout: str, cbpf_revision: str) -> tuple
             or identity.get("cbpf_revision") != cbpf_revision
             or identity.get("runtime_verified") is not False):
         raise ValueError("Cross-build identity does not match the current checkout")
+    graphs = identity.get("dependency_graphs")
+    if (identity.get("test_harnesses_compiled") is not True
+            or not isinstance(graphs, dict) or set(graphs) != {"application", "transport", "execution"}
+            or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value) for value in graphs.values())):
+        raise ValueError("Cross-build test or target dependency graph evidence missing")
     observed = pe_identity(binary)
     if observed != identity.get("first_build") or observed != identity.get("unchanged_build"):
         raise ValueError("Cross-build executable identity mismatch")
@@ -35,7 +41,7 @@ def candidate_identity(folder: Path, checkout: str, cbpf_revision: str) -> tuple
 
 
 def verify_candidate(folder: Path, tests: Path, checkout: str, source: Path,
-                     dependencies: dict, ci: bool) -> None:
+                     dependencies: dict, ci: bool) -> dict:
     if platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Runtime experiment requires actual x64 Windows")
     EVIDENCE.mkdir(exist_ok=True)
@@ -53,7 +59,8 @@ def verify_candidate(folder: Path, tests: Path, checkout: str, source: Path,
     result = {"schema": 1, "status": "incomplete", "checkout_sha": checkout,
               "cbpf_revision": revision, "target": TARGET, "host": platform.platform(),
               "executable": expected, "compiled_on": identity["host"],
-              "product_rebuilt": False, "rust_tests_verified": False}
+              "product_rebuilt": False, "rust_tests_verified": False,
+              "build_identity": identity}
     def save():
         result_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     save()
@@ -90,4 +97,6 @@ def verify_candidate(folder: Path, tests: Path, checkout: str, source: Path,
         raise ValueError("Runtime checks are not bound to the exact candidate bytes")
     result["control"] = "passed"
     result["status"] = "runtime-verified"
+    (EVIDENCE / "final-binary.json").write_text(json.dumps({"sha256": expected["sha256"]}), encoding="utf-8")
     save()
+    return result

@@ -28,6 +28,8 @@ class CrossCandidateTests(unittest.TestCase):
         self.identity = {"schema": 1, "status": "compiled", "target": TARGET,
                          "profile": "dev", "host": "Linux-test", "checkout_sha": "a"*40,
                          "cbpf_revision": "b"*40, "runtime_verified": False,
+                         "test_harnesses_compiled": True,
+                         "dependency_graphs": {name: "c"*64 for name in ("application","transport","execution")},
                          "first_build": observed, "unchanged_build": observed}
         self.write()
 
@@ -48,6 +50,14 @@ class CrossCandidateTests(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 self.write(**overrides)
                 with self.assertRaisesRegex(ValueError, "identity"):
+                    self.check()
+
+    def test_missing_harness_or_dependency_evidence_rejected(self):
+        for overrides in ({"test_harnesses_compiled": False}, {"dependency_graphs": {}},
+                          {"dependency_graphs": {"application": "not-a-hash"}}):
+            with self.subTest(overrides=overrides):
+                self.write(**overrides)
+                with self.assertRaisesRegex(ValueError, "evidence"):
                     self.check()
 
     def test_modified_bytes_rejected_even_with_valid_pe(self):
