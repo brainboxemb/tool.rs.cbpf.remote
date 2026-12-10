@@ -124,6 +124,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I040-01](I040-01.md) | Shared Linux package setup; PR and permanent DEV passed |
 
+| [I043-01](I043-01.md) | Sandbox/document interface design merged; documentation-only DEV green; implementation pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
