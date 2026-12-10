@@ -23,6 +23,10 @@ def sha256(path: Path) -> str:
 
 
 @contextmanager
+def gui_settings(mesa: dict) -> dict:
+    return {"linux": {"packages": ["libxkbcommon-x11-0"]}, "windows": mesa}
+
+
 def prepare_gui(settings: dict, binary: Path, ci: bool):
     """Prepare one executable/driver copy shared by GUI checks."""
     with tempfile.TemporaryDirectory(prefix="cbpf-gui-") as directory:

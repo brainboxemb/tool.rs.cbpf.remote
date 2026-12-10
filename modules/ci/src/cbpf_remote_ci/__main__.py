@@ -15,11 +15,11 @@ from pathlib import Path
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
-from cbpf_remote_verification.package import verify_package
+from cbpf_remote_verification.package import transport
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
-from cbpf_remote_verification.control import control
+from cbpf_remote_verification.control import control, control_settings
 from .event import hosted_context
-from cbpf_remote_verification.gui import gui, prepare_gui
+from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
 
 
@@ -143,7 +143,9 @@ def main():
             raise ValueError("Runner environment does not match the hosted plan")
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
-    settings = config["actions"]
+    dependencies = config["dependencies"]
+    gui_config = gui_settings(dependencies["mesa"])
+    control_config = control_settings(dependencies["solidcraft"])
 
     def record_rustc():
         if "rustc" not in plan:
@@ -153,15 +155,15 @@ def main():
     def compile_product():
         record_rustc()
         get_source()
-        build(settings["build"], "performance" in tasks)
+        build("performance" in tasks)
 
     def verify_transport():
         record_rustc()
-        verify_package(settings["transport"], args.ci, name="transport", source="crates/control")
+        transport(args.ci)
 
     def verify_execution():
         record_rustc()
-        execution(settings["execution"], args.ci)
+        execution(args.ci)
 
     # The pinned Git submodule is the same source used by the linked product and reference tests.
     resources = ExitStack()
@@ -169,7 +171,7 @@ def main():
 
     def get_source():
         source = Path("vendor/cbpf").resolve()
-        expected = settings["cbpf-source"]["revision"]
+        expected = dependencies["cbpf"]["revision"]
         actual = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
         if actual != expected or not (source / "src/cbpf/__init__.py").is_file():
             raise ValueError("Initialize the exact pinned CBPF submodule before building or testing")
@@ -180,24 +182,24 @@ def main():
     def get_gui():
         nonlocal prepared_gui
         if prepared_gui is None:
-            prepared_gui = resources.enter_context(prepare_gui(settings["gui"], binary, args.ci))
+            prepared_gui = resources.enter_context(prepare_gui(gui_config, binary, args.ci))
         return prepared_gui
 
     def verify_cbpf_source():
         record_rustc()
-        cbpf_source(settings["cbpf-source"], args.ci, get_source())
+        cbpf_source(dependencies["cbpf"], args.ci, get_source())
 
     runners = {
         "build": compile_product,
-        "test": lambda: test(settings["test"], binary, args.ci),
+        "test": lambda: test(binary, args.ci),
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
-        "gui": lambda: gui(settings["gui"], binary, args.ci, get_gui()),
-        "control": lambda: control(settings["control"], binary, args.ci, get_source(),
+        "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
+        "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   rustpython_revision=settings["cbpf-source"]["rustpython_revision"]),
-        "performance": lambda: performance(settings["performance"]),
+                                   rustpython_revision=dependencies["rustpython"]["revision"]),
+        "performance": performance,
     }
     def unit():
         failed = []

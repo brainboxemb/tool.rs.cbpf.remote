@@ -15,12 +15,10 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(target_directory(), Path("target"))
 
     def test_ordinary_build_is_one_command(self):
-        settings = {"command": ["cargo", "build", "--locked"],
-                    "timed_command": ["cargo", "build", "--locked", "--timings"]}
         with patch("cbpf_remote_build.build.cargo_command") as measured:
-            build(settings)
+            build()
         measured.assert_called_once()
-        self.assertEqual(measured.call_args.args[1], settings["command"])
+        self.assertEqual(measured.call_args.args[1], ["cargo", "build", "--locked"])
 
     def test_compiler_evidence_separates_external_and_workspace(self):
         import json
@@ -49,7 +47,7 @@ class BuildTests(unittest.TestCase):
                 source.write_bytes(original)
                 with patch("cbpf_remote_build.build.cargo_command", side_effect=[None, ValueError("rebuild failed")]):
                     with self.assertRaisesRegex(ValueError, "rebuild failed"):
-                        performance({"command": ["cargo", "build"]})
+                        performance()
                 self.assertEqual(source.read_bytes(), original)
             finally:
                 os.chdir(previous)

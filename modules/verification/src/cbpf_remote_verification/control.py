@@ -594,6 +594,12 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
             raise
 
 
+def control_settings(solidcraft: dict) -> dict:
+    return {**solidcraft, "linux": {**solidcraft["linux"], "packages": [
+        "libgtk-3-0t64", "libdbus-1-3", "xvfb", "xauth", "libxkbcommon-x11-0", "mesa-vulkan-drivers",
+    ]}}
+
+
 def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
             gui_binary: Path | None = None, *, rustpython_revision: str) -> None:
     """Verify the exact application by itself, not a package with a runtime."""

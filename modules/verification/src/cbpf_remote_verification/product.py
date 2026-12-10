@@ -14,13 +14,14 @@ def package_names(tree: str) -> set[str]:
     return {re.sub(r" \(\*\)$", "", line) for line in tree.splitlines() if line.strip()}
 
 
-def test(settings: dict, binary: Path, ci: bool) -> None:
+def test(binary: Path, ci: bool) -> None:
+    excluded_packages = ("wgpu", "wasmtime", "cranelift", "forge-wasmtime-probe")
     def digest():
         with binary.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
     before = digest()
     # The helper retains the human test log under the existing report filename.
-    cargo_command("Tests", settings["command"], "rust-test",
+    cargo_command("Tests", ["cargo", "test", "--locked"], "rust-test",
                   env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())))
     after = digest()
     if before != after:
@@ -39,7 +40,7 @@ def test(settings: dict, binary: Path, ci: bool) -> None:
     for package in packages:
         name = package.split()[0]
         if any(name == prefix or name.startswith(prefix + "-")
-               for prefix in settings["excluded_packages"]):
+               for prefix in excluded_packages):
             raise ValueError(f"Unexpected active dependency: {name}")
     if ci:
         subprocess.run(["git", "diff", "--exit-code", "--", "Cargo.lock", "src/main.rs"], check=True)
