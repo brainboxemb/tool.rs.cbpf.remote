@@ -109,7 +109,7 @@ def main():
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
-        # One-time exact-branch candidate lock resolution. Never merge this bootstrap.
+        # Temporary Linux-only guest qualification scope; remove before merging.
         if args.ci and branch == "issue/153-i052-wasm-validation":
             resolved.update(tasks=["execution"], platforms=["linux"], prepared_image="")
         tasks = resolved["tasks"]
@@ -170,8 +170,6 @@ def main():
     def verify_execution():
         record_rustc()
         if args.ci and branch == "issue/153-i052-wasm-validation":
-            measured("Resolve candidate workspace lock", ["cargo", "update", "--workspace"])
-            shutil.copyfile("Cargo.lock", EVIDENCE / "candidate-Cargo.lock")
             wasm_validation(get_source(), dependencies["cbpf"]["revision"])
             return
         execution(args.ci)
