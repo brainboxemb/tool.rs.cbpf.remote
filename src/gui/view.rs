@@ -216,7 +216,7 @@ impl View {
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
         let ctx = root.ctx().clone();
         if !self.theme_ready { theme::apply(&ctx, self.dark); self.theme_ready = true; }
-        self.rendered_themes |= if ctx.style().visuals.dark_mode { 2 } else { 1 };
+        self.rendered_themes |= if ctx.global_style().visuals.dark_mode { 2 } else { 1 };
         if let Some(trace) = client.trace().snapshot() { self.dock.trace = trace; }
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
             && (self.editor.any_dirty() || client.pending()) {

@@ -48,7 +48,7 @@ policy:
       tasks: [transport, execution, cbpf-source]
       platforms: [linux, windows]
       module_tests: true
-    - paths: [modules/verification/src/cbpf_remote_verification/gui.py]
+    - paths: [modules/verification/src/cbpf_remote_verification/gui.py, modules/verification/src/cbpf_remote_verification/clipboard.py]
       tasks: [build, gui]
       platforms: [linux, windows]
       module_tests: true

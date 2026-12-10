@@ -45,9 +45,16 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
 
     if module_tests:
         run("module_tests", module_tests)
-    for task in tasks:
+    # The performance task edits and rebuilds source. Complete the restored
+    # build before testing the final executable, not after its qualification.
+    ordered = list(tasks)
+    if "performance" in ordered and "build" in ordered:
+        ordered.remove("performance")
+        ordered.insert(ordered.index("build") + 1, "performance")
+    for task in ordered:
         if (results["module_tests"]["status"] == "failed"
-                or (task in APP_DEPENDENT_TASKS and results["build"]["status"] != "passed")):
+                or (task in APP_DEPENDENT_TASKS and results["build"]["status"] != "passed")
+                or (task in ("test", "gui", "control") and results.get("performance", {}).get("status") == "failed")):
             results[task] = {"status": "blocked", "reason": "prerequisite failed"}
             on_result(results)
         else:
