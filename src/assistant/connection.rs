@@ -2,7 +2,7 @@
 //! The selected agent executes with the owner's OS permissions.
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
-use super::{ConfigStatus, Event, Phase, Session, wire::ConfigOption};
+use super::{ConfigStatus, Error, Event, Phase, Session, wire::ConfigOption};
 use super::transport::{Limits, Peer, strict_json::strict_json};
 use std::{cell::RefCell,path::PathBuf};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, SyncSender, TryRecvError}};
@@ -175,7 +175,7 @@ fn run(launch:Launch,rx:mpsc::Receiver<(u64,Command)>,stop:&AtomicBool,
         .env_remove("FORGE_REMOTE_CONTROL_PORT")
         .env_remove("FORGE_REMOTE_MCP_TOKEN")
         .env_remove("SOLIDCRAFT_CONTROL_DIR");
-    let limits=Limits{request:32*1024,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
+    let limits=Limits{request:super::MAX_REQUEST,reply:64*1024,total_in:2*1024*1024,total_out:16*1024*1024,
         stderr:1024*1024,requests:512,frames:8192,call:WRITE,run:LIFETIME,cleanup:Duration::from_secs(3)};
     let mut peer=Peer::launch_streaming(command,limits).map_err(|e|format!("Agent launch failed: {e:?}"))?;
     let result=conversation(&mut peer,cwd_text,rx,stop,shared,state);
@@ -202,6 +202,7 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
         match rx.try_recv(){
             Ok((id,command))=>{
                 let mut accepted=true;
+                let mut rejection=None;
                 match command{
                     Command::Prompt(text)=>{
                         match session.prompt(&text){
@@ -211,6 +212,7 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
                                 state.turns.push(Turn{user:text,events:Vec::new(),started:Instant::now(),finished:None});
                                 deadline=Some(Instant::now()+TURN);
                             }
+                            Err(Error::Limit)=>{accepted=false;rejection=Some("Prompt exceeds the 16 KiB text or 32 KiB serialized request limit.");}
                             Err(_)=>{accepted=false;}
                         }
                     }
@@ -224,7 +226,7 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
                     },
                 }
                 state.acknowledged=Some((id,accepted));
-                state.error=if accepted{None}else{Some("Command not accepted in this session or exceeds its limits.".into())};
+                state.error=if accepted{None}else{Some(rejection.unwrap_or("Command not accepted in this session or exceeds its limits.").into())};
                 sync(state,&session);publish(shared,state);
             }
             Err(TryRecvError::Disconnected)=>return Ok(()),
