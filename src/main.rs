@@ -3,6 +3,7 @@
 mod cli;
 mod connection;
 mod gui;
+mod explorer;
 mod model_run;
 mod verification;
 
