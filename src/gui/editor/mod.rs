@@ -99,11 +99,13 @@ mod tests {
             crate::gui::theme::apply(&ctx, dark);
             let mut editor = Editor::default();
             editor.set_text(source.into());
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.set_max_width(360.0);
                 ui.set_max_height(300.0);
                 editor.draw_source(ui);
             });
+            // No renderer is attached to this layout test.
+            output.textures_delta.clear();
             let mut texts = Vec::new();
             for shape in &output.shapes { collect(&shape.shape, &mut texts); }
             let (_, rows) = texts.iter().find(|(text, _)| text == source)
