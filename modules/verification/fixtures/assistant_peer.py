@@ -59,7 +59,13 @@ def main():
     cwd=Path(new["params"]["cwd"])
     assert cwd.is_absolute() and cwd.samefile(expected), (str(cwd), str(expected))
     assert new["params"]["mcpServers"] == []
-    assert set(new["params"]) == {"cwd", "mcpServers"}
+    assert set(new["params"]) == {"cwd", "mcpServers", "systemPrompt"}
+    role=new["params"]["systemPrompt"]
+    assert role["mode"]=="append" and len(role["content"])==1
+    assert role["content"][0]["type"]=="text"
+    note=role["content"][0]["text"]
+    assert all(phrase in note for phrase in ("ForgeScript","CBPF modeling API","no model_create","Do not use shell commands","isolated WASM execution is not yet available"))
+    assert "private source" not in note
     reply(new,{"sessionId":"fixture","configOptions":options("fast")})
     if path.with_suffix(".feedback").is_file():
         prompt=read()

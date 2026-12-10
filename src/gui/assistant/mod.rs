@@ -179,8 +179,8 @@ impl Setup {
             });
         });
         if !self.open{return None;}
-        ui.small("Local agents retain OS permissions; not sandboxed.").on_hover_text(
-            "Remote shares only explicitly selected prompt and context. It grants no filesystem, terminal or CAD access. The external agent retains your ordinary OS permissions.");
+        ui.small("Chat preview · no document tools · not sandboxed.").on_hover_text(
+            "Remote supplies ForgeScript guidance and explicitly selected context. It does not grant filesystem, terminal or CAD tools. The external agent retains your ordinary OS permissions and may have its own tools. Guidance is not containment.");
         if !self.busy(){
             // The connection action stays outside all optional scrolling settings.
             ui.horizontal_wrapped(|ui|{

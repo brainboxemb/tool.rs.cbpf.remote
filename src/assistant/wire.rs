@@ -151,3 +151,8 @@ pub fn set_config_option_params(session:&str,id:&str,value:&str)->Value {
     json!({"sessionId":session,"configId":id,"value":value})
 }
 
+
+/// Use the same advertised capability as the previous Forge Remote.
+pub fn supports_system_prompt(result:&Value)->bool{
+    result.pointer("/agentCapabilities/sessionCapabilities/systemPrompt").is_some_and(|v|!v.is_null())
+}
