@@ -109,6 +109,10 @@ Linux is the ordinary development platform. The existing Rust mock TCP servers v
 
 Windows-specific source, tooling/dependency changes, unknown change evidence, stable promotion and manual full runs add Windows. A lightweight Linux planner resolves the exact checkout/event into the runner matrix. A documentation-only event completes on the planner with no further runner. Each selected runner recomputes and compares its scope to the planner output. Local commands use the current host only.
 
+### I046 cross-build experiment
+
+An explicit temporary branch may select `cross-windows`. The build module acquires a checksum-pinned cargo-xwin and cross-builds the actual Windows MSVC application on the existing Linux runner using locked Cargo. It records the PE identity and an unchanged build; it does not change ordinary required tasks or stable acceptance. When the experimental run passes, a Windows-only runtime job downloads the exact candidate artifact from the same run and verifies its checkout, target and bytes before and after the existing CLI, GUI and real SolidCraft checks. This job does not compile. The original Windows build remains for the one-time equivalence proof. Cross-built Rust test execution, SDK/CRT pinning, license review and permanent runner policy remain separate acceptance gates. No product dependency or prepared-image SDK is added by the experiment.
+
 ## 4. Local and hosted execution
 
 From the repository root:
