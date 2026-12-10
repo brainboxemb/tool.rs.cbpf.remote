@@ -155,6 +155,7 @@ impl Client {
         }
         self.pending = None;
         self.state = match &event.outcome {
+            Outcome::ModelExecuted(result) if result.parameters.is_err() => State::Failed,
             Outcome::Connected(_) | Outcome::Checked(_) | Outcome::BoxCreated(_) | Outcome::ModelExecuted(_) => State::Connected,
             Outcome::Disconnected => State::Disconnected,
             Outcome::Failed(_) | Outcome::BoxFailed(_) => State::Failed,
@@ -382,7 +383,8 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 Outcome::Disconnected
             }
         };
-        if matches!(&outcome, Outcome::Failed(_) | Outcome::BoxFailed(_)) {
+        if matches!(&outcome, Outcome::Failed(_) | Outcome::BoxFailed(_))
+            || matches!(&outcome, Outcome::ModelExecuted(result) if result.parameters.is_err()) {
             connection.take();
         }
         if running(stop).is_err() || events.send(Event { id, outcome }).is_err() {

@@ -150,3 +150,16 @@ fn failure_text_distinguishes_source_failure_from_partial_document() {
     assert!(format_run_failure("Runtime", diagnostic, None, true).contains("partial new tab"));
     assert!(format_run_failure("Runtime", diagnostic, Some("new-tab"), true).contains("CAD document new-tab"));
 }
+
+#[test]
+fn parameter_read_targets_generated_document_and_checks_revision() {
+    let (port, worker) = server(|mut stream| {
+        request(&mut stream, "document.revision", Some("new-tab"), json!({"document_id":"new-tab","revision":1}));
+        request(&mut stream, "parameters.list", Some("new-tab"), json!({"count":0,"parameters":[],"cycles":[]}));
+        request(&mut stream, "document.revision", Some("new-tab"), json!({"document_id":"new-tab","revision":2}));
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    let result = read_parameters(&mut client, "new-tab", Instant::now()+Duration::from_secs(5), &AtomicBool::new(false));
+    assert!(result.unwrap_err().contains("revision changed"));
+    worker.join().unwrap();
+}

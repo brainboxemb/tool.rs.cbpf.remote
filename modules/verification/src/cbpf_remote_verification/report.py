@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier == "UI-006":
+        return "I031"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -250,6 +252,15 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                                        "previous_documents_preserved", "new_tab_active")) and
          geometry_matches(gui, 18000, [-22.5,-20,20], [22.5,20,30], .001, .001),
          "gui-model-check.json", "control")
+    parameter_gui = read("gui-parameter-check.json")
+    case("UI-006", "Confirmed parameter table matches independently inspected generated document; actual window renders five named rows in both themes; pending edit and revert do not modify the source or CAD.",
+         parameter_gui, parameter_gui.get("parameter_observation_verified") is True
+         and parameter_gui.get("parameter_draft_verified") is True
+         and parameter_gui.get("parameter_rows_rendered") == 5 and parameter_gui.get("parameter_themes_rendered") == 3
+         and all(parameter_gui.get(k) is True for k in ("source_file_unchanged","previous_documents_preserved","new_tab_active"))
+         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
+         and all(models.get(name,{}).get("parameter_observation_verified") is True for name in ("parameter_box","flex_bench_dog")),
+         "gui-parameter-check.json / representative-models.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
     smoke_error = root / "gui-error.txt"

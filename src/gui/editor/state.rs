@@ -172,6 +172,11 @@ impl Editor {
         Ok((input, RunSource { id: tab.id, label, path: tab.path.clone(), text: tab.text.clone() }))
     }
 
+    pub(in crate::gui) fn matches_run(&self, source: &RunSource) -> bool {
+        let tab = self.current();
+        tab.id == source.id && tab.path == source.path && tab.text == source.text
+    }
+
     pub(in crate::gui) fn run_description(&self, source: &RunSource) -> String {
         let suffix = match self.tabs.iter().find(|tab| tab.id == source.id) {
             None => " (source tab closed)",
