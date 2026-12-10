@@ -103,6 +103,8 @@ pub fn run_model_once(config: Config, input: ModelInput) -> io::Result<Value> {
             "diagnostic": result.execution.diagnostic,
             "execution_ms": result.execution.elapsed.as_secs_f64() * 1000.0,
             "measurement": result.measurement,
+            "parameter_observation": result.parameters.as_ref().ok().map(|snapshot| snapshot.observation()),
+            "parameter_error": result.parameters.as_ref().err(),
             "native_calls": result.native_calls,
             "native_ms": result.native_duration.as_secs_f64() * 1000.0,
             "total_ms": result.elapsed.as_secs_f64() * 1000.0,

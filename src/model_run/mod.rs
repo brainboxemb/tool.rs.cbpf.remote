@@ -10,7 +10,8 @@ mod tests;
 use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_linked_model};
 use document::{NewDocument, command};
-use serde_json::Value;
+use serde_json::{Value, json};
+use crate::parameters::Snapshot;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,7 @@ pub struct ModelResult {
     pub document_id: String,
     pub execution: RunResult,
     pub measurement: Value,
+    pub parameters: Result<Snapshot, String>,
     pub native_calls: usize,
     pub native_duration: Duration,
     pub elapsed: Duration,
@@ -70,8 +72,9 @@ pub fn execute(
     }
     let measurement = target.finish(client, deadline, stop)
         .map_err(|error| format!("Model inspection (document: {}): {error}", target.id))?;
+    let parameters = read_parameters(client, &target.id, deadline, stop);
     Ok(ModelResult {
-        document_id: target.id, execution, measurement, native_calls, native_duration,
+        document_id: target.id, execution, measurement, parameters, native_calls, native_duration,
         elapsed: started.elapsed(),
     })
 }
@@ -83,4 +86,12 @@ fn format_run_failure(kind: &str, diagnostic: &str, document: Option<&str>, crea
         (None, false) => "No CAD document was created.".into(),
     };
     format!("Model execution {kind}: {status}\n{diagnostic}")
+}
+
+fn read_parameters(client: &mut Connection, document: &str, deadline: Instant, stop: &AtomicBool)
+    -> Result<Snapshot, String> {
+    let before = command(client, "document.revision", json!({}), Some(document), deadline, stop, false)?;
+    let table = command(client, "parameters.list", json!({"filter":"all"}), Some(document), deadline, stop, false)?;
+    let after = command(client, "document.revision", json!({}), Some(document), deadline, stop, false)?;
+    Snapshot::from_observation(document, &before, table, &after)
 }

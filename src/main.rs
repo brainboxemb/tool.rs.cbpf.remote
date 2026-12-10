@@ -6,6 +6,7 @@ mod gui;
 mod explorer;
 mod project;
 mod model_run;
+mod parameters;
 mod verification;
 
 use std::path::PathBuf;
