@@ -90,80 +90,63 @@ fn lost_native_write_reports_uncertainty_without_retry() {
 }
 
 #[test]
-fn rejects_document_and_unsupported_commands_before_transport() {
-    assert!(validate_native("solid.box", &json!({"operation":"new","length":4}), &[]).is_ok());
-    for name in ["file.new", "document.activate", "parameters.add", "solid.cone"] {
-        assert!(validate_native(name, &json!({}), &[]).is_err());
-    }
-    for params in [json!({"operation":"cut"}), json!({"operation":"new","document":"original"}), json!([])] {
-        assert!(validate_native("solid.box", &params, &[]).is_err());
-    }
-}
-
-#[test]
-fn accepts_qualified_primitive_requests_without_translation() {
-    for (name, params) in [
-        ("solid.box", json!({"length":60,"width":40,"height":10,"corner":[-30,-20,20],
-                             "operation":"new","body_name":"Box"})),
-        ("solid.box", json!({"length":20,"width":30,"height":40,"center":[0,0,0],
-                             "operation":"new","body_name":"Box"})),
-        ("solid.sphere", json!({"radius":10,"center":[5,6,10],"operation":"new","body_name":"Sphere"})),
-        ("solid.cylinder", json!({"diameter":10,"height":20,"base":[0,0,-10],"axis":"Z",
-                                  "operation":"new","body_name":"Cylinder"})),
+fn callback_scope_is_independent_of_model_operation() {
+    for (name, args) in [
+        ("solid.cone", json!({"radius":"width_mm/2","operation":"new"})),
+        ("solid.combine", json!({"targets":["A","B"],"tools":["C"],"operation":"cut"})),
+        ("parameters.add", json!({"name":"w","expression":"2 * wall","unit":"mm"})),
+        ("sketch.create", json!({"plane":"XY","name":"Plate"})),
+        ("sketch.finish", json!({})),
+        ("model.faces", json!({"body":"Actual"})),
+        ("view.pick", json!({"arbitrary_engine_field":true})),
+        ("solid.future_operation", json!({"new_parameter":"unchanged"})),
     ] {
-        assert!(validate_native(name, &params, &[]).is_ok(), "{name}: {params}");
-        let mut cut = params.clone();
-        cut["operation"] = json!("cut");
-        assert!(validate_native(name, &cut, &[]).is_err());
-        let mut foreign_target = params;
-        foreign_target["document"] = json!("original");
-        assert!(validate_native(name, &foreign_target, &[]).is_err());
+        assert!(validate_callback(name, &args).is_ok(), "{name}: {args}");
+    }
+    for name in ["file.new", "file.save", "document.activate", "document.close",
+        "plugin.run", "engine.commands", "ui.palette", "view.next_tab", "settings.profile.apply",
+        "component.insert_design", "component.save_part", "parameters.export", "sheet.export_dxf",
+        "sketch.insert_svg", "solid..box", ""] {
+        assert!(validate_callback(name, &json!({})).is_err(), "{name}");
+    }
+    for args in [json!({"document":"original"}), json!({"document_id":"original"}), json!([])] {
+        assert!(validate_callback("solid.box", &args).is_err());
     }
 }
 
 #[test]
-fn rejects_ambiguous_box_and_cross_primitive_keys() {
-    assert!(validate_native("solid.box", &json!({"operation":"new","corner":[0,0,0],"center":[0,0,0]}), &[]).is_err());
-    assert!(validate_native("solid.sphere", &json!({"operation":"new","radius":10,"axis":"Z"}), &[]).is_err());
-    assert!(validate_native("solid.cylinder", &json!({"operation":"new","diameter":10,"center":[0,0,0]}), &[]).is_err());
+fn non_body_callback_replies_are_forwarded_unchanged() {
+    let (port, worker) = server(|mut stream| {
+        request(&mut stream, "document.list", None, inventory(false));
+        request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
+        request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "parameters.add", Some("new-tab"), json!({"name":"width","value":60}));
+        request(&mut stream, "sketch.create", Some("new-tab"), json!({"name":"Plate"}));
+        request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, inventory(true));
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    let stop = AtomicBool::new(false);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let target = NewDocument::create(&mut client, deadline, &stop).unwrap();
+    for (name, args, reply) in [
+        ("parameters.add", json!({"name":"width","expression":60,"unit":"mm"}), json!({"name":"width","value":60})),
+        ("sketch.create", json!({"name":"Plate","plane":"XY"}), json!({"name":"Plate"})),
+    ] {
+        validate_callback(name, &args).unwrap();
+        assert_eq!(command(&mut client, name, args, Some(&target.id), deadline, &stop, true).unwrap(), reply);
+    }
+    assert_eq!(target.finish(&mut client, deadline, &stop).unwrap()["body_count"], 0);
+    worker.join().unwrap();
 }
 
 #[test]
-fn box_booleans_require_one_observed_target() {
-    let observed = vec!["ActualBody".to_owned()];
-    for operation in ["join", "cut", "intersect"] {
-        let request = json!({"operation":operation,"length":20,"width":10,"height":20,
-                             "corner":[-10,-5,-10],"targets":["ActualBody"]});
-        assert!(validate_native("solid.box", &request, &observed).is_ok());
-        assert!(validate_native("solid.box", &request, &[]).is_err());
-        assert!(validate_native("solid.sphere", &request, &observed).is_err());
-        for targets in [json!([]), json!(["Foreign"]), json!(["ActualBody","ActualBody"]),
-                        json!("ActualBody"), json!([1]), json!([""])] {
-            let mut invalid = request.clone();
-            invalid["targets"] = targets;
-            assert!(validate_native("solid.box", &invalid, &observed).is_err());
-        }
-        for (key, value) in [("body_name", json!("ActualBody")), ("document", json!("other")),
-                             ("center", json!([0,0,0]))] {
-            let mut invalid = request.clone();
-            invalid[key] = value;
-            assert!(validate_native("solid.box", &invalid, &observed).is_err());
-        }
-    }
-    assert!(validate_native("solid.box", &json!({"operation":"new","targets":["ActualBody"]}), &observed).is_err());
-    assert!(validate_native("solid.combine", &json!({"operation":"cut","target":"ActualBody"}), &observed).is_err());
-}
-
-#[test]
-fn body_inventory_uses_only_latest_observed_names() {
-    let actual = observed_bodies(&json!({"bodies":["ReturnedName"]})).unwrap();
-    let request = |name| json!({"operation":"cut","targets":[name]});
-    assert!(validate_native("solid.box", &request("ReturnedName"), &actual).is_ok());
-    assert!(validate_native("solid.box", &request("RequestedName"), &actual).is_err());
-    let latest = observed_bodies(&json!({"bodies":["Replacement"]})).unwrap();
-    assert!(validate_native("solid.box", &request("ReturnedName"), &latest).is_err());
-    for malformed in [json!({}), json!({"bodies":[1]}), json!({"bodies":[""]}),
-                      json!({"bodies":["A","A"]})] {
-        assert!(observed_bodies(&malformed).is_err());
-    }
+fn failure_text_distinguishes_source_failure_from_partial_document() {
+    let diagnostic = "Create a Shape, Shape2D or Sketch object in the model script.";
+    let before = format_run_failure("Runtime", diagnostic, None, false);
+    assert!(before.contains("No CAD document was created.") && before.contains(diagnostic));
+    assert!(!before.contains("partial"));
+    assert!(format_run_failure("Runtime", diagnostic, None, true).contains("partial new tab"));
+    assert!(format_run_failure("Runtime", diagnostic, Some("new-tab"), true).contains("CAD document new-tab"));
 }

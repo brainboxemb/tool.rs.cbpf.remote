@@ -25,7 +25,7 @@ pub struct ModelResult {
     pub elapsed: Duration,
 }
 
-use operations::{observed_bodies, validate_native};
+use operations::validate_callback;
 
 pub fn execute(
     client: &mut Connection, input: ModelInput, stop: &AtomicBool,
@@ -35,7 +35,7 @@ pub fn execute(
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
-    let mut observed = Vec::new();
+    let mut creation_attempted = false;
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
@@ -46,9 +46,10 @@ pub fn execute(
             if stop.load(Ordering::Acquire) {
                 return Err("Worker stopping".into());
             }
-            validate_native(name, params, &observed)?;
+            validate_callback(name, params)?;
             let callback_deadline = deadline.min(Instant::now() + left);
             if target.is_none() {
+                creation_attempted = true;
                 target = Some(NewDocument::create(client, callback_deadline, stop)?);
             }
             let document = &target.as_ref().unwrap().id;
@@ -56,17 +57,15 @@ pub fn execute(
             let response = command(client, name, params.clone(), Some(document), callback_deadline, stop, true)?;
             native_duration += clock.elapsed();
             native_calls += 1;
-            observed = observed_bodies(&response)?;
             Ok(response)
         },
     ).map_err(|error| {
-        let document = target.as_ref().map(|target| target.id.as_str()).unwrap_or("none or unknown");
-        format!("Model execution {:?} (document: {document}): {}. A partial new tab may remain if creation started.",
-            error.kind, error.diagnostic)
+        format_run_failure(&format!("{:?}", error.kind), &error.diagnostic,
+            target.as_ref().map(|target| target.id.as_str()), creation_attempted)
     })?;
-    let target = target.ok_or("Model returned no supported native command")?;
+    let target = target.ok_or("Model returned no CAD callbacks; no CAD document created")?;
     if native_calls == 0 || execution.value["backend"] != "solidcraft"
-        || execution.value["bodies"].as_array().is_none_or(|bodies| bodies.is_empty()) {
+        || execution.value["bodies"].as_array().is_none() {
         return Err(format!("Invalid model result (document: {})", target.id));
     }
     let measurement = target.finish(client, deadline, stop)
@@ -75,4 +74,13 @@ pub fn execute(
         document_id: target.id, execution, measurement, native_calls, native_duration,
         elapsed: started.elapsed(),
     })
+}
+
+fn format_run_failure(kind: &str, diagnostic: &str, document: Option<&str>, creation_attempted: bool) -> String {
+    let status = match (document, creation_attempted) {
+        (Some(id), _) => format!("CAD document {id} may contain partial results."),
+        (None, true) => "CAD document creation was attempted; a partial new tab may remain.".into(),
+        (None, false) => "No CAD document was created.".into(),
+    };
+    format!("Model execution {kind}: {status}\n{diagnostic}")
 }
