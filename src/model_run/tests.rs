@@ -91,12 +91,12 @@ fn lost_native_write_reports_uncertainty_without_retry() {
 
 #[test]
 fn rejects_document_and_unsupported_commands_before_transport() {
-    assert!(validate_native("solid.box", &json!({"operation":"new","length":4})).is_ok());
+    assert!(validate_native("solid.box", &json!({"operation":"new","length":4}), &[]).is_ok());
     for name in ["file.new", "document.activate", "parameters.add", "solid.cone"] {
-        assert!(validate_native(name, &json!({})).is_err());
+        assert!(validate_native(name, &json!({}), &[]).is_err());
     }
     for params in [json!({"operation":"cut"}), json!({"operation":"new","document":"original"}), json!([])] {
-        assert!(validate_native("solid.box", &params).is_err());
+        assert!(validate_native("solid.box", &params, &[]).is_err());
     }
 }
 
@@ -111,19 +111,59 @@ fn accepts_qualified_primitive_requests_without_translation() {
         ("solid.cylinder", json!({"diameter":10,"height":20,"base":[0,0,-10],"axis":"Z",
                                   "operation":"new","body_name":"Cylinder"})),
     ] {
-        assert!(validate_native(name, &params).is_ok(), "{name}: {params}");
+        assert!(validate_native(name, &params, &[]).is_ok(), "{name}: {params}");
         let mut cut = params.clone();
         cut["operation"] = json!("cut");
-        assert!(validate_native(name, &cut).is_err());
+        assert!(validate_native(name, &cut, &[]).is_err());
         let mut foreign_target = params;
         foreign_target["document"] = json!("original");
-        assert!(validate_native(name, &foreign_target).is_err());
+        assert!(validate_native(name, &foreign_target, &[]).is_err());
     }
 }
 
 #[test]
 fn rejects_ambiguous_box_and_cross_primitive_keys() {
-    assert!(validate_native("solid.box", &json!({"operation":"new","corner":[0,0,0],"center":[0,0,0]})).is_err());
-    assert!(validate_native("solid.sphere", &json!({"operation":"new","radius":10,"axis":"Z"})).is_err());
-    assert!(validate_native("solid.cylinder", &json!({"operation":"new","diameter":10,"center":[0,0,0]})).is_err());
+    assert!(validate_native("solid.box", &json!({"operation":"new","corner":[0,0,0],"center":[0,0,0]}), &[]).is_err());
+    assert!(validate_native("solid.sphere", &json!({"operation":"new","radius":10,"axis":"Z"}), &[]).is_err());
+    assert!(validate_native("solid.cylinder", &json!({"operation":"new","diameter":10,"center":[0,0,0]}), &[]).is_err());
+}
+
+#[test]
+fn box_booleans_require_one_observed_target() {
+    let observed = vec!["ActualBody".to_owned()];
+    for operation in ["join", "cut", "intersect"] {
+        let request = json!({"operation":operation,"length":20,"width":10,"height":20,
+                             "corner":[-10,-5,-10],"targets":["ActualBody"]});
+        assert!(validate_native("solid.box", &request, &observed).is_ok());
+        assert!(validate_native("solid.box", &request, &[]).is_err());
+        assert!(validate_native("solid.sphere", &request, &observed).is_err());
+        for targets in [json!([]), json!(["Foreign"]), json!(["ActualBody","ActualBody"]),
+                        json!("ActualBody"), json!([1]), json!([""])] {
+            let mut invalid = request.clone();
+            invalid["targets"] = targets;
+            assert!(validate_native("solid.box", &invalid, &observed).is_err());
+        }
+        for (key, value) in [("body_name", json!("ActualBody")), ("document", json!("other")),
+                             ("center", json!([0,0,0]))] {
+            let mut invalid = request.clone();
+            invalid[key] = value;
+            assert!(validate_native("solid.box", &invalid, &observed).is_err());
+        }
+    }
+    assert!(validate_native("solid.box", &json!({"operation":"new","targets":["ActualBody"]}), &observed).is_err());
+    assert!(validate_native("solid.combine", &json!({"operation":"cut","target":"ActualBody"}), &observed).is_err());
+}
+
+#[test]
+fn body_inventory_uses_only_latest_observed_names() {
+    let actual = observed_bodies(&json!({"bodies":["ReturnedName"]})).unwrap();
+    let request = |name| json!({"operation":"cut","targets":[name]});
+    assert!(validate_native("solid.box", &request("ReturnedName"), &actual).is_ok());
+    assert!(validate_native("solid.box", &request("RequestedName"), &actual).is_err());
+    let latest = observed_bodies(&json!({"bodies":["Replacement"]})).unwrap();
+    assert!(validate_native("solid.box", &request("ReturnedName"), &latest).is_err());
+    for malformed in [json!({}), json!({"bodies":[1]}), json!({"bodies":[""]}),
+                      json!({"bodies":["A","A"]})] {
+        assert!(observed_bodies(&malformed).is_err());
+    }
 }
