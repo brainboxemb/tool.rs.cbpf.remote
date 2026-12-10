@@ -41,6 +41,7 @@ pub(super) struct Smoke {
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
     parameter_model: bool,
+    parameter_documents: Vec<serde_json::Value>,
 }
 
 impl Smoke {
@@ -81,7 +82,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, parameter_documents: Vec::new() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -251,16 +252,32 @@ impl Smoke {
                         self.phase = 3;
                     }
                     3 if self.parameter_model && view.parameter_rows_rendered == 5 => {
-                        let snapshot = view.model_result.as_ref().unwrap().parameters.as_ref().unwrap();
+                        let result = view.model_result.as_ref().unwrap();
+                        self.parameter_documents.push(parameter_document(result));
+                        let snapshot = result.parameters.as_ref().unwrap();
                         if view.parameter_draft.set(snapshot, "width_mm", 90.0).is_err() { return; }
                         view.set_dark(ctx, false);
                         self.phase = 4;
                     }
                     4 if self.parameter_model && view.parameter_rows_rendered == 5 && view.parameter_draft.dirty() => {
                         view.parameter_draft.revert();
-                        self.phase = 5;
+                        let snapshot = view.model_result.as_ref().unwrap().parameters.as_ref().unwrap();
+                        if view.parameter_draft.dirty() || view.parameter_draft.set(snapshot, "width_mm", 90.0).is_err()
+                            || view.parameter_draft.set(snapshot, "wall_mm", 4.0).is_err() { return; }
+                        if view.apply_parameters(client) { self.phase = 5; }
                     }
-                    2 | 5 if client.state() == State::Connected && view.model_result.is_some()
+                    5 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
+                        let result = view.model_result.as_ref().unwrap();
+                        self.parameter_documents.push(parameter_document(result));
+                        let snapshot = result.parameters.as_ref().unwrap();
+                        if view.parameter_draft.dirty() || view.parameter_draft.set(snapshot, "wall_mm", 5.0).is_err() { return; }
+                        if view.apply_parameters(client) { self.phase = 6; }
+                    }
+                    6 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
+                        self.parameter_documents.push(parameter_document(view.model_result.as_ref().unwrap()));
+                        self.phase = 7;
+                    }
+                    2 | 7 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
                         let Some(trace) = client.trace().snapshot() else { return; };
@@ -280,7 +297,8 @@ impl Smoke {
                                 "measurement": result.measurement,
                                 "native_calls": result.native_calls,
                                 "parameter_observation": result.parameters.as_ref().ok().map(|snapshot| snapshot.observation()),
-                                "parameter_draft_verified": self.parameter_model && self.phase == 5 && !view.parameter_draft.dirty(),
+                                "parameter_draft_verified": self.parameter_model && self.phase == 7 && !view.parameter_draft.dirty(),
+                                "parameter_documents": self.parameter_documents,
                                 "parameter_rows_rendered": view.parameter_rows_rendered,
                                 "parameter_themes_rendered": view.rendered_themes,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
@@ -302,4 +320,10 @@ impl Smoke {
             }
         }
     }
+}
+
+fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Value {
+    json!({"document_id":result.document_id,"measurement":result.measurement,
+        "parameter_observation":result.parameters.as_ref().ok().map(|snapshot|snapshot.observation()),
+        "applied_parameters":result.applied_parameters})
 }

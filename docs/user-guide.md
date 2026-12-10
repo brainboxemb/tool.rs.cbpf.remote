@@ -52,12 +52,18 @@ Use **File > Open Project…** to open an existing descriptor and its entry sour
 
 In the settings window, edit Entry, add paths or browse to folders, reorder or remove import paths, then choose **Save** or **Revert**. Save is explicit, checks for an externally changed descriptor, and rewrites changed settings as standard YAML (comments are not preserved when changed). The descriptor does not grant permission to execute imports. Entry must be a relative Python file inside the project; configured import paths are retained for later execution support. Running with unresolved configured import paths is refused, rather than silently ignoring them.
 
-## 5. Diagnostics and appearance
+## 5. Parameters
+
+After Run, select **View > Parameters** or the Parameters tab in the bottom dock. The table shows confirmed SolidCraft expressions, evaluated values, units, comments and reverse dependencies from the exact generated document. Use Named/Dimensions, Key and the filter to browse it.
+
+Independent numeric user parameters have a New value control. Derived formulas, text and driven dimensions are read-only. Pending changes are not CAD values. **Revert pending** discards them. **Apply to new CAD tab** runs the same captured source into a distinct tab and applies the desired numeric values together. The original source, previous CAD tabs and earlier applied values are retained. Apply refuses stale source/document observations and reports failed rebuilds; a failed Apply can leave a partial new tab. Pending changes block unrelated source/connection actions until applied or reverted. A normal new Run uses the Python defaults.
+
+## 6. Diagnostics and appearance
 
 Use **View > Problems**, **Output** or **Communication**, or select the diagnostics tab. Problems shows recorded action failures, not automatic syntax analysis. Output shows the actual source action and run result. Communication shows observed CAD request IDs, operations, results and durations, not credentials. The panels can be collapsed, expanded, copied or cleared. Use the Light/Dark button to change the theme.
 
-## 6. Current limits and verification
+## 7. Current limits and verification
 
-- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Parameter editing, configured project imports, API reference and Assistant features remain separate milestones.
+- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports, API reference and Assistant features remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
 - Run trusted local Python only. The interpreter is not a security sandbox.
 - The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.

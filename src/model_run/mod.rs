@@ -11,7 +11,7 @@ use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_linked_model};
 use document::{NewDocument, command};
 use serde_json::{Value, json};
-use crate::parameters::Snapshot;
+use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ pub struct ModelResult {
     pub execution: RunResult,
     pub measurement: Value,
     pub parameters: Result<Snapshot, String>,
+    pub applied_parameters: Option<Value>,
     pub native_calls: usize,
     pub native_duration: Duration,
     pub elapsed: Duration,
@@ -32,8 +33,23 @@ use operations::validate_callback;
 pub fn execute(
     client: &mut Connection, input: ModelInput, stop: &AtomicBool,
 ) -> Result<ModelResult, String> {
+    execute_with(client, input, stop, None)
+}
+
+pub fn apply_parameters(client: &mut Connection, input: ModelInput, edit: EditRequest,
+                        stop: &AtomicBool) -> Result<ModelResult, String> {
+    execute_with(client, input, stop, Some(edit))
+}
+
+fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
+                edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
+    let original = edit.map(|edit| -> Result<_, String> {
+        let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
+        edit.verify_before(&observed)?;
+        Ok((edit, observed))
+    }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
@@ -70,11 +86,28 @@ pub fn execute(
         || execution.value["bodies"].as_array().is_none() {
         return Err(format!("Invalid model result (document: {})", target.id));
     }
+    let partial = |error: String| format!("Parameter Apply (document: {}): {error}. New CAD tab may contain partial results.", target.id);
+    let mut applied_parameters = None;
+    if let Some((edit, confirmed)) = &original {
+        let generated = read_parameters(client, &target.id, deadline, stop).map_err(&partial)?;
+        let batch = edit.batch(confirmed, &generated).map_err(&partial)?;
+        if !batch.is_empty() {
+            let reply = command(client, "parameters.change", json!({"changes":batch}),
+                Some(&target.id), deadline, stop, true).map_err(&partial)?;
+            verify_change_reply(&reply, &batch).map_err(&partial)?;
+        }
+        applied_parameters = Some(json!({"source_document":edit.document_id,
+            "source_revision":edit.revision,"changes":edit.changes,"native_batch":batch}));
+    }
     let measurement = target.finish(client, deadline, stop)
         .map_err(|error| format!("Model inspection (document: {}): {error}", target.id))?;
     let parameters = read_parameters(client, &target.id, deadline, stop);
+    if let Some((edit, confirmed)) = &original {
+        let actual = parameters.as_ref().map_err(|error| partial(error.clone()))?;
+        edit.verify_after(confirmed, actual).map_err(&partial)?;
+    }
     Ok(ModelResult {
-        document_id: target.id, execution, measurement, parameters, native_calls, native_duration,
+        document_id: target.id, execution, measurement, parameters, applied_parameters, native_calls, native_duration,
         elapsed: started.elapsed(),
     })
 }

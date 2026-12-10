@@ -163,3 +163,29 @@ fn parameter_read_targets_generated_document_and_checks_revision() {
     assert!(result.unwrap_err().contains("revision changed"));
     worker.join().unwrap();
 }
+
+#[test]
+fn stale_parameter_apply_refuses_before_creating_a_document() {
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table.clone(),&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let edit = draft.prepare(&snapshot).unwrap();
+    let (port, worker) = server(move |mut stream| {
+        request(&mut stream, "document.revision", Some("old"), json!({"document_id":"old","revision":9}));
+        request(&mut stream, "parameters.list", Some("old"), table);
+        request(&mut stream, "document.revision", Some("old"), json!({"document_id":"old","revision":9}));
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let input = ModelInput { source:ModelSource::Text { filename:"model.py".into(),text:"model = None".into() } };
+    let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
+    assert!(error.contains("Run again") && error.contains("No CAD document was created."));
+    client.close();
+    worker.join().unwrap();
+}

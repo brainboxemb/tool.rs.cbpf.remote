@@ -160,3 +160,143 @@ mod tests {
         assert!(Snapshot::from_observation("generated",&revision(),bad,&revision()).is_err());
     }
 }
+
+/// Immutable draft request, bound to the exact observed generated document.
+#[derive(Debug)]
+pub struct EditRequest {
+    pub document_id: String,
+    pub revision: u64,
+    table: Value,
+    pub changes: BTreeMap<String, f64>,
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a-b).abs() <= 1e-8 * a.abs().max(b.abs()).max(1.0)
+}
+
+fn healthy(snapshot: &Snapshot) -> bool {
+    snapshot.table["cycles"].as_array().is_some_and(Vec::is_empty)
+        && snapshot.table["parameters"].as_array().is_some_and(|rows|
+            rows.iter().all(|row| row.get("error").is_some_and(Value::is_null)))
+}
+
+impl Draft {
+    pub fn prepare(&self, snapshot: &Snapshot) -> Result<EditRequest, String> {
+        if self.pending.is_empty() || self.binding.as_ref() != Some(&(snapshot.document_id.clone(), snapshot.revision)) {
+            return Err("No pending changes for this document revision".into());
+        }
+        let request = EditRequest { document_id: snapshot.document_id.clone(), revision: snapshot.revision,
+            table: snapshot.table.clone(), changes: self.pending.clone() };
+        request.verify_before(snapshot)?;
+        Ok(request)
+    }
+}
+
+impl EditRequest {
+    pub fn verify_before(&self, current: &Snapshot) -> Result<(), String> {
+        if current.document_id != self.document_id || current.revision != self.revision || current.table != self.table {
+            return Err("CAD document or parameters changed; Run again before applying edits".into());
+        }
+        if self.changes.is_empty() || !healthy(current) {
+            return Err("Parameter draft is empty or the confirmed table contains errors".into());
+        }
+        for (name, value) in &self.changes {
+            if !value.is_finite() || !current.rows.iter().any(|row| row.name == *name && row.editable_value.is_some()) {
+                return Err(format!("Parameter is not an independent numeric input: {name}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Compare only named parameter inputs; the CAD engine owns feature parameters
+    /// and recomputation. Preserve all earlier confirmed literal overrides.
+    fn compare_named(&self, current: &Snapshot, observed: &Snapshot, final_values: bool)
+        -> Result<BTreeMap<String, f64>, String> {
+        if observed.document_id == current.document_id || !healthy(observed) {
+            return Err("Expected a distinct generated document with a valid parameter table".into());
+        }
+        if current.rows.iter().filter(|row| row.named).count() != observed.rows.iter().filter(|row| row.named).count() {
+            return Err("Generated named parameter count changed".into());
+        }
+        let mut batch = BTreeMap::new();
+        for row in current.rows.iter().filter(|row| row.named) {
+            let actual = observed.rows.iter().find(|r| r.named && r.name == row.name)
+                .ok_or_else(|| format!("Generated document lacks parameter {}", row.name))?;
+            if row.unit != actual.unit {
+                return Err(format!("Parameter unit changed: {}", row.name));
+            }
+            match (row.editable_value, actual.editable_value) {
+                (Some(confirmed), Some(value)) => {
+                    let desired = self.changes.get(&row.name).copied().unwrap_or(confirmed);
+                    if !near(value, desired) {
+                        if final_values { return Err(format!("Parameter value not confirmed: {}", row.name)); }
+                        batch.insert(row.name.clone(), desired);
+                    }
+                }
+                (None, None) if row.expression == actual.expression => {}
+                _ => return Err(format!("Parameter expression or editability changed: {}", row.name)),
+            }
+        }
+        Ok(batch)
+    }
+
+    pub fn batch(&self, current: &Snapshot, generated: &Snapshot) -> Result<BTreeMap<String, f64>, String> {
+        self.verify_before(current)?;
+        self.compare_named(current, generated, false)
+    }
+
+    pub fn verify_after(&self, current: &Snapshot, actual: &Snapshot) -> Result<(), String> {
+        self.verify_before(current)?;
+        self.compare_named(current, actual, true)?;
+        Ok(())
+    }
+}
+
+pub fn verify_change_reply(reply: &Value, batch: &BTreeMap<String, f64>) -> Result<(), String> {
+    let errors = reply["errors"].as_array().ok_or("Missing parameter rebuild errors")?;
+    if !errors.is_empty() { return Err(format!("Parameter rebuild reported errors: {errors:?}")); }
+    let changed = reply["changed"].as_object().ok_or("Missing changed parameter values")?;
+    if changed.len() != batch.len() || !batch.keys().all(|name|
+        changed.get(name).and_then(Value::as_f64).is_some_and(f64::is_finite)) {
+        return Err("Parameter rebuild did not confirm every requested name".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn snapshot(id: &str, rev: u64, width: f64, wall: f64, inner_expression: &str) -> Snapshot {
+        let row = |name: &str, expression: String, value: f64, uses: Value| json!({
+            "name":name,"expression":expression,"unit":"mm","value":value,"display_value":value,
+            "source":"user","error":null,"comment":"","favorite":false,"uses":uses,"used_by":[]
+        });
+        let table = json!({"count":3,"cycles":[],"parameters":[
+            row("width",width.to_string(),width,json!([])),
+            row("wall",wall.to_string(),wall,json!([])),
+            row("inner",inner_expression.into(),width-2.0*wall,json!(["width","wall"]))]});
+        let revision = json!({"document_id":id,"revision":rev});
+        Snapshot::from_observation(id,&revision,table,&revision).unwrap()
+    }
+
+    #[test]
+    fn repeated_apply_carries_forward_literal_values_and_preserves_derived_expression() {
+        let current = snapshot("old",8,90.0,4.0,"width-2*wall");
+        let generated = snapshot("new",10,80.0,3.0,"width-2*wall");
+        let mut draft = Draft::default();
+        draft.set(&current,"wall",5.0).unwrap();
+        let request = draft.prepare(&current).unwrap();
+        let batch = request.batch(&current,&generated).unwrap();
+        assert_eq!(batch,BTreeMap::from([("wall".into(),5.0),("width".into(),90.0)]));
+        assert!(request.verify_after(&current,&snapshot("new",11,90.0,5.0,"width-2*wall")).is_ok());
+        assert!(request.verify_after(&current,&generated).is_err());
+        assert!(request.batch(&current,&snapshot("new",10,80.0,3.0,"width-wall")).is_err());
+        assert!(request.verify_before(&snapshot("old",9,90.0,4.0,"width-2*wall")).is_err());
+        assert!(request.verify_before(&snapshot("old",8,91.0,4.0,"width-2*wall")).is_err());
+        assert!(verify_change_reply(&json!({"changed":{"wall":5,"width":90},"errors":[]}),&batch).is_ok());
+        assert!(verify_change_reply(&json!({"changed":{"wall":5},"errors":[]}),&batch).is_err());
+        assert!(verify_change_reply(&json!({"changed":{"wall":5,"width":90},"errors":[{"feature":"Box","error":"failed"}]}),&batch).is_err());
+    }
+}

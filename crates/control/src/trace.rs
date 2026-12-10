@@ -72,6 +72,9 @@ pub(crate) fn operation(method: &str, command: Option<&str>) -> &'static str {
     match (method, command) {
         ("document.revision", _) => "document.revision",
         ("engine.execute", Some("document.list")) => "document.list",
+        ("engine.execute", Some("document.revision")) => "document.revision",
+        ("engine.execute", Some("parameters.list")) => "parameters.list",
+        ("engine.execute", Some("parameters.change")) => "parameters.change",
         ("engine.execute", Some("file.new")) => "file.new",
         ("engine.execute", Some("inspect.measure")) => "inspect.measure",
         ("engine.execute", Some("solid.box")) => "solid.box",

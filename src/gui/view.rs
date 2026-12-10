@@ -23,6 +23,7 @@ pub(super) struct View {
     pub(super) parameter_draft: crate::parameters::Draft,
     parameter_filter: super::parameters::Filter,
     pub(super) parameter_rows_rendered: usize,
+    parameter_apply_pending: bool,
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
@@ -55,6 +56,7 @@ impl View {
     }
 
     pub(super) fn connect(&mut self, client: &mut Client) {
+        if self.parameter_draft.dirty() { self.dock.select(Tab::Parameters); return; }
         let config = if self.manual_connection { self.config().map_err(str::to_owned) }
             else { crate::connection::discover() };
         match config {
@@ -75,7 +77,7 @@ impl View {
             self.dock.select(Tab::Parameters);
             return;
         }
-        let action = match &command { Command::Connect(_) => "Connect", Command::Check => "Check", Command::CreateBox => "Create box", Command::RunModel(_) => "Run", Command::Disconnect => "Disconnect" };
+        let action = match &command { Command::Connect(_) => "Connect", Command::Check => "Check", Command::CreateBox => "Create box", Command::RunModel(_) => "Run", Command::ApplyParameters(_, _) => "Apply parameters", Command::Disconnect => "Disconnect" };
         self.message = match client.submit(command) {
             Ok(id) => {
                 self.pending_action = Some(format!("{action} #{id}"));
@@ -89,6 +91,7 @@ impl View {
     }
 
     pub(super) fn create_box(&mut self, client: &mut Client) {
+        if self.parameter_draft.dirty() { self.dock.select(Tab::Parameters); return; }
         if client.state() == State::Connected {
             self.box_result = None;
             self.model_result = None;
@@ -124,11 +127,48 @@ impl View {
         }
     }
 
+    pub(super) fn apply_parameters(&mut self, client: &mut Client) -> bool {
+        if client.state() != State::Connected || client.pending() || self.modal_open() { return false; }
+        let prepared = (|| {
+            self.project_run_ready()?;
+            if !self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source)) {
+                return Err("Source changed since Run".to_owned());
+            }
+            let snapshot = self.model_result.as_ref().and_then(|r| r.parameters.as_ref().ok())
+                .ok_or("No confirmed parameter snapshot")?;
+            let edit = self.parameter_draft.prepare(snapshot)?;
+            let (input, _) = self.editor.capture_run()?;
+            Ok::<_, String>((input, edit))
+        })();
+        let result = prepared.and_then(|(input, edit)| client.submit(Command::ApplyParameters(input, edit))
+            .map_err(|error| error.to_string()));
+        match result {
+            Ok(id) => {
+                let action = format!("Apply parameters #{id}");
+                self.dock.record(&action, "Submitted for a new CAD tab", false);
+                self.pending_action = Some(action);
+                self.parameter_apply_pending = true;
+                self.message.clear();
+                true
+            }
+            Err(error) => {
+                self.message = error;
+                self.dock.record("Apply parameters", &self.message, true);
+                self.dock.select(Tab::Parameters);
+                false
+            }
+        }
+    }
+
     pub(super) fn apply(&mut self, event: Event) {
         let action = self.pending_action.take().unwrap_or_else(|| format!("Action #{}", event.id));
-        self.model_result = None;
-        self.parameter_draft.revert();
-        self.parameter_rows_rendered = 0;
+        let applying = std::mem::take(&mut self.parameter_apply_pending);
+        let failed_apply = applying && matches!(&event.outcome, Outcome::Failed(_));
+        if !failed_apply {
+            self.model_result = None;
+            self.parameter_draft.revert();
+            self.parameter_rows_rendered = 0;
+        }
         match event.outcome {
             Outcome::Connected(snapshot) | Outcome::Checked(snapshot) => {
                 self.dock.record(&action, &format!("Document {}, revision {}, {} open documents", snapshot.document_id(), snapshot.revision(), snapshot.document_count()), false);
@@ -153,6 +193,10 @@ impl View {
                 } else {
                     self.message.clear();
                 }
+                if let Some(applied) = &result.applied_parameters {
+                    self.dock.record(&action, &format!("Confirmed parameter changes: {}", applied["changes"]), false);
+                    self.dock.select(Tab::Parameters);
+                }
                 self.model_result = Some(result);
             }
             Outcome::BoxFailed(error) => {
@@ -172,6 +216,11 @@ impl View {
                 self.box_result = None;
                 self.message = error;
                 self.dock.record(&action, &self.message, true);
+                if failed_apply {
+                    self.message.push_str("\nPending edits were not confirmed. Revert pending before reconnecting.");
+                    self.dock.record(&action, "Pending edits retained", false);
+                    self.dock.select(Tab::Parameters);
+                }
             }
         }
     }
@@ -496,13 +545,19 @@ impl View {
             if self.dock.selected == Tab::Parameters {
                 let enabled = client.state() == State::Connected && !client.pending() && !self.modal_open()
                     && self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source));
+                let mut apply = false;
                 egui::ScrollArea::both().id_salt("parameter-scroll").show(ui, |ui| {
-                    self.parameter_rows_rendered = match self.model_result.as_ref().map(|r| &r.parameters) {
-                        Some(Ok(snapshot)) => super::parameters::draw(ui, snapshot, &mut self.parameter_draft, &mut self.parameter_filter, enabled),
-                        Some(Err(error)) => { ui.label(format!("Parameter observation unavailable: {error}")); 0 },
-                        None => { ui.label("Run a model to inspect its confirmed parameters."); 0 },
+                    if !self.message.is_empty() { ui.label(&self.message); }
+                    let (rows, requested) = match self.model_result.as_ref().map(|r| &r.parameters) {
+                        Some(Ok(snapshot)) => super::parameters::draw(ui, snapshot, &mut self.parameter_draft,
+                            &mut self.parameter_filter, enabled, client.pending()),
+                        Some(Err(error)) => { ui.label(format!("Parameter observation unavailable: {error}")); (0, false) },
+                        None => { ui.label("Run a model to inspect its confirmed parameters."); (0, false) },
                     };
+                    self.parameter_rows_rendered = rows;
+                    apply = requested;
                 });
+                if apply { self.apply_parameters(client); }
                 return;
             }
             ui.horizontal(|ui| {
@@ -608,7 +663,7 @@ impl View {
                         ui.label("An operation is running. Wait for it to finish before closing.");
                     } else {
                         let dirty = self.editor.any_dirty() || self.project.dirty() || self.parameter_draft.dirty();
-                        ui.label(if dirty { "One or more source tabs or project settings contain unsaved changes." } else { "The CAD operation has finished." });
+                        ui.label(if dirty { "One or more source tabs, project settings or parameter drafts contain unsaved changes." } else { "The CAD operation has finished." });
                         if ui.button(if dirty { "Discard and close" } else { "Close" }).clicked() {
                             self.close_approved = true;
                             self.close_prompt = false;
@@ -683,7 +738,8 @@ impl View {
         }
         if let Some(result) = &self.model_result {
             ui.label(format!("Created document: {}", result.document_id));
-            ui.label(format!("Bodies: {}", result.execution.value["bodies"]));
+            ui.label(format!("Source evaluation bodies: {}", result.execution.value["bodies"]));
+            if let Some(applied) = &result.applied_parameters { ui.label(format!("Confirmed changes: {}", applied["changes"])); }
             ui.label(format!("Measured bodies: {}", result.measurement["body_count"]));
             ui.label(format!("Model run: {:.0} ms", result.elapsed.as_secs_f64() * 1000.0));
             if !result.execution.diagnostic.is_empty() {

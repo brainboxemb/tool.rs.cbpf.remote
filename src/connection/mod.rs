@@ -38,6 +38,7 @@ pub enum Command {
     Check,
     CreateBox,
     RunModel(ModelInput),
+    ApplyParameters(ModelInput, crate::parameters::EditRequest),
     Disconnect,
 }
 
@@ -127,7 +128,7 @@ impl Client {
         let next = match (&command, self.state) {
             (Command::Connect(_), State::Disconnected | State::Failed) => State::Connecting,
             (Command::Check, State::Connected) => State::Checking,
-            (Command::CreateBox | Command::RunModel(_), State::Connected) => State::Modeling,
+            (Command::CreateBox | Command::RunModel(_) | Command::ApplyParameters(_, _), State::Connected) => State::Modeling,
             (Command::Disconnect, State::Connected | State::Failed) => State::Disconnecting,
             _ => return Err(io::Error::other("Command not allowed in current connection state")),
         };
@@ -373,6 +374,13 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
             },
             Command::RunModel(input) => match connection.as_mut() {
                 Some(client) => match model_run::execute(client, input, stop) {
+                    Ok(result) => Outcome::ModelExecuted(result),
+                    Err(error) => Outcome::Failed(error),
+                },
+                None => Outcome::Failed("Connection is not open".into()),
+            },
+            Command::ApplyParameters(input, edit) => match connection.as_mut() {
+                Some(client) => match model_run::apply_parameters(client, input, edit, stop) {
                     Ok(result) => Outcome::ModelExecuted(result),
                     Err(error) => Outcome::Failed(error),
                 },

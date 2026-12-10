@@ -111,9 +111,12 @@ class ReportTests(unittest.TestCase):
             representative["flex_bench_dog"]["native_calls"] = 40
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
-            parameter_gui = model(56980, [-37,-38.5,-5],[37,38.5,5])
+            parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
             parameter_gui.update(native_calls=6,parameter_observation_verified=True,
                 parameter_draft_verified=True,parameter_rows_rendered=5,parameter_themes_rendered=3)
+            parameter_gui["parameter_apply_verified"] = True
+            parameter_gui["parameter_documents"] = [dict(model(volume,[0,0,0],[1,1,1]),document_id=str(index))
+                for index,volume in enumerate((56980,70520,68000))]
             write("gui-parameter-check.json", parameter_gui)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
@@ -133,7 +136,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 30)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 31)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
