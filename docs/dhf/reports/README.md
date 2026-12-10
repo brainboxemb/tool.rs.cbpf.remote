@@ -106,6 +106,9 @@ Write a report after every work session. A report records results, not intended 
 | [I032a-01](I032a-01.md) | Failure evidence retention merged; PR and permanent DEV green |
 | [I033-02](I033-02.md) | Permanent DEV qualified on both platforms |
 
+| [I034-01](I034-01.md) | Local Assistant implementation and Linux/Windows GUI qualification corrections |
+| [I034-02](I034-02.md) | Squash merge, permanent DEV passed, exact Windows test package |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
