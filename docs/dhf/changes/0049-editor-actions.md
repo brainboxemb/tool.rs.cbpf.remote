@@ -19,3 +19,7 @@ Expose Edit > Undo and Redo with standard shortcut labels and disabled state bas
 ## Additional visual feedback
 
 Restore the previous Remote's visible two-line diagnostics grip, drag and double-click collapse/expand, with bounded height. Use a frameless close control on each editor tab, retaining its hit target and save guard. Actual visual acceptance is pending.
+
+## Explorer visual feedback
+
+Keep the current local-only file inventory and double-click actions. Use a compact header with right-aligned close control, concise folder and refresh actions, root basename with full path on hover, and a consistent file-tree row style. Keep non-openable entries visibly distinct. Long paths must not consume several lines of permanent chrome. Preserve selection, folder expansion, scan limits and the existing edit guard. Review narrow and expanded panes in both themes.
