@@ -60,7 +60,7 @@ Review the context preview layout, exact text encoding, API entry detail fields 
 
 ## Status
 
-Design proposal only. No implementation or test results for I035 yet. Start implementation from qualified DEV after I034 is integrated and the behavior is reviewed.
+Initial design checkpoint (historical). Implementation and qualification are recorded below and in the integration report.
 
 ## First implementation checkpoint
 
@@ -81,3 +81,7 @@ The size preview uses the empty next ACP request length supplied by the session 
 ## Windows qualification correction
 
 Run 48577598321 passed Linux. Windows passed the main application tests (93/93), CAD control, build and package tests, but the synthetic peer rejected the context after the Rust GUI preview had matched the independently generated expected JSON. The fixture used Python text-mode stdin with an implicit platform encoding, which can misdecode UTF-8 on Windows. Use explicit UTF-8 binary pipe framing for fixture input and output, preserving the existing product protocol and exact comparison. Detect a synthetic peer failure promptly rather than waiting for the GUI deadline. Repeat full qualification on both platforms before merge; the root cause remains provisional until the new run passes.
+
+## Integration
+
+PR #120 and permanent DEV qualified on Linux and Windows; merged as 2fcc4222f734c825bd91718ef1316af6da4ac008. See [I035-01](../reports/I035-01.md) and [I035-02](../reports/I035-02.md). Real provider acceptance remains manual; proposal selection and source application are separate changes.

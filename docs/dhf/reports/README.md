@@ -109,6 +109,9 @@ Write a report after every work session. A report records results, not intended 
 | [I034-01](I034-01.md) | Local Assistant implementation and Linux/Windows GUI qualification corrections |
 | [I034-02](I034-02.md) | Squash merge, permanent DEV passed, exact Windows test package |
 
+| [I035-01](I035-01.md) | Explicit model context, request-size preflight and Windows UTF-8 fixture correction |
+| [I035-02](I035-02.md) | PR and permanent DEV qualified; exact Windows package |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

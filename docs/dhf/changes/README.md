@@ -78,6 +78,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I034 | [Optional local Assistant](0034-assistant.md) |
 
+| I035 | [Explicit Assistant model context](0035-assistant-model-context.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
