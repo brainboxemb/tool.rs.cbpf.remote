@@ -139,6 +139,14 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     if errors:
         raise ValueError("Workbench palette mismatch: " + "; ".join(errors))
 
+    # Screenshots are from synthetic GUI fixtures, never a user's session.
+    visual = EVIDENCE.resolve() / "screenshots"
+    visual.mkdir(exist_ok=True)
+    expected_screenshots = ("workbench-dark", "workbench-light", "assistant-setup-dark", "assistant-chat-dark")
+    for name in expected_screenshots:
+        (visual / f"{name}.bmp").unlink(missing_ok=True)
+    env["CBPF_GUI_EVIDENCE"] = str(visual)
+
     # Separate actual window and local project fixture; no SolidCraft needed.
     with tempfile.TemporaryDirectory(prefix="cbpf-project-smoke-") as directory:
         root = Path(directory)
@@ -203,3 +211,14 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         assistant["saved_source_unchanged"] = True
         assistant["peer_verified"] = True
         (EVIDENCE / "assistant-check.json").write_text(json.dumps(assistant, indent=2)+"\n", encoding="utf-8")
+
+    # The fixture will not advance until the actual renderer callback completes.
+    for name in expected_screenshots:
+        path = visual / f"{name}.bmp"
+        with path.open("rb") as stream:
+            header = stream.read(54)
+        width = int.from_bytes(header[18:22], "little", signed=True)
+        height = -int.from_bytes(header[22:26], "little", signed=True)
+        if (len(header) != 54 or header[:2] != b"BM" or width < 360 or height < 300
+                or path.stat().st_size != 54 + ((width * 3 + 3) & ~3) * height):
+            raise ValueError(f"Invalid rendered GUI screenshot: {name}")

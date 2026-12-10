@@ -94,7 +94,7 @@ fn show_entry(ui: &mut egui::Ui, entry: &Entry, active: Option<&Path>, enabled: 
             });
     } else if entry.path.extension().and_then(|value| value.to_str()) == Some("py") {
         let response = ui.push_id(&entry.path, |ui| ui.add_enabled_ui(enabled, |ui|
-            ui.add(egui::Button::selectable(active == Some(entry.path.as_path()),name.as_ref()).frame(false).min_size(egui::vec2(ui.available_width(),22.0))).on_hover_text(entry.path.display().to_string())).inner).inner;
+            ui.add(egui::Button::selectable(active == Some(entry.path.as_path()),name.as_ref()).min_size(egui::vec2(ui.available_width(),22.0))).on_hover_text(entry.path.display().to_string())).inner).inner;
         if response.double_clicked() { *action = Some(Action::OpenSource(entry.path.clone())); }
     } else if name == PROJECT_FILENAME {
         let response = ui.push_id(&entry.path, |ui| ui.add_enabled_ui(enabled, |ui|

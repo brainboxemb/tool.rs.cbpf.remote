@@ -62,6 +62,7 @@ pub(super) struct Smoke {
     history_source: String,
     history_trace: Option<(usize, usize, Option<u64>)>,
     history_documents: Vec<serde_json::Value>,
+    capture:super::smoke_capture::Capture,
 }
 
 impl Smoke {
@@ -119,7 +120,7 @@ impl Smoke {
         Ok(Some(Self { kind, phase: 0, started: None, completed,
             external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, assistant_python,
             feedback_trace:None,feedback_preview:None, parameter_documents: Vec::new(), background_tab,
-            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new() }))
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -224,7 +225,7 @@ impl Smoke {
             #[cfg(any(target_os="linux",windows))]
             Kind::Assistant => {
                 use crate::assistant::{Phase,Event,ConfigStatus,connection::Command as Acp};
-                let root=self.project_root.as_ref().unwrap();
+                let root=self.project_root.as_ref().unwrap().clone();
                 let result:Result<(),String>=(||{
                     let snapshot=view.assistant.snapshot();
                     if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
@@ -248,10 +249,12 @@ impl Smoke {
                     match self.phase{
                         0=>{
                             view.assistant.open();
+                            if !self.assistant_model{view.set_dark(ctx,true);}
                             self.phase=1;
                         }
                         1 if view.assistant.rendered.is_some()=>{
                             if root.join("peer.launched").exists(){return Err("Opening panel launched agent".into());}
+                            if !self.assistant_model&&!self.capture.take(ctx,"assistant-setup-dark")?{return Ok(());}
                             view.assistant.connect()?;self.phase=2;
                         }
                         2 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
@@ -267,6 +270,7 @@ impl Smoke {
                             if !rendered.as_ref().unwrap().0.turns.first().is_some_and(|t|t.events.contains(&Event::Text("First response".into()))&&t.events.contains(&Event::Ended)){
                                 return Err("First response missing".into());
                             }
+                            if !self.assistant_model&&!self.capture.take(ctx,"assistant-chat-dark")?{return Ok(());}
                             view.assistant.submit(Acp::Prompt("second turn".into()))?;self.phase=6;
                         }
                         6 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==2&&s.turns[1].events.contains(&Event::PermissionDenied))=>{
@@ -613,7 +617,7 @@ impl Smoke {
                 }
             }
             Kind::Project => {
-                let root = self.project_root.as_ref().unwrap();
+                let root = self.project_root.as_ref().unwrap().clone();
                 let result: Result<(), String> = (|| {
                     match self.phase {
                         0 => { view.workspace_path(WorkspaceDialog::Folder, root.clone(), ctx); self.phase = 1; }
@@ -628,8 +632,13 @@ impl Smoke {
                                 return Err("Explorer did not open the model in a new tab".into());
                             }
                             view.editor.set_text("# unsaved model edit".into());
-                            self.phase = 2;
+                            view.set_dark(ctx,true);
+                            self.phase = 7;
                         }
+                        7 => {
+                            if self.capture.take(ctx,"workbench-dark")?{view.set_dark(ctx,false);self.phase=8;}
+                        }
+                        8 => {if self.capture.take(ctx,"workbench-light")?{self.phase=2;}}
                         2 => { view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx); self.phase = 3; }
                         3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
                             view.project.set_folder(None, &root.join("helpers"))?;

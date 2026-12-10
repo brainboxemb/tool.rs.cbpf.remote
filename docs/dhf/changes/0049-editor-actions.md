@@ -23,3 +23,11 @@ Restore the previous Remote's visible two-line diagnostics grip, drag and double
 ## Explorer visual feedback
 
 Keep the current local-only file inventory and double-click actions. Use a compact header with right-aligned close control, concise folder and refresh actions, root basename with full path on hover, and a consistent file-tree row style. Keep non-openable entries visibly distinct. Long paths must not consume several lines of permanent chrome. Preserve selection, folder expansion, scan limits and the existing edit guard. Review narrow and expanded panes in both themes.
+
+## Combined visual qualification
+
+Integrate the already separately qualified I048 Assistant changes and merged I047 fixture into I049 for a single actual workbench candidate. Use the existing deterministic project and Assistant GUI checks with the renderer's root viewport screenshot callback. Capture dark and light workbench, disconnected Assistant setup and connected chat from synthetic data, with no external screenshot service, extra dependency, or normal-session capture. Actual screenshots accompany existing GUI evidence; native pop-out and real-provider acceptance remain separate.
+
+## Lapce reference
+
+Maintainer suggested Lapce on 2026-12-10. Inspected https://github.com/lapce/lapce at fbd06b35ba353d19e09a211509d902a2eb3ca294, especially lapce-app/src/file_explorer/view.rs, panel/view.rs, editor_tab.rs, defaults/dark-theme.toml. Useful patterns: distinct disclosure and file/folder icons, stable indentation and row height, full-row hover/selection, separate panel/editor backgrounds, compact tab chrome and panel resizing. Lapce uses Floem, not egui. Use the interaction/design patterns in the existing toolkit; no framework migration, third-party icon redistribution or change of the maintainer's approved colors.
