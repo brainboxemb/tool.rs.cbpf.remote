@@ -2,7 +2,7 @@
 //! The selected agent executes with the owner's OS permissions.
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
-use super::{ConfigStatus, Error, Event, Phase, Session, wire::ConfigOption};
+use super::{Completion, ConfigStatus, Error, Event, Phase, Session, wire::ConfigOption};
 use super::transport::{Limits, Peer, strict_json::strict_json};
 use std::{cell::RefCell,path::PathBuf};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, SyncSender, TryRecvError}};
@@ -29,10 +29,13 @@ pub enum Command {
 }
 #[derive(Clone)]
 pub struct Turn {
+    /// Local accepted command ID, not an agent-supplied identifier.
+    pub id:u64,
     pub user:String,
     pub events:Vec<Event>,
     pub started:Instant,
     pub finished:Option<Instant>,
+    pub completion:Option<Completion>,
 }
 #[derive(Clone,Default)]
 pub struct Snapshot {
@@ -153,7 +156,12 @@ fn sync(state:&mut Snapshot,session:&Session){
     state.config_status=session.config_status();
     if let Some(last)=state.turns.last_mut(){
         last.events=session.events().to_vec();
-        if last.finished.is_none()&&last.events.contains(&Event::Ended){last.finished=Some(Instant::now());}
+        if last.finished.is_none(){
+            if let Some(completion)=session.completion(){
+                last.completion=Some(completion.clone());
+                last.finished=Some(Instant::now());
+            }
+        }
     }
 }
 fn working_directory(override_path:&std::path::Path)->Result<PathBuf,String>{
@@ -218,7 +226,7 @@ fn conversation(peer:&mut Peer,cwd:&str,rx:mpsc::Receiver<(u64,Command)>,stop:&A
                             Ok(message)=>{
                                 send(peer,message)?;
                                 if state.turns.len()>=MAX_TURNS{state.turns.remove(0);}
-                                state.turns.push(Turn{user:text,events:Vec::new(),started:Instant::now(),finished:None});
+                                state.turns.push(Turn{id,user:text,events:Vec::new(),started:Instant::now(),finished:None,completion:None});
                                 deadline=Some(Instant::now()+TURN);
                             }
                             Err(Error::Limit)=>{accepted=false;rejection=Some("Prompt exceeds the 16 KiB text or 32 KiB serialized request limit.");}
@@ -362,19 +370,25 @@ mod process_tests {
         wait(&connection,|s|s.phase==Phase::Ready);
         connection.submit(Command::Config("model".into(),"smart".into())).unwrap();
         wait(&connection,|s|s.config_status==ConfigStatus::Confirmed);
-        connection.submit(Command::Prompt("first turn".into())).unwrap();
+        let first_id=connection.submit(Command::Prompt("first turn".into())).unwrap();
         let first=wait(&connection,|s|s.phase==Phase::Ready&&s.turns.len()==1);
+        assert_eq!(first.turns[0].id,first_id);
+        assert!(first.turns[0].completion.as_ref().is_some_and(Completion::normal));
         assert_eq!(first.turns[0].events,vec![Event::Text("First response".into()),
             Event::Tool{id:"streamed-tool".into(),title:"Inspect model".into(),status:super::super::ToolStatus::Completed},Event::Ended]);
         let rejected=connection.submit(Command::Prompt(format!("x{}", "\u{0001}".repeat(super::super::MAX_PROMPT-1)))).unwrap();
         let unchanged=wait(&connection,|s|s.acknowledged==Some((rejected,false)));
         assert_eq!(unchanged.phase,Phase::Ready);
         assert_eq!(unchanged.turns.len(),1);
+        assert_eq!(unchanged.turns[0].id,first_id);
+        assert_eq!(unchanged.turns[0].completion,first.turns[0].completion);
         assert_eq!(unchanged.turns[0].events,first.turns[0].events);
-        connection.submit(Command::Prompt("second turn".into())).unwrap();
+        let second_id=connection.submit(Command::Prompt("second turn".into())).unwrap();
         wait(&connection,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
         connection.submit(Command::Cancel).unwrap();
         let done=wait(&connection,|s|s.phase==Phase::Ready&&s.turns.len()==2);
+        assert_eq!(done.turns[1].id,second_id);
+        assert_eq!(done.turns[1].completion,Some(Completion{stop_reason:"cancelled".into(),locally_cancelled:true}));
         assert_eq!(done.turns[1].events,vec![Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended]);
         let deadline=Instant::now()+Duration::from_secs(5);
         while !script.with_extension("complete").is_file(){
