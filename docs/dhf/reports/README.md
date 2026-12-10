@@ -114,6 +114,10 @@ Write a report after every work session. A report records results, not intended 
 
 | [I036-01](I036-01.md) | Source proposal review; both PR platforms passed and merged, permanent DEV tracked separately |
 
+| [I036-02](I036-02.md) | Permanent DEV qualified and exact Windows package |
+| [I037-01](I037-01.md) | Guarded approval, changed-range review, Undo/Redo and test corrections |
+| [I037-02](I037-02.md) | PR and permanent DEV qualified; exact Windows package |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

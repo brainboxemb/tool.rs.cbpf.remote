@@ -34,8 +34,12 @@ Use the deterministic ACP peer and actual workbench plus existing headless egui 
 
 ## Status
 
-Design prepared independently while I036 qualifies. No application authority before the reviewed I036 selection is integrated.
+Historical design checkpoint. See implementation and qualification below.
 
 ## Implementation checkpoint
 
 I036 PR #122 passed both platforms and is integrated at 17dba65ba74cac3c12c53959dc392ba595e511d5. Permanent DEV is tracked independently. The independent I037 Linux helper run 48585331793 failed to compile its test because egui 0.37 RawInput no longer has a top-level modifiers field. Keep modifiers on the actual Key event; do not remove the Undo/Redo assertion. The owner uses a monotonically increasing local approval ID and removes the consumed source binding before dispatch. If the editor refuses the synchronous replacement (for example no text-edit state), report failure and require a new proposal; no silent overwrite or reuse. The review emits an ID only, and View rechecks can_edit after rendering source/project interactions. The deterministic peer adds a context turn cancelled locally with a correlated end_turn response; no proposal may be selected from it.
+
+## Integration
+
+PR #124 and permanent DEV passed both platforms; merged as 299059517f9e5c61f296531a6d15e5ad954f7105. See [I037-01](../reports/I037-01.md) and [I037-02](../reports/I037-02.md). Ordinary explicit Run/Save remain separate; I038 extends the integrated workflow evidence. Actual configured provider and physical interaction remain manual.
