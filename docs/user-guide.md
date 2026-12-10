@@ -72,7 +72,7 @@ Choose **View > Assistant…**. Refresh detects known local ACP adapter files; d
 
 The optional working directory must be absolute; if empty, the application directory is used. Connect launches the selected local process. Provider-supplied settings appear when offered. Send a message, read streamed text, use Stop to cancel a turn, and Disconnect to end the session. Closing the Assistant also disconnects. Dock/Undock moves the same conversation between the workbench and an independent window where supported.
 
-This is chat only. Remote sends the explicit prompt, not editor contents, the API catalog, CAD state, or automatic file/terminal grants. The selected agent itself runs with your ordinary OS permissions; this is not a sandbox. Keep credentials out of prompts and arguments. Model context and authoring are separate future changes.
+Ordinary chat sends only the question. To include the selected model, use **Include active source**; the exact unsaved editor text is captured. Open **Help > CBPF API reference**, select an entry and choose **Add to Assistant** to include its version-matched documentation. Review the exact message preview before Send. You can remove entries or recapture changed source. A stale capture or message over the 16 KiB text / 32 KiB serialized request limit is refused without disconnecting the agent. Accepted context is cleared for the next turn. No CAD state or automatic file/terminal grants are sent. The selected agent itself runs with your ordinary OS permissions; this is not a sandbox. Keep credentials out of prompts and arguments. Source authoring and CAD actions remain separate future changes.
 
 ## 8. Diagnostics and appearance
 

@@ -91,7 +91,21 @@ def main():
     assert cancel["method"]=="session/cancel" and cancel["params"]=={"sessionId":"fixture"}
     update("agent_message_chunk",content={"type":"text","text":"late"})
     reply(second,{"stopReason":"cancelled"})
-    path.with_suffix(".complete").write_text("two turns, config and cancel",encoding="utf-8")
+    context=path.with_suffix(".context")
+    if context.is_file():
+        third=read()
+        assert third["method"]=="session/prompt"
+        params=third["params"]
+        assert set(params)=={"sessionId","prompt"} and params["sessionId"]=="fixture"
+        assert len(params["prompt"])==1 and params["prompt"][0]["type"]=="text"
+        text=params["prompt"][0]["text"]
+        prefix="CBPF context (JSON):\n"
+        assert text.startswith(prefix)
+        assert json.loads(text[len(prefix):])==json.loads(context.read_text(encoding="utf-8"))
+        update("agent_message_chunk",content={"type":"text","text":"Context received"})
+        reply(third,{"stopReason":"end_turn"})
+        path.with_suffix(".context_verified").write_text("exact context received",encoding="utf-8")
+    path.with_suffix(".complete").write_text("expected turns, config and cancel",encoding="utf-8")
     assert sys.stdin.read()==""
 
 

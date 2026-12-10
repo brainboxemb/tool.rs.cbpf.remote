@@ -357,6 +357,11 @@ mod process_tests {
         let first=wait(&connection,|s|s.phase==Phase::Ready&&s.turns.len()==1);
         assert_eq!(first.turns[0].events,vec![Event::Text("First response".into()),
             Event::Tool{id:"streamed-tool".into(),title:"Inspect model".into(),status:super::super::ToolStatus::Completed},Event::Ended]);
+        let rejected=connection.submit(Command::Prompt(format!("x{}", "\u{0001}".repeat(super::super::MAX_PROMPT-1)))).unwrap();
+        let unchanged=wait(&connection,|s|s.acknowledged==Some((rejected,false)));
+        assert_eq!(unchanged.phase,Phase::Ready);
+        assert_eq!(unchanged.turns.len(),1);
+        assert_eq!(unchanged.turns[0].events,first.turns[0].events);
         connection.submit(Command::Prompt("second turn".into())).unwrap();
         wait(&connection,|s|s.phase==Phase::Prompting&&s.turns.last().is_some_and(|t|t.events.contains(&Event::PermissionDenied)));
         connection.submit(Command::Cancel).unwrap();

@@ -130,7 +130,7 @@ class ReportTests(unittest.TestCase):
                                                "reference_verified":True,"reference_operation":"primitives3d.box",
                                                "reference_signature":"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)",
                                                "reference_source_unchanged":True,"reference_no_cad":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
-            write("assistant-check.json", {key:True for key in ("explicit_connect","configuration_confirmed","stream_rendered","permission_denial_rendered","cancel_drained","disconnected","panel_closed","source_unchanged","no_cad","peer_verified")})
+            write("assistant-check.json", {key:True for key in ("explicit_connect","configuration_confirmed","stream_rendered","permission_denial_rendered","cancel_drained","disconnected","panel_closed","source_unchanged","no_cad","peer_verified","oversize_refused","stale_context_refused","context_preview_verified","context_peer_verified","context_cleared","saved_source_unchanged")})
             write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
@@ -142,9 +142,16 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 34)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 35)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
+
+            assistant = json.loads((root / "assistant-check.json").read_text(encoding="utf-8"))
+            assistant["context_peer_verified"] = False
+            write("assistant-check.json", assistant)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-011"), "FAIL")
+            assistant["context_peer_verified"] = True
+            write("assistant-check.json", assistant)
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))

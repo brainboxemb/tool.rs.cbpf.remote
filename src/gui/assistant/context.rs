@@ -147,6 +147,19 @@ mod tests {
     }
 
     #[test]
+    fn saving_under_a_new_path_invalidates_capture() {
+        let mut editor = Editor::default();
+        editor.set_text("model = Box(1, 2, 3)".into());
+        let mut draft = Draft::default();
+        draft.capture_source(&editor).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        editor.save_path(temp.path().join("model.py").to_str().unwrap()).unwrap();
+        assert!(draft.compose("question", &editor).is_err());
+        draft.capture_source(&editor).unwrap();
+        assert!(draft.compose("question", &editor).is_ok());
+    }
+
+    #[test]
     fn oversized_context_is_not_truncated_or_retained() {
         let mut editor = Editor::default();
         editor.set_text("original".into());

@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 
 const PASTE_TEXT: &str = "# External clipboard: café 🧰\nfrom cbpf import Box";
 const COPY_TEXT: &str = "# Copied from Remote: é 🧰\nmodel = Box(1, 2, 3)";
+#[cfg(any(target_os="linux",windows))]
+const ASSISTANT_SOURCE: &str = "model = Box(\n# Unsaved \"é\" ```\n";
 const BOX_SIGNATURE: &str = "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)";
 
 fn select_all(view: &View, ctx: &egui::Context) -> bool {
@@ -76,7 +78,8 @@ impl Smoke {
             Mode::AssistantSmoke { python,root } => {
                 let root=root.canonicalize().map_err(|error|error.to_string())?;
                 view.assistant.configure_fixture(python,root.clone())?;
-                view.editor.set_text("# Unshared source revision".into());
+                view.editor.open_path(&root.join("model.py").to_string_lossy())?;
+                view.editor.set_text(ASSISTANT_SOURCE.into());
                 project_root=Some(root);
                 Kind::Assistant
             }
@@ -209,7 +212,7 @@ impl Smoke {
                 let result:Result<(),String>=(||{
                     let snapshot=view.assistant.snapshot();
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    if view.editor.text()!="# Unshared source revision"||client.state()!=State::Disconnected||client.pending()
+                    if view.editor.text()!=ASSISTANT_SOURCE||!view.editor.dirty()||client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                         return Err("Assistant changed model or CAD state".into());
                     }
@@ -242,19 +245,57 @@ impl Smoke {
                         6 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==2&&s.turns[1].events.contains(&Event::PermissionDenied))=>{
                             view.assistant.submit(Acp::Cancel)?;self.phase=7;
                         }
-                        7 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==2)&&root.join("peer.complete").is_file()=>{
+                        7 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==2)=>{
                             if rendered.as_ref().unwrap().0.turns.last().map(|t|t.events.as_slice())!=Some([Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended].as_slice()){
                                 return Err("Cancelled turn retained wrong events".into());
                             }
-                            view.assistant.disconnect();self.phase=8;
+                            let oversized=format!("x{}", "\u{0001}".repeat(crate::assistant::MAX_PROMPT-1));
+                            view.assistant.submit(Acp::Prompt(oversized))?;self.phase=8;
                         }
-                        8 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
-                            view.assistant.close();self.phase=9;
+                        8 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready
+                            &&s.acknowledged.is_some_and(|(_,ok)|!ok))=>{
+                            if snapshot.turns.len()!=2||!snapshot.error.as_deref().is_some_and(|e|e.contains("serialized request limit")){
+                                return Err("Oversized prompt did not preserve the previous turn".into());
+                            }
+                            view.assistant.capture_source(&view.editor)?;
+                            view.assistant.set_prompt("context question");
+                            view.editor.set_text("Changed after capture".into());
+                            let rejected=view.assistant.submit_current_prompt(&view.editor);
+                            view.editor.set_text(ASSISTANT_SOURCE.into());
+                            if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context(){
+                                return Err("Stale source context was not rejected and retained".into());
+                            }
+                            view.reference.search("Box");
+                            if !view.reference.select("primitives3d.box"){return Err("Expected API reference missing".into());}
+                            view.assistant.add_reference("primitives3d.box")?;
+                            self.phase=9;
                         }
-                        9 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                        9 if view.assistant.rendered_prompt().is_some()=>{
+                            let preview=view.assistant.rendered_prompt().unwrap().strip_prefix("CBPF context (JSON):\n")
+                                .ok_or("Context preview prefix missing")?;
+                            let actual:serde_json::Value=serde_json::from_str(preview).map_err(|e|e.to_string())?;
+                            let expected:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(root.join("peer.context"))
+                                .map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                            if actual!=expected{return Err("Context preview differs from the independent expected payload".into());}
+                            view.assistant.submit_current_prompt(&view.editor)?;
+                            self.phase=10;
+                        }
+                        10 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==3)
+                            &&root.join("peer.complete").is_file()=>{
+                            if view.assistant.has_context()||!snapshot.turns.last().is_some_and(|t|
+                                t.events==vec![Event::Text("Context received".into()),Event::Ended]){
+                                return Err("Accepted context was not cleared or response was missing".into());
+                            }
+                            view.assistant.disconnect();self.phase=11;
+                        }
+                        11 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
+                            view.assistant.close();self.phase=12;
+                        }
+                        12 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
                             println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
                                 "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
-                                "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true}));
+                                "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true,
+                                "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
