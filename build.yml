@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/123-i037-apply-source-proposal
+branch: issue/127-i039-run-context
 modules: all
-tasks: [build, test, gui, control]
-platforms: [linux, windows]
+tasks: [build, test]
+platforms: [linux]
