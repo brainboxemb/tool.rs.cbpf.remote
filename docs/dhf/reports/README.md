@@ -87,6 +87,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I028a-01](I028a-01.md) | Source line numbers and generic execution qualified together; combined Windows ZIP; permanent Linux passed |
 
+| [I031-01](I031-01.md) | Confirmed parameter table and local drafts; permanent Linux/Windows green; Apply separate |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
