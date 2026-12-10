@@ -9,7 +9,7 @@ cargo test --locked
 cargo run --locked
 ```
 
-The build task runs Cargo once. The performance task, when selected, measures the warm unchanged build, a temporary source edit and the restored source. The build plan records whether a target directory existed. Hosted CI uploads the plan, results and available executable. Do not compare a cold build to an existing-target build.
+The build task runs Cargo once. I020a records compiler-artifact freshness and actual compiler diagnostics for builds and product tests in build-evidence/*-compiler.json and *-output.txt. On hosted jobs that use the runner rather than the prepared image, the standard Rust Cache action restores compiled external dependencies. The exact cache key, restore/save timings and hit are recorded by the action; Cargo freshness is the evidence of actual reuse. Do not confuse an existing target with a fully fresh dependency set. The performance task, when selected, measures the warm unchanged build, a temporary source edit and the restored source. The build plan records whether a target directory existed. Hosted CI uploads the plan, results and available executable. Do not compare a cold build to an existing-target build.
 
 Record setup, compile, test, executable check, upload and total CI time in every [DHF report](dhf/reports/README.md). Compare the same platform, toolchain, build profile and cache state. The development target is a build and relevant tests within 10 seconds in a prepared environment. Total hosted feedback includes runner, checkout, setup and upload, and must be measured separately.
 

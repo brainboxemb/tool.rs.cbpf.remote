@@ -72,21 +72,27 @@ def compiler_observations(output: str, workspace: set[str]) -> tuple[dict, str]:
 
 def cargo_command(label, command, evidence_name, **kwargs) -> bytes:
     """One Cargo build/test, including compiler evidence even on failure."""
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"],
-        encoding="utf-8"))
+    metadata_command = ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"]
+    if "--offline" in command:
+        metadata_command.append("--offline")
+    metadata = json.loads(subprocess.check_output(metadata_command, encoding="utf-8"))
     actual = [*command, "--message-format=json"]
     # Preserve flags after Cargo's separator for test commands.
     if "--" in command:
         index = command.index("--")
         actual = [*command[:index], "--message-format=json", *command[index:]]
     output = b""
-    code = 0
+    code = -1
     try:
         result = measured(label, actual, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
         output = result.stdout
+        code = result.returncode
     except subprocess.CalledProcessError as error:
         code = error.returncode
+        output = error.stdout or b""
+        raise
+    except subprocess.TimeoutExpired as error:
+        code = 124
         output = error.stdout or b""
         raise
     finally:
