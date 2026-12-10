@@ -34,7 +34,7 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Explorer and projects | Browse local model files and open project descriptors | I029 integrates a bounded local inventory, independent editor open actions and typed project settings. Configured project imports are not executed. |
 | Model execution | Execute selected source, preserve existing CAD work, show result | Generic document-scoped CBPF callbacks; representative model execution (including FlexBenchDog) verified through the single executable on Linux and Windows. |
 | Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
-| Runs and parameters | Run history, confirmed values and pending edits | Not yet integrated. |
+| Runs and parameters | Run history, confirmed values and pending edits | I031 restores the confirmed parameter table and guarded Apply to a new CAD tab. Run history remains I032. |
 | API reference | Search the matching CBPF modeling API | Not yet integrated. |
 | Assistant | Optional docked or separate window, explicit model access | Later scope; prior preview had separate qualification limits. |
 
