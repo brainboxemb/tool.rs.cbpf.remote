@@ -18,6 +18,7 @@ import zipfile
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
 from .gui import prepare_assistant_fixture
+from .linux_packages import install_packages
 
 
 class ReferenceRefused(ValueError):
@@ -767,13 +768,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
         else:
             with tarfile.open(archive, "r:gz") as bundle:
                 bundle.extractall(destination, filter="data")
-            install = ["sudo", "apt-get", "install", "-y", "--no-install-recommends",
-                       *settings["linux"]["packages"]]
-            result = subprocess.run(install)
-            if result.returncode:
-                # Hosted runners can carry stale package lists.
-                subprocess.run(["sudo", "apt-get", "update"], check=True)
-                subprocess.run(install, check=True)
+            install_packages(settings["linux"]["packages"])
         name = "solidcraft.exe" if os.name == "nt" else "solidcraft"
         matches = [path for path in destination.rglob(name) if path.is_file()]
         if len(matches) != 1:
