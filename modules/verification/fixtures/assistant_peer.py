@@ -108,6 +108,15 @@ def main():
         update("agent_message_chunk",content={"type":"text","text":"Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished"})
         reply(third,{"stopReason":"end_turn"})
         path.with_suffix(".context_verified").write_text("exact context received",encoding="utf-8")
+        fourth=read()
+        assert fourth["method"]=="session/prompt"
+        text=fourth["params"]["prompt"][0]["text"]
+        assert text.startswith(prefix)
+        assert json.loads(text[len(prefix):])=={"question":"cancel context","source":"from cbpf import Box\nmodel = Box(1, 2, 3)\n"}
+        update("agent_message_chunk",content={"type":"text","text":"```python\nmodel = Box(9, 9, 9)\n```"})
+        cancel=read()
+        assert cancel["method"]=="session/cancel" and cancel["params"]=={"sessionId":"fixture"}
+        reply(fourth,{"stopReason":"end_turn"})
     path.with_suffix(".complete").write_text("expected turns, config and cancel",encoding="utf-8")
     assert sys.stdin.buffer.read()==b""
 

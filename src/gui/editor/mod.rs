@@ -158,7 +158,6 @@ mod tests {
         assert_eq!(editor.text(), replacement);
 
         let key = |modifiers: egui::Modifiers| egui::RawInput {
-            modifiers,
             events: vec![egui::Event::Key { key: egui::Key::Z, physical_key: Some(egui::Key::Z),
                 pressed: true, repeat: false, modifiers }],
             ..Default::default()

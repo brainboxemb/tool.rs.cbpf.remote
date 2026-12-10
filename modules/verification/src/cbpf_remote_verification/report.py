@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-013":
+        return "I037"
     if identifier == "UI-012":
         return "I036"
     if identifier in ("UI-011", "MAN-005"):
@@ -318,6 +320,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "assistant-check.json", "gui")
     case("UI-012", "Select and render one exact complete Python replacement from a normally finished source-bound Assistant reply, refuse ineligible and duplicate selections, detect changed source and dismiss without mutation.",
          assistant, all(assistant.get(key) is True for key in ("proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed", "source_unchanged", "saved_source_unchanged", "no_cad", "context_peer_verified")),
+         "assistant-check.json", "gui")
+    case("UI-013", "Explicit source approval applies the exact selected replacement once, refuses stale/wrong/replayed approvals and a locally cancelled context, preserves the saved file, background source and CAD state.",
+         assistant, all(assistant.get(key) is True for key in ("proposal_applied", "approval_stale_refused", "approval_wrong_id_refused", "approval_replay_refused", "background_source_preserved", "cancelled_context_refused", "saved_source_unchanged", "no_cad")),
          "assistant-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
