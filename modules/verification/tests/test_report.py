@@ -73,6 +73,7 @@ class ReportTests(unittest.TestCase):
             write("linked-callbacks.json", callbacks)
             write("linked-booleans.json", {name: {"reference_equal": True, "calls": 2}
                                            for name in ("cut", "join", "intersect")})
+            write("linked-parameters.json", {"calls":6,"reference_equal":True})
             write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
                                            "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
                                            "recovery": {"reference_equal": True}})
@@ -93,6 +94,13 @@ class ReportTests(unittest.TestCase):
             }
             for name in ("cut", "join", "intersect"):
                 primitives[name]["native_calls"] = 2
+            primitives["parameter_box"] = model(30780, [-27,-28.5,-5], [27,28.5,5])
+            rows = [{"name":name, "value":value, "unit":unit, "error":None}
+                    for name, value, unit in (("width_mm",60,"mm"), ("wall_mm",3,"mm"),
+                        ("inner_mm",54,"mm"), ("height_mm",10,"mm"), ("scale_ratio",2,""))]
+            primitives["parameter_box"].update(native_calls=6, parameter_tables={
+                "user":{"parameters":copy.deepcopy(rows),"cycles":[]},
+                "all":{"parameters":copy.deepcopy(rows),"cycles":[]}})
             write("primitive-check.json", primitives)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
@@ -108,11 +116,11 @@ class ReportTests(unittest.TestCase):
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
                           "linked_refusal_timeout_and_recovery",
-                          "linked_box_boolean_callbacks"]
+                          "linked_box_boolean_callbacks", "linked_parameter_declaration_callbacks"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 26)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 28)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
@@ -150,6 +158,15 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(report["automated_acceptance"])
             self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "CAD-007"), "FAIL")
             primitives["cut"]["native_calls"] = 2
+            write("primitive-check.json", primitives)
+
+            # Independent parameter evidence must not be bypassed by correct geometry.
+            primitives["parameter_box"]["parameter_tables"]["user"]["parameters"][0]["value"] = 61
+            write("primitive-check.json", primitives)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "CAD-010"), "FAIL")
+            primitives["parameter_box"]["parameter_tables"]["user"]["parameters"][0]["value"] = 60
             write("primitive-check.json", primitives)
 
             # A matching but incorrect measurement cannot qualify the EXE.

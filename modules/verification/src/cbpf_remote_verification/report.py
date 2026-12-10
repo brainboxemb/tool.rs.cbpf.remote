@@ -75,7 +75,36 @@ def observed_summary(identifier, observed):
     return str(observed)
 
 
+def parameter_tables_match(tables):
+    expected = {"width_mm": (60, "mm"), "wall_mm": (3, "mm"),
+                "inner_mm": (54, "mm"), "height_mm": (10, "mm"),
+                "scale_ratio": (2, "")}
+    for scope in ("user", "all"):
+        table = tables.get(scope, {})
+        rows = table.get("parameters", [])
+        if table.get("cycles") != [] or not isinstance(rows, list):
+            return False
+        if not all(isinstance(row, dict) and isinstance(row.get("name"), str)
+                   and not row.get("error") for row in rows):
+            return False
+        names = {row["name"]: row for row in rows}
+        if len(names) != len(rows) or "unused_mm" in names or not expected.keys() <= names.keys():
+            return False
+        if scope == "user" and names.keys() != expected.keys():
+            return False
+        for name, (value, unit) in expected.items():
+            row = names[name]
+            actual = row.get("value")
+            if (row.get("unit") != unit or not isinstance(actual, (int, float))
+                    or isinstance(actual, bool) or not math.isfinite(actual)
+                    or abs(actual - value) > 1e-8):
+                return False
+    return True
+
+
 def requirement(identifier):
+    if identifier in ("PY-010", "CAD-010"):
+        return "I030a"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
         return "I030"
     if identifier in ("CAD-003", "CAD-004", "CAD-005"):
@@ -210,6 +239,18 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         case(identifier, f"{name}: two native callbacks; one closed body; volume {volume} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
+    declarations = read("linked-parameters.json")
+    case("PY-010", "Five parameter declarations and one box match the pinned CBPF callback fixture.",
+         declarations, declarations.get("calls") == 6 and declarations.get("reference_equal") is True,
+         "linked-parameters.json", "test")
+    parameter_box = primitives.get("parameter_box", {})
+    case("CAD-010", "Parameter box: six callbacks; one closed 30780 mm³ body; exact independent geometry and five declared parameter values and units; unused declaration absent.",
+         parameter_box, geometry_matches(parameter_box, 30780, [-27,-28.5,-5], [27,28.5,5],
+                                          1e-5, 1e-6, 1e-6, calls=6) and
+         parameter_tables_match(parameter_box.get("parameter_tables", {})) and
+         all(parameter_box.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
+         "primitive-check.json", "control")
+
     gui = read("gui-model-check.json")
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",
          gui, gui.get("source_tabs") == 2 and gui.get("dirty_source_tabs") == 2 and
@@ -270,7 +311,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
                       "linked_refusal_timeout_and_recovery",
-                      "linked_box_boolean_callbacks"}
+                      "linked_box_boolean_callbacks", "linked_parameter_declaration_callbacks"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,

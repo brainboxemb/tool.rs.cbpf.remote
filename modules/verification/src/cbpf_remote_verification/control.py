@@ -1,3 +1,4 @@
+from .report import parameter_tables_match
 """Check the real SolidCraft desktop over its control port."""
 
 import hashlib
@@ -134,8 +135,8 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     with tempfile.TemporaryDirectory(prefix="cbpf-invalid-") as directory:
         for name, source, expected in (
             ("invalid.py", "from cbpf import Box\nmodel = Box(", b"Runtime"),
-            ("unsupported.py", (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8"),
-             b"unsupported native command: parameters.add"),
+            ("unsupported.py", "from cbpf import Cone\nmodel = Cone(20, 10, 30)\n",
+             b"unsupported native command: solid.cone"),
         ):
             path = Path(directory) / name
             path.write_text(source, encoding="utf-8")
@@ -222,6 +223,8 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
              [-10, -10, -2.5], [10, 10, 10.5], 3700, 2),
             ("intersect", cbpf_source / "examples/intersect/model.py",
              [-10, -5, -5], [10, 5, 5], 2000, 2),
+            ("parameter_box", cbpf_source / "examples/parameter_box/model.py",
+             [-27, -28.5, -5], [27, 28.5, 5], 30780, 6),
         ]
         for name, path, low, high, volume, calls in cases:
             inventory = execute("document.list", {})
@@ -263,6 +266,13 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert execute("document.list", {})["active_document_id"] == target
             observed.update(independent_measurement=geometry, previous_documents_preserved=True,
                             source_file_unchanged=True, new_tab_active=True)
+            if name == "parameter_box":
+                tables = {scope: execute("parameters.list", {"filter": scope}, target)
+                          for scope in ("user", "all")}
+                observed["parameter_tables"] = tables
+                (EVIDENCE / "parameter-observations.json").write_text(
+                    json.dumps(tables, indent=2) + "\n", encoding="utf-8")
+                assert parameter_tables_match(tables), tables
             results[name] = observed
             # Retain earlier successful cases even if a later case fails.
             (EVIDENCE / "primitive-check.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
