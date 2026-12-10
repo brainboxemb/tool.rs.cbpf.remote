@@ -1,0 +1,27 @@
+# I030r — Restore generic CBPF model execution
+
+## Purpose
+
+Correct the rejected operation-by-operation implementation in I030. Remote runs the actual CBPF library. It is not a second CAD API implementation. I030a/I030b are superseded by this change; their evidence remains historical.
+
+## Responsibility
+
+CBPF owns model discovery, parameter semantics, geometry translation, command parameters and feature/body results. SolidCraft validates and executes the command. Remote owns source revision, connection, cancellation, bounded callback transport, new-document lifecycle and presentation.
+
+The embedded connector already forwards a command name plus JSON arguments and accepts a JSON object. Preserve these values without rewriting dimensions, operations, targets or expressions. Remove the per-primitive dispatch and the assumption that every callback returns a body list. A sketch-only result is valid with an empty body inventory; final inspection checks the observed inventory, not an expected geometry recipe.
+
+Keep a host-owned boundary for document lifecycle and application/global actions. Model commands must have an explicit new document target, not a document selector supplied by the script. Authorize document-local modeling command families, not individual modeling operations; deny file/document lifecycle, UI/settings/plugins and external file actions. This is a trusted-local-source workbench, not a security sandbox; the server must enforce document scope. Unknown commands within a model family are resolved/refused by SolidCraft rather than by a Remote geometry table. The precise host scope needs qualification against the pinned SolidCraft 0.57.0 protocol. Do not copy Forge Runtime's experimental geometry policy or introduce a generated geometry allowlist.
+
+Retain the existing lazy document creation, distinct empty target, source/previous-document preservation, timeout/cancellation and no write retries. Before any attempt to create a document, failure must report that no CAD document was created. If creation was attempted, report the possibility of a partial tab even if its identity is not known. Use CBPF's structured error information where available; do not invent source positions.
+
+## Acceptance
+
+- Representative unchanged upstream CBPF models: parameter_box, sketch_plate and independent_bodies. Verify actual model callback transport and document preservation; no Remote geometry implementation changes per example. Retain the prior basic integration regressions.
+- A non-body callback reply (parameter or sketch) is accepted unchanged. Geometry-specific arguments and body names are not interpreted by Remote.
+- The host refuses lifecycle/global/file requests and attempted document selector overrides before transport. Verify explicit document target on each callback and exact arguments/reply, cancellation and no retry, invalid source without tab creation, and known/unknown target failure text.
+- Linux and Windows full qualification and actual SolidCraft, with the same single executable. No additional runtime, dependency, GUI redesign or geometry-specific expansion. Windows cache regression #96 must be separately verified before continuing feature expansion.
+- Source-only and sketch-only results are distinct; a model with no callbacks is not presented as a CAD document. The test report distinguishes verified examples from general compatibility.
+
+## Status
+
+Issue #97. Design recorded before implementation. Integration pending actual checks and document-scope verification.
