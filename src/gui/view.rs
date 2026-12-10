@@ -242,7 +242,7 @@ impl View {
                 ui.menu_button("File", |ui| {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
                         if ui.button("New     Ctrl+N").clicked() { ui.close(); self.new_file(); }
-                        if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
+                        if ui.button("Open Python…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
                         if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
                         if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
