@@ -14,6 +14,12 @@ const PASTE_TEXT: &str = "# External clipboard: café 🧰\nfrom cbpf import Box
 const COPY_TEXT: &str = "# Copied from Remote: é 🧰\nmodel = Box(1, 2, 3)";
 #[cfg(any(target_os="linux",windows))]
 const ASSISTANT_SOURCE: &str = "model = Box(\n# Unsaved \"é\" ```\n";
+#[cfg(any(target_os="linux",windows))]
+const ASSISTANT_ANSWER: &str = "Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished";
+#[cfg(any(target_os="linux",windows))]
+const PROPOSAL_A: &str = "from cbpf import Box\nmodel = Box(1, 2, 3)\n";
+#[cfg(any(target_os="linux",windows))]
+const PROPOSAL_B: &str = "from cbpf import Box\nmodel = Box(4, 5, 6)\n";
 const BOX_SIGNATURE: &str = "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)";
 
 fn select_all(view: &View, ctx: &egui::Context) -> bool {
@@ -284,20 +290,53 @@ impl Smoke {
                         }
                         10 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==3)
                             &&root.join("peer.complete").is_file()=>{
-                            if view.assistant.has_context()||!snapshot.turns.last().is_some_and(|t|
-                                t.events==vec![Event::Text("Context received".into()),Event::Ended]){
-                                return Err("Accepted context was not cleared or response was missing".into());
+                            let turn=snapshot.turns.last().ok_or("Context turn missing")?;
+                            let id=turn.id;
+                            if view.assistant.has_context()||turn.events!=vec![Event::Text(ASSISTANT_ANSWER.into()),Event::Ended]
+                                ||!turn.completion.as_ref().is_some_and(|c|c.normal()){
+                                return Err("Accepted context was not cleared or normal response was missing".into());
                             }
-                            view.assistant.disconnect();self.phase=11;
+                            for (old,section) in [(snapshot.turns[0].id,0),(snapshot.turns[1].id,0),(id,3),(id,4)]{
+                                if view.assistant.select_proposal(&view.editor,old,section).is_ok(){
+                                    return Err("Unbound, cancelled or incomplete code accepted as proposal".into());
+                                }
+                            }
+                            view.assistant.select_proposal(&view.editor,id,2)?;
+                            if view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_B,true))
+                                ||view.assistant.select_proposal(&view.editor,id,1).is_ok(){
+                                return Err("Selected source proposal did not retain exact replacement".into());
+                            }
+                            self.phase=11;
                         }
-                        11 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
-                            view.assistant.close();self.phase=12;
+                        11 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==2&&current)=>{
+                            let id=view.assistant.rendered_review().unwrap().0;
+                            view.editor.set_text("Changed after proposal".into());
+                            let stale=view.assistant.proposal_text(&view.editor).is_some_and(|(_,_,current)|!current);
+                            view.editor.set_text(ASSISTANT_SOURCE.into());
+                            if !stale{return Err("Proposal remained current after source change".into());}
+                            view.assistant.dismiss_proposal();
+                            view.assistant.select_proposal(&view.editor,id,1)?;
+                            if view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_A,true)){
+                                return Err("Explicit alternate proposal selection failed".into());
+                            }
+                            self.phase=12;
                         }
-                        12 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                        12 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
+                            view.assistant.dismiss_proposal();
+                            if view.assistant.proposal_text(&view.editor).is_some(){return Err("Dismiss did not clear proposal".into());}
+                            view.assistant.disconnect();self.phase=13;
+                        }
+                        13 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
+                            if view.assistant.proposal_text(&view.editor).is_some(){return Err("Proposal survived disconnect".into());}
+                            view.assistant.close();self.phase=14;
+                        }
+                        14 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
                             println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
                                 "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
                                 "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true,
-                                "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true}));
+                                "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true,
+                                "proposal_reviewed":true,"proposal_alternate_selected":true,"proposal_stale_detected":true,
+                                "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

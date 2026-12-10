@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/119-i035-model-context
+branch: issue/121-i036-source-proposals
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]

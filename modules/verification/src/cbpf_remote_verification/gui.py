@@ -168,7 +168,8 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
         keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
                 "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad",
-                "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared")
+                "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
+                "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed")
         if not all(assistant.get(key) is True for key in keys):
             raise ValueError("Assistant GUI acceptance failed")
         if not (root / "peer.complete").is_file() or (root / "not-granted.txt").exists():
