@@ -79,6 +79,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I029-01](I029-01.md) | Explorer merged; full DEV and prepared-image qualification passed; manual acceptance separate |
 
+| [I030-01](I030-01.md) | Box Boolean operations merged; both-platform permanent qualification passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
