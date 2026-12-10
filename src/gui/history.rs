@@ -104,14 +104,14 @@ impl History {
             .or_else(|| self.records(tab).next())
     }
 
-    pub(super) fn draw(&mut self, ui: &mut egui::Ui, editor: &Editor, trace: &TraceSnapshot) -> Option<u64> {
+    pub(super) fn draw(&mut self, ui: &mut egui::Ui, editor: &Editor, trace: &TraceSnapshot, assistant_ready:bool) -> (Option<u64>,Option<u64>) {
         let tab = editor.active_id();
         ui.label("Retained results only — not the live SolidCraft document.");
         if self.omitted > 0 { ui.label(format!("{} older session runs omitted", self.omitted)); }
         let mut selected = self.select(tab, self.preferred);
         let Some(initial) = self.selected(tab) else {
             ui.label("No retained source runs for this document.");
-            return None;
+            return (None,None);
         };
         egui::ComboBox::from_id_salt(("run-history", tab))
             .selected_text(initial.label(editor))
@@ -121,7 +121,13 @@ impl History {
                 }
             });
         self.select(tab, selected);
-        let record = self.selected(tab)?;
+        let Some(record)=self.selected(tab) else{return (None,None);};
+        let mut attach=None;
+        #[cfg(any(target_os="linux",windows))]
+        if ui.add_enabled(assistant_ready&&editor.matches_run(&record.source)&&!matches!(&record.state,State::Pending),
+            egui::Button::new("Add result to Assistant")).on_hover_text("Include this retained observation in the next explicit Assistant prompt.").clicked(){
+            attach=Some(record.id);
+        }
         ui.label(editor.run_description(&record.source));
         if let Ok(timestamp) = record.submitted.duration_since(UNIX_EPOCH) {
             ui.label(format!("Submitted {:.1} s ago (Unix time {} s)",
@@ -189,7 +195,7 @@ impl History {
                 row.status.label(), row.elapsed.as_secs_f64()*1000.0));
         }
         if !found { ui.label("No exchanges retained for this action (not sent, pending, cleared or omitted)."); }
-        Some(record.id)
+        (Some(record.id),attach)
     }
 }
 

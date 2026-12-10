@@ -1,6 +1,6 @@
 //! Explicit, bounded, read-only context for one Assistant prompt.
 //! The editor identity stays local; only selected data enters the prompt.
-use super::super::editor::{Editor, RunSource};
+use super::super::{editor::{Editor, RunSource},history::{History,RunContext}};
 use crate::assistant::MAX_PROMPT;
 use crate::reference::{Catalog, Entry};
 use serde_json::{Value, json};
@@ -17,11 +17,12 @@ struct Source {
 pub(super) struct Draft {
     source: Option<Source>,
     entries: Vec<String>,
+    run: Option<RunContext>,
 }
 
 impl Draft {
     pub(super) fn has_context(&self) -> bool {
-        self.source.is_some() || !self.entries.is_empty()
+        self.source.is_some() || !self.entries.is_empty() || self.run.is_some()
     }
 
     pub(super) fn source_info(&self) -> Option<(&str, bool)> {
@@ -29,6 +30,16 @@ impl Draft {
     }
 
     pub(super) fn entries(&self) -> &[String] { &self.entries }
+
+    pub(super) fn run_info(&self) -> Option<(u64,&str)> {
+        self.run.as_ref().map(|run|(run.id(),run.value()["kind"].as_str().unwrap_or("Run")))
+    }
+    pub(super) fn add_run_result(&mut self, run:RunContext, question:&str) -> Result<(),String> {
+        let previous=self.run.replace(run);
+        if let Err(error)=self.encode(question){self.run=previous;return Err(error);}
+        Ok(())
+    }
+    pub(super) fn remove_run_result(&mut self){self.run=None;}
 
     pub(super) fn capture_source(&mut self, editor: &Editor) -> Result<(), String> {
         if editor.text().len() > MAX_PROMPT {
@@ -67,9 +78,12 @@ impl Draft {
         if index < self.entries.len() { self.entries.remove(index); }
     }
 
-    pub(super) fn compose(&self, question: &str, editor: &Editor) -> Result<String, String> {
+    pub(super) fn compose(&self, question: &str, editor: &Editor, history:&History) -> Result<String, String> {
         if self.source.as_ref().is_some_and(|s| !editor.matches_run(&s.capture)) {
             return Err("Captured source no longer matches the active tab. Recapture or remove it.".into());
+        }
+        if self.run.as_ref().is_some_and(|run|!run.matches(history,editor)){
+            return Err("Selected Run result no longer matches the active source or retained history. Remove or select another result.".into());
         }
         self.encode(question)
     }
@@ -88,6 +102,7 @@ impl Draft {
             }).collect::<Result<Vec<_>, _>>()?;
             payload["cbpf_reference"] = json!({"revision": catalog.revision, "entries": entries});
         }
+        if let Some(run)=&self.run{payload["run_result"]=run.value().clone();}
         let text = format!("{PREFIX}{payload}");
         if text.len() > MAX_PROMPT {
             return Err("Selected context and question exceed the 16 KiB text limit. Remove context or shorten the question.".into());
@@ -134,7 +149,7 @@ mod tests {
     fn chat_only_does_not_share_editor_text() {
         let mut editor = Editor::default();
         editor.set_text("private source".into());
-        assert_eq!(Draft::default().compose("  chat\n", &editor).unwrap(), "  chat\n");
+        assert_eq!(Draft::default().compose("  chat\n", &editor, &History::default()).unwrap(), "  chat\n");
     }
 
     #[test]
@@ -145,21 +160,21 @@ mod tests {
         editor.set_text(source.into());
         let mut draft = Draft::default();
         draft.capture_source(&editor).unwrap();
-        assert_eq!(payload(&draft.compose("question", &editor).unwrap()),
+        assert_eq!(payload(&draft.compose("question", &editor, &History::default()).unwrap()),
             json!({"question":"question","source":source}));
         assert_eq!(draft.source_info(), Some(("Untitled 1", true)));
         editor.new_buffer().unwrap();
-        assert!(draft.compose("question", &editor).is_err());
+        assert!(draft.compose("question", &editor, &History::default()).is_err());
         editor.select(original).unwrap();
-        assert!(draft.compose("question", &editor).is_ok());
+        assert!(draft.compose("question", &editor, &History::default()).is_ok());
         editor.set_text("changed".into());
-        assert!(draft.compose("question", &editor).is_err());
+        assert!(draft.compose("question", &editor, &History::default()).is_err());
         editor.set_text(source.into());
-        assert!(draft.compose("question", &editor).is_ok());
+        assert!(draft.compose("question", &editor, &History::default()).is_ok());
         editor.close_tab(original, true).unwrap();
-        assert!(draft.compose("question", &editor).is_err());
+        assert!(draft.compose("question", &editor, &History::default()).is_err());
         draft.remove_source();
-        assert_eq!(draft.compose("question", &editor).unwrap(), "question");
+        assert_eq!(draft.compose("question", &editor, &History::default()).unwrap(), "question");
     }
 
     #[test]
@@ -170,9 +185,9 @@ mod tests {
         draft.capture_source(&editor).unwrap();
         let temp = tempfile::tempdir().unwrap();
         editor.save_path(temp.path().join("model.py").to_str().unwrap()).unwrap();
-        assert!(draft.compose("question", &editor).is_err());
+        assert!(draft.compose("question", &editor, &History::default()).is_err());
         draft.capture_source(&editor).unwrap();
-        assert!(draft.compose("question", &editor).is_ok());
+        assert!(draft.compose("question", &editor, &History::default()).is_ok());
     }
 
     #[test]
@@ -184,8 +199,42 @@ mod tests {
         editor.set_text("x".repeat(MAX_PROMPT));
         assert!(draft.capture_source(&editor).is_err());
         editor.set_text("original".into());
-        assert!(draft.compose(&"x".repeat(MAX_PROMPT), &editor).is_err());
-        assert_eq!(payload(&draft.compose("ok", &editor).unwrap())["source"], "original");
+        assert!(draft.compose(&"x".repeat(MAX_PROMPT), &editor, &History::default()).is_err());
+        assert_eq!(payload(&draft.compose("ok", &editor, &History::default()).unwrap())["source"], "original");
+    }
+
+    #[test]
+    fn run_result_is_explicit_and_stale_selection_is_refused() {
+        use super::super::super::history::Kind;
+        use std::{collections::BTreeMap,rc::Rc};
+        let mut editor=Editor::default();
+        editor.set_text("private source".into());
+        let mut history=History::default();
+        history.start(1,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
+        history.fail(1,"Failure: café");
+        let mut draft=Draft::default();
+        assert_eq!(draft.compose("question",&editor,&history).unwrap(),"question");
+        draft.add_run_result(history.capture_assistant_result(&editor,1).unwrap(),"question").unwrap();
+        let data=payload(&draft.compose("question",&editor,&history).unwrap());
+        assert_eq!(data,json!({"question":"question","run_result":{
+            "kind":"Run","outcome":"failed_outcome_uncertain","geometry":{"available":false},
+            "parameters":{"available":false},"diagnostic":"Failure: café"}}));
+        assert_eq!(draft.run_info(),Some((1,"Run")));
+        editor.set_text("changed".into());
+        assert!(draft.compose("question",&editor,&history).is_err());
+        editor.set_text("private source".into());
+        draft.capture_source(&editor).unwrap();
+        let data=payload(&draft.compose("question",&editor,&history).unwrap());
+        assert_eq!(data["source"],"private source");
+        assert_eq!(data["run_result"]["diagnostic"],"Failure: café");
+        history.start(2,Rc::new(editor.capture_source()),Kind::Run,BTreeMap::new());
+        history.fail(2,&"x".repeat(MAX_PROMPT-512));
+        let next=history.capture_assistant_result(&editor,2).unwrap();
+        assert!(draft.add_run_result(next,&"question".repeat(100)).is_err());
+        assert_eq!(draft.run_info(),Some((1,"Run")));
+        draft.remove_run_result();
+        assert_eq!(payload(&draft.compose("question",&editor,&history).unwrap()),
+            json!({"question":"question","source":"private source"}));
     }
 
     #[test]
@@ -211,7 +260,7 @@ mod tests {
         draft.add_reference("primitives3d.box").unwrap();
         draft.add_reference("primitives3d.box").unwrap();
         assert!(draft.add_reference("unknown").is_err());
-        let actual = payload(&draft.compose("box question", &editor).unwrap());
+        let actual = payload(&draft.compose("box question", &editor, &History::default()).unwrap());
         assert_eq!(actual["cbpf_reference"]["revision"], catalog.revision);
         let entries = actual["cbpf_reference"]["entries"].as_array().unwrap();
         assert_eq!(entries.len(), 1);
@@ -219,6 +268,6 @@ mod tests {
         assert_eq!(entries[0]["syntax"], catalog.detail("primitives3d.box").unwrap().syntax);
         assert!(actual.get("source").is_none());
         draft.remove_reference(0);
-        assert_eq!(draft.compose("box question", &editor).unwrap(), "box question");
+        assert_eq!(draft.compose("box question", &editor, &History::default()).unwrap(), "box question");
     }
 }

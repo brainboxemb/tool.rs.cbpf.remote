@@ -4,7 +4,7 @@ use eframe::egui;
 use crate::assistant::{ConfigStatus,Phase,connection::{Command,Connection,Launch,Snapshot}};
 use std::time::Duration;
 use super::{changed_range, context::Draft, proposal::Proposals, transcript};
-use super::super::editor::{Editor,RunSource};
+use super::super::{editor::{Editor,RunSource},history::History};
 
 struct Pending {
     id: u64,
@@ -61,11 +61,16 @@ impl Chat {
         if !self.context_ready(){return Err("Assistant is not ready".into());}
         self.context.add_reference(id)
     }
+    pub(super) fn add_run_result(&mut self,history:&History,editor:&Editor,id:u64)->Result<(),String>{
+        if !self.context_ready(){return Err("Assistant is not ready".into());}
+        let run=history.capture_assistant_result(editor,id)?;
+        self.context.add_run_result(run,&self.prompt)
+    }
     pub(super) fn set_prompt(&mut self,text:&str){self.prompt=text.to_owned();}
-    pub(super) fn submit_current_prompt(&mut self,editor:&Editor)->Result<(),String>{
+    pub(super) fn submit_current_prompt(&mut self,editor:&Editor,history:&History)->Result<(),String>{
         if !self.context_ready(){return Err("Assistant is not ready".into());}
         if self.prompt.trim().is_empty(){return Err("Enter a question".into());}
-        let text=self.context.compose(&self.prompt,editor)?;
+        let text=self.context.compose(&self.prompt,editor,history)?;
         let size=self.snapshot().prompt_frame_size(&text).ok_or("Assistant is not ready")?;
         if size>crate::assistant::MAX_REQUEST{return Err("Serialized request exceeds 32 KiB. Shorten the question or remove context.".into());}
         self.enqueue(Command::Prompt(text),true)
@@ -79,7 +84,7 @@ impl Chat {
         let id=self.connection.as_mut().ok_or("Agent is disconnected")?.submit(command)?;
         self.pending=Some(Pending{id,clear_prompt:clear,bind_source}); self.message=None; Ok(())
     }
-    pub(super) fn show(&mut self,ui:&mut egui::Ui,editor:&Editor,can_edit:bool)->(std::sync::Arc<Snapshot>,Option<u64>){
+    pub(super) fn show(&mut self,ui:&mut egui::Ui,editor:&Editor,history:&History,can_edit:bool)->(std::sync::Arc<Snapshot>,Option<u64>){
         self.rendered_prompt=None;
         self.rendered_review=None;
         self.repaint(ui.ctx());
@@ -165,7 +170,14 @@ impl Chat {
                     });
                 }
                 if let Some(i)=remove{self.context.remove_reference(i);self.message=None;}
-                ui.small("Add API entries from Help > CBPF API reference.");
+                if let Some((id,kind))=self.context.run_info(){
+                    ui.horizontal_wrapped(|ui|{
+                        ui.small(format!("Selected {kind} #{id}"));
+                        if ui.small_button("Remove result").clicked(){self.context.remove_run_result();self.message=None;}
+                    });
+                    ui.small("Diagnostics may contain local paths or source text. Review the exact preview before sending.");
+                }
+                ui.small("Add API entries from Help > CBPF API reference, or a retained result from Runs.");
             });
             let r=ui.add_enabled(ready,egui::TextEdit::multiline(&mut self.prompt).font(egui::FontId::proportional(15.0))
                 .desired_rows(3).desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the Assistant…"));
@@ -209,7 +221,7 @@ impl Chat {
         }
         let approval=self.show_review(ui.ctx(),editor,ready&&can_edit);
         if send_prompt{
-            if let Err(error)=self.submit_current_prompt(editor){self.message=Some(error);}
+            if let Err(error)=self.submit_current_prompt(editor,history){self.message=Some(error);}
         }else if let Some(command)=command{
             if let Err(error)=self.submit(command){self.message=Some(error);}
         }
