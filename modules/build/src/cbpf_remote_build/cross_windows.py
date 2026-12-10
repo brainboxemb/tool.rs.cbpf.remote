@@ -1,5 +1,6 @@
 """Opt-in Linux-hosted MSVC cross-build experiment. No runtime qualification."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -16,6 +17,9 @@ from .build import EVIDENCE, cargo_command, measured, target_directory
 
 TARGET = "x86_64-pc-windows-msvc"
 VERSION = "0.24.2"
+# Versions observed in the successful stage-A payload inventory.
+SDK_VERSION = "10.0.26100"
+CRT_VERSION = "14.44.17.14"
 ARCHIVE = f"cargo-xwin-v{VERSION}.x86_64-unknown-linux-musl.tar.gz"
 ARCHIVE_SHA256 = "b17075336a26dbbb11e6ad02c91b198da175f2fab7e252ca60cce532ab61337d"
 URL = f"https://github.com/rust-cross/cargo-xwin/releases/download/v{VERSION}/{ARCHIVE}"
@@ -76,15 +80,24 @@ def cross_windows(checkout: str, cbpf_revision: str) -> None:
                 "cbpf_revision": cbpf_revision, "host": platform.platform(),
                 "target": TARGET, "profile": "dev", "cargo_xwin": VERSION,
                 "cargo_xwin_archive_sha256": ARCHIVE_SHA256,
-                "sdk_crt_pinned": False, "runtime_verified": False,
+                "sdk_version": SDK_VERSION, "crt_version": CRT_VERSION,
+                "sdk_crt_pinned": True, "sdk_payload_hashes_independently_pinned": False,
+                "runtime_verified": False,
                 "initial_target_exists": (target / TARGET / "debug/deps").exists()}
     def save():
         metadata_path.write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
     save()
     # Do not place Microsoft's SDK/CRT or cargo-xwin under the uploaded artifact
     # or the Cargo target cache. This is a build-only acquisition.
-    with tempfile.TemporaryDirectory(prefix="cbpf-xwin-") as directory:
-        root = Path(directory)
+    with ExitStack() as cleanup:
+        # Keep linker paths stable on fresh hosted runners so Cargo fingerprints
+        # can be reused later. Never put the SDK in an uploaded or cached folder.
+        if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_TEMP"):
+            root = Path(os.environ["RUNNER_TEMP"]) / f"cbpf-xwin-{VERSION}-{SDK_VERSION}-{CRT_VERSION}"
+            root.mkdir()
+            cleanup.callback(shutil.rmtree, root)
+        else:
+            root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="cbpf-xwin-")))
         archive = root / ARCHIVE
         tool = root / "cargo-xwin"
         with urllib.request.urlopen(URL, timeout=60) as source, archive.open("wb") as destination:
@@ -94,7 +107,8 @@ def cross_windows(checkout: str, cbpf_revision: str) -> None:
             destination.write(data)
         extract_tool(archive, tool)
         env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
-                   XWIN_CACHE_DIR=str(root / "sdk"), XWIN_ARCH="x86_64")
+                   XWIN_CACHE_DIR=str(root / "sdk"), XWIN_ARCH="x86_64",
+                   XWIN_SDK_VERSION=SDK_VERSION, XWIN_CRT_VERSION=CRT_VERSION)
         identity["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         identity["clang"] = subprocess.check_output(["clang", "--version"], text=True).splitlines()[0]
         identity["tool_version"] = subprocess.check_output(["cargo", "xwin", "--version"], env=env, text=True).strip()
@@ -114,7 +128,11 @@ def cross_windows(checkout: str, cbpf_revision: str) -> None:
         save()
         measured("Windows SDK/CRT acquisition", ["cargo", "xwin", "cache", "xwin"], env=env)
         marker = root / "sdk/xwin/DONE"
-        identity["sdk_payload_inventory"] = sorted(marker.read_text(encoding="utf-8").splitlines())
+        inventory = sorted(marker.read_text(encoding="utf-8").splitlines())
+        if (f"Microsoft.VC.{CRT_VERSION}.CRT.Headers.base.vsix" not in inventory
+                or not any(name.startswith(f"Win11SDK_{SDK_VERSION}_") for name in inventory)):
+            raise ValueError("SDK/CRT payload inventory does not match version pins")
+        identity["sdk_payload_inventory"] = inventory
         save()
         command = ["cargo", "xwin", "build", "--locked", "--target", TARGET]
         cargo_command("Windows cross-build", command, "cross-windows-build", env=env)

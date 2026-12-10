@@ -128,3 +128,7 @@ The full CI uses the exact application executable for frozen imports, pinned cal
 ## Version-matched API reference
 
 The existing product build checks the unchanged generated artifact at src/reference/modeling.json against provenance.json and the verified CBPF submodule revision before Cargo. Preserve its exact bytes on Windows via .gitattributes. A normal bare Cargo build without the verified revision marker leaves the reference browser unavailable; use the existing Python build module for a matched reference. Update provenance and the generated upstream artifact together with the CBPF source pin. No runtime network access or extra distribution file.
+
+## I046 cross-build experiment
+
+On the exact experiment branch, `python -m cbpf_remote_ci --tasks cross-windows` builds the Windows MSVC application and existing test harnesses on Linux. It uses cargo-xwin 0.24.2 with a verified release digest and the observed SDK 10.0.26100 / CRT 14.44.17.14 version selections. SDK payload hash pinning and license review are still outstanding; no SDK content is uploaded or placed in the public prepared image. Hosted equivalence uses one Linux build job and one Windows runtime-only job. The latter uses `--ci --cross-runtime` with the exact planner binding and downloads the application and test artifacts from the same run. Ordinary DEV/main CI is not changed by this experiment.
