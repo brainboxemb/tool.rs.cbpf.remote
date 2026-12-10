@@ -133,6 +133,8 @@ Write a report after every work session. A report records results, not intended 
 | [I048-01](I048-01.md) | Compact Assistant separately qualified; integrated candidate and visual review pending |
 | [I049-01](I049-01.md) | Initial editing, diagnostic and Explorer corrections passed both native platforms |
 
+| [I051-01](I051-01.md) | ForgeScript role; uncontained Assistant launch refused; restricted PR and permanent DEV qualified |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
