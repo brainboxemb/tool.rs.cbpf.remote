@@ -97,11 +97,21 @@ def cross_windows(checkout: str, cbpf_revision: str) -> None:
                    XWIN_CACHE_DIR=str(root / "sdk"), XWIN_ARCH="x86_64")
         identity["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
         identity["clang"] = subprocess.check_output(["clang", "--version"], text=True).splitlines()[0]
-        identity["lld"] = subprocess.check_output(["lld-link", "--version"], text=True).splitlines()[0]
         identity["tool_version"] = subprocess.check_output(["cargo", "xwin", "--version"], env=env, text=True).strip()
         save()
         measured("Windows Rust target setup", ["rustup", "target", "add", TARGET])
         measured("Windows LLVM tools setup", ["rustup", "component", "add", "llvm-tools"])
+        # cargo-xwin creates the lld-link alias from the Rust toolchain if
+        # the hosted image does not expose a system lld-link on PATH.
+        system_lld = shutil.which("lld-link")
+        if system_lld:
+            linker = [system_lld, "--version"]
+        else:
+            libdir = Path(subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip())
+            linker = [str(libdir.parent / "bin/rust-lld"), "-flavor", "link", "--version"]
+        identity["lld"] = subprocess.check_output(linker, text=True).splitlines()[0]
+        identity["lld_path"] = linker[0]
+        save()
         measured("Windows SDK/CRT acquisition", ["cargo", "xwin", "cache", "xwin"], env=env)
         marker = root / "sdk/xwin/DONE"
         identity["sdk_payload_inventory"] = sorted(marker.read_text(encoding="utf-8").splitlines())

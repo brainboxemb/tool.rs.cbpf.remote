@@ -17,7 +17,7 @@ from cbpf_remote_build.cross_windows import cross_windows
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
-from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
+from .config import APP_DEPENDENT_TASKS, EXPERIMENTAL_TASKS, matrix, read_config, resolve
 from cbpf_remote_verification.control import control, control_settings
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
@@ -110,7 +110,7 @@ def main():
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+        plan.update(resolved, modules=config["modules"], full_scope=set(config["tasks"]) - EXPERIMENTAL_TASKS <= set(tasks))
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
