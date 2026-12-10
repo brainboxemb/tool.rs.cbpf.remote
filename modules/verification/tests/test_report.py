@@ -104,6 +104,8 @@ class ReportTests(unittest.TestCase):
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
             self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 22)
+            manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
+            self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))

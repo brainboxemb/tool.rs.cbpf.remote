@@ -36,6 +36,7 @@ Project settings do not grant permission to execute a project or resolve imports
 - Actual GUI test opens a folder, displays its entries, opens a Python file into an independent editor tab, refreshes the tree, and preserves earlier unsaved source. A scan failure appears in Problems; the window stays responsive.
 - Project settings tests cover valid and invalid descriptors, unknown fields, relative paths, ordered import paths, create without overwrite, unchanged save and refusal of externally changed descriptors.
 - The GUI opens and saves the real project descriptor without changing the model source. Unsupported project Run is refused with a clear message.
+- Manual Windows acceptance covers selecting a folder and opening a project through the native dialogs, cancellation without state changes, and mouse-driven navigation. Programmatic GUI smoke is not evidence of physical dialog interaction.
 - Retain the full I028 clipboard and diagnostics checks and the I026 CAD checks. Deliver the exact qualified single executable with its report.
 
 ## 4. Status and verification history

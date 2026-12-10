@@ -64,7 +64,7 @@ def observed_summary(identifier, observed):
     if identifier == "UI-004":
         errors = differences(observed)
         return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
-    if identifier == "UI-005":
+    if identifier in ("UI-005", "MAN-004"):
         return (f"Source tabs: {observed.get('source_tabs')}; dirty: {observed.get('dirty_tabs')}; "
                 f"project saved: {observed.get('project_saved')}; unsupported Run refused: {observed.get('project_run_refused')}; "
                 f"inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
@@ -243,7 +243,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
             individual.append({"name": name, "status": {"ok":"PASS", "FAILED":"FAIL", "ignored":"SKIP"}[result]})
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
                                  ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface."),
-                                 ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application.")):
+                                 ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application."),
+                                 ("MAN-004", "Native Windows folder and project dialogs, cancellation, and mouse-driven Explorer navigation.")):
         rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
                      "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})
