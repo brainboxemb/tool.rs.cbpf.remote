@@ -36,7 +36,7 @@ pub(super) struct Setup {
     directory:String,
     message:Option<String>,
     chat:chat::Chat,
-    pub(super) rendered:Option<(crate::assistant::Phase,usize,bool,bool,bool)>,
+    pub(super) rendered:Option<(Arc<Snapshot>,bool)>,
 }
 
 impl Setup {
@@ -182,9 +182,7 @@ impl Setup {
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());
         let snap=self.chat.show(ui);
-        self.rendered=Some((snap.phase,snap.turns.len(),native,
-            snap.turns.last().is_some_and(|t|t.events.iter().any(|e|matches!(e,crate::assistant::Event::Text(_)))),
-            snap.turns.last().is_some_and(|t|t.events.contains(&crate::assistant::Event::PermissionDenied))));
+        self.rendered=Some((snap,self.chat.can_submit()));
     }
     fn show_form(&mut self,ctx:&egui::Context){
         let Some(form)=self.form.as_mut() else{return;};

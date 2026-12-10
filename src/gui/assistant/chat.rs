@@ -29,6 +29,7 @@ impl Chat {
     pub(super) fn repaint(&self,ctx:&egui::Context){
         if self.active(){ctx.request_repaint_after(Duration::from_millis(50));}
     }
+    pub(super) fn can_submit(&self)->bool{self.active()&&self.pending.is_none()}
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{
         if self.pending.is_some(){return Err("Awaiting agent acknowledgement".into());}
         let clear=matches!(&command,Command::Prompt(_));
@@ -60,7 +61,7 @@ impl Chat {
             ui.colored_label(ui.visuals().error_fg_color,error);
         }
         if self.connection.is_none(){return snap;}
-        let ready=active&&snap.phase==Phase::Ready&&self.pending.is_none();
+        let ready=self.can_submit()&&snap.phase==Phase::Ready;
         if !snap.config.is_empty(){
             ui.add_enabled_ui(ready,|ui|ui.horizontal_wrapped(|ui|{
                 for (i,option) in snap.config.iter().enumerate(){
@@ -92,7 +93,7 @@ impl Chat {
             ui.horizontal(|ui|{
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                     if snap.phase==Phase::Prompting||snap.phase==Phase::Cancelling{
-                        let r=ui.add_enabled(active&&snap.phase==Phase::Prompting&&self.pending.is_none(),egui::Button::new("Stop"));
+                        let r=ui.add_enabled(self.can_submit()&&snap.phase==Phase::Prompting,egui::Button::new("Stop"));
                         if r.clicked(){command=Some(Command::Cancel);}
                     }else{
                         let r=ui.add_enabled(can_send,egui::Button::new("Send"));

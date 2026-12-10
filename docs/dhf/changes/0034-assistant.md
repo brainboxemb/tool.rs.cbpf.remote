@@ -30,3 +30,6 @@ Adapt the previous Remote's optional right dock, native viewport, session profil
 
 ## Windows GUI failure checkpoint
 Run 48568024731 passed Linux and the Windows Rust local peer test (85 application tests passed), but the Windows native Assistant GUI exited at phase 2 with `Agent transport ended: Eof`. The test log is in failed artifact 16417126904. The first failing phase is connection/handshake, not a confirmed protocol or process-tree defect. Preserve deterministic fixture startup, launch and exception markers in the existing failure evidence. Do not retain real agent stderr or change the acceptance criteria. Retry both platforms; fix the proven cause before integration.
+
+## GUI smoke acknowledgement race
+Run 48570641755 Linux failed in phase 3 with `Awaiting agent acknowledgement` (artifact 16418055993). The smoke driver combined the previous rendered phase with a newer worker snapshot before the GUI consumed its queued acknowledgement. Use the same immutable rendered snapshot and the composer's command gate for all smoke actions. Preserve streaming, cancellation and permission assertions; no sleep or retry hides a rejected operation.

@@ -213,6 +213,8 @@ impl Smoke {
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                         return Err("Assistant changed model or CAD state".into());
                     }
+                    // Use the snapshot actually rendered, with its command acknowledgement gate.
+                    let rendered=view.assistant.rendered.as_ref().map(|(snap,ready)|(std::sync::Arc::clone(snap),*ready));
                     match self.phase{
                         0=>{
                             view.assistant.open();
@@ -222,26 +224,26 @@ impl Smoke {
                             if root.join("peer.launched").exists(){return Err("Opening panel launched agent".into());}
                             view.assistant.connect()?;self.phase=2;
                         }
-                        2 if view.assistant.rendered.is_some_and(|r|r.0==Phase::Ready)=>{
+                        2 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
                             view.assistant.submit(Acp::Config("model".into(),"smart".into()))?;self.phase=3;
                         }
-                        3 if snapshot.config_status==ConfigStatus::Confirmed&&view.assistant.rendered.is_some_and(|r|r.0==Phase::Ready)=>{
+                        3 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.config_status==ConfigStatus::Confirmed)=>{
                             view.assistant.submit(Acp::Prompt("first turn".into()))?;self.phase=4;
                         }
-                        4 if view.assistant.rendered.is_some_and(|r|r.0==Phase::Prompting&&r.1==1&&r.3)=>{
+                        4 if rendered.as_ref().is_some_and(|(s,_)|s.phase==Phase::Prompting&&s.turns.len()==1&&s.turns[0].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
                             self.phase=5;
                         }
-                        5 if view.assistant.rendered.is_some_and(|r|r.0==Phase::Ready&&r.1==1)=>{
-                            if !snapshot.turns.first().is_some_and(|t|t.events.contains(&Event::Text("First response".into()))&&t.events.contains(&Event::Ended)){
+                        5 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==1)=>{
+                            if !rendered.as_ref().unwrap().0.turns.first().is_some_and(|t|t.events.contains(&Event::Text("First response".into()))&&t.events.contains(&Event::Ended)){
                                 return Err("First response missing".into());
                             }
                             view.assistant.submit(Acp::Prompt("second turn".into()))?;self.phase=6;
                         }
-                        6 if view.assistant.rendered.is_some_and(|r|r.0==Phase::Prompting&&r.1==2&&r.4)=>{
+                        6 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==2&&s.turns[1].events.contains(&Event::PermissionDenied))=>{
                             view.assistant.submit(Acp::Cancel)?;self.phase=7;
                         }
-                        7 if view.assistant.rendered.is_some_and(|r|r.0==Phase::Ready&&r.1==2)&&root.join("peer.complete").is_file()=>{
-                            if snapshot.turns.last().map(|t|t.events.as_slice())!=Some([Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended].as_slice()){
+                        7 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==2)&&root.join("peer.complete").is_file()=>{
+                            if rendered.as_ref().unwrap().0.turns.last().map(|t|t.events.as_slice())!=Some([Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended].as_slice()){
                                 return Err("Cancelled turn retained wrong events".into());
                             }
                             view.assistant.disconnect();self.phase=8;
