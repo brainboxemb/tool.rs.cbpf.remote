@@ -96,12 +96,23 @@ impl Draft {
 fn documented_entry(entry: &Entry) -> Value {
     let mut result = json!({"id": entry.id, "name": entry.name, "syntax": entry.syntax, "summary": entry.summary});
     let fields = if entry.geometry {
-        &["description", "fields", "members", "values", "usage", "examples"][..]
+        &["description", "fields", "members", "values"][..]
     } else {
-        &["description", "parameters", "returns", "return_description", "usage", "examples"][..]
+        &["description", "parameters", "returns", "return_description"][..]
     };
     for key in fields {
         if let Some(value) = entry.detail.get(*key) { result[*key] = value.clone(); }
+    }
+    for key in ["usage", "examples"] {
+        if let Some(rows) = entry.detail.get(key).and_then(Value::as_array) {
+            result[key] = Value::Array(rows.iter().map(|row| {
+                let mut public = json!({});
+                for field in ["name", "description", "code"] {
+                    if let Some(value) = row.get(field) { public[field] = value.clone(); }
+                }
+                public
+            }).collect());
+        }
     }
     result
 }
@@ -176,7 +187,7 @@ mod tests {
     fn documented_entry_omits_internal_metadata() {
         let entry = Entry { id:"example".into(), name:"Example".into(), syntax:"Example()".into(),
             summary:"summary".into(), categories:vec![], geometry:false,
-            detail:json!({"description":"description","parameters":[],"examples":[{"code":"Example()"}],
+            detail:json!({"description":"description","parameters":[],"examples":[{"code":"Example()","file":"internal.py","expected_file":"internal.json","expected":42}],
                 "implementation":"internal","evidence":"internal"}) };
         assert_eq!(documented_entry(&entry), json!({"id":"example","name":"Example","syntax":"Example()",
             "summary":"summary","description":"description","parameters":[],"examples":[{"code":"Example()"}]}));

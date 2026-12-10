@@ -42,6 +42,13 @@ pub struct Snapshot {
     pub config_status:ConfigStatus,
     pub turns:Vec<Turn>,
     pub acknowledged:Option<(u64,bool)>,
+    prompt_overhead:Option<usize>,
+}
+impl Snapshot {
+    pub fn prompt_frame_size(&self,text:&str)->Option<usize>{
+        let quoted=serde_json::to_string(text).ok()?;
+        self.prompt_overhead?.checked_add(quoted.len().checked_sub(2)?)
+    }
 }
 pub struct Connection {
     commands:SyncSender<(u64,Command)>,
@@ -69,6 +76,7 @@ impl Connection {
             let result=run(launch,rx,&flag,&shared,&mut state);
             flag.store(true,Ordering::Release);
             state.config.clear();
+            state.prompt_overhead=None;
             match result{
                 Ok(())=>{state.phase=Phase::Disconnected;state.error=None;}
                 Err(error)=>{state.phase=Phase::Failed;state.error=Some(error);}
@@ -140,6 +148,7 @@ fn publish(shared:&Mutex<Arc<Snapshot>>,state:&Snapshot){
 }
 fn sync(state:&mut Snapshot,session:&Session){
     state.phase=session.phase();
+    state.prompt_overhead=session.prompt_overhead();
     state.config=session.config().to_vec();
     state.config_status=session.config_status();
     if let Some(last)=state.turns.last_mut(){

@@ -265,12 +265,13 @@ impl Smoke {
                             if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context(){
                                 return Err("Stale source context was not rejected and retained".into());
                             }
+                            view.reference.open();
                             view.reference.search("Box");
                             if !view.reference.select("primitives3d.box"){return Err("Expected API reference missing".into());}
                             view.assistant.add_reference("primitives3d.box")?;
                             self.phase=9;
                         }
-                        9 if view.assistant.rendered_prompt().is_some()=>{
+                        9 if view.assistant.rendered_prompt().is_some()&&view.reference.rendered.as_deref()==Some("primitives3d.box")=>{
                             let preview=view.assistant.rendered_prompt().unwrap().strip_prefix("CBPF context (JSON):\n")
                                 .ok_or("Context preview prefix missing")?;
                             let actual:serde_json::Value=serde_json::from_str(preview).map_err(|e|e.to_string())?;

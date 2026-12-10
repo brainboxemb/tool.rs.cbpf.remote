@@ -55,6 +55,8 @@ impl Chat {
         if !self.context_ready(){return Err("Assistant is not ready".into());}
         if self.prompt.trim().is_empty(){return Err("Enter a question".into());}
         let text=self.context.compose(&self.prompt,editor)?;
+        let size=self.snapshot().prompt_frame_size(&text).ok_or("Assistant is not ready")?;
+        if size>crate::assistant::MAX_REQUEST{return Err("Serialized request exceeds 32 KiB. Shorten the question or remove context.".into());}
         self.submit(Command::Prompt(text))
     }
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{
@@ -128,10 +130,14 @@ impl Chat {
                     ui.small(format!("Captured: {title}{}",if dirty{" (unsaved)"}else{""}));
                 }
                 let mut remove=None;
-                for (i,id) in self.context.entries().iter().enumerate(){
-                    ui.horizontal_wrapped(|ui|{
-                        ui.small(id);
-                        if ui.small_button("Remove").clicked(){remove=Some(i);}
+                if !self.context.entries().is_empty(){
+                    egui::ScrollArea::vertical().id_salt("assistant_selected_entries").max_height(75.0).show(ui,|ui|{
+                        for (i,id) in self.context.entries().iter().enumerate(){
+                            ui.horizontal_wrapped(|ui|{
+                                ui.small(id);
+                                if ui.small_button("Remove").clicked(){remove=Some(i);}
+                            });
+                        }
                     });
                 }
                 if let Some(i)=remove{self.context.remove_reference(i);self.message=None;}
@@ -141,10 +147,12 @@ impl Chat {
                 .desired_rows(3).desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the Assistant…"));
             let shortcut=r.has_focus()&&ui.input(|i|i.modifiers.command&&i.key_pressed(egui::Key::Enter));
             let composed=self.context.compose(&self.prompt,editor);
+            let frame_bytes=composed.as_ref().ok().and_then(|text|snap.prompt_frame_size(text));
             if self.context.has_context(){
                 match &composed{
                     Ok(text)=>{
                         ui.small(format!("Exact message preview · {} / {} UTF-8 bytes",text.len(),crate::assistant::MAX_PROMPT));
+                        if let Some(size)=frame_bytes{ui.small(format!("Serialized request: {size} / {} bytes",crate::assistant::MAX_REQUEST));}
                         egui::ScrollArea::vertical().id_salt("assistant_context_preview").max_height(100.0)
                             .show(ui,|ui|{
                                 ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap().selectable(true));
@@ -154,7 +162,11 @@ impl Chat {
                     Err(error)=>{ui.colored_label(ui.visuals().error_fg_color,error);}
                 }
             }
-            let can_send=ready&&!self.prompt.trim().is_empty()&&composed.is_ok();
+            if frame_bytes.is_some_and(|size|size>crate::assistant::MAX_REQUEST){
+                ui.colored_label(ui.visuals().error_fg_color,"Serialized request exceeds 32 KiB.");
+            }
+            let can_send=ready&&!self.prompt.trim().is_empty()&&composed.is_ok()
+                &&frame_bytes.is_some_and(|size|size<=crate::assistant::MAX_REQUEST);
             ui.horizontal(|ui|{
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                     if snap.phase==Phase::Prompting||snap.phase==Phase::Cancelling{

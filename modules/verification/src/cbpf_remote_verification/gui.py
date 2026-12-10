@@ -143,10 +143,15 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         provenance = json.loads((reference_root / "provenance.json").read_text(encoding="utf-8"))
         box = next(row for row in catalog["operations"] if row["id"] == "primitives3d.box")
         fields = ("id", "name", "syntax", "summary", "description", "parameters",
-                  "returns", "return_description", "usage", "examples")
+                  "returns", "return_description")
+        public_box = {key: box[key] for key in fields if key in box}
+        for key in ("usage", "examples"):
+            if key in box:
+                public_box[key] = [{field: row[field] for field in ("name", "description", "code") if field in row}
+                                   for row in box[key]]
         expected = {"question": "context question", "source": 'model = Box(\n# Unsaved "é" ```\n',
                     "cbpf_reference": {"revision": provenance["source_sha"],
-                                       "entries": [{key: box[key] for key in fields if key in box}]}}
+                                       "entries": [public_box]}}
         (root / "peer.context").write_text(json.dumps(expected), encoding="utf-8")
         args = [str(prepared), "--gui-assistant-smoke", sys.executable, str(root)]
         if ci and os.name != "nt":

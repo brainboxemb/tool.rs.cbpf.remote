@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 const MAX_TEXT: usize = 64 * 1024;
 pub(crate) const MAX_PROMPT: usize = 16 * 1024;
-const MAX_REQUEST: usize = 32 * 1024;
+pub(crate) const MAX_REQUEST: usize = 32 * 1024;
 const MAX_EVENTS: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,13 +97,25 @@ impl Session {
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
         if self.phase != Phase::Ready { return Err(Error::State); }
         if text.trim().is_empty() || text.len() > MAX_PROMPT { return Err(Error::Limit); }
-        let params = json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
-            "prompt":[{"type":"text","text":text}]});
+        let params = self.prompt_params(text)?;
         // Reject an oversized wire request before discarding the previous reply.
         let request = self.send(Phase::Prompting, "session/prompt", params)?;
         self.events.clear();
         self.text_bytes = 0;
         Ok(request)
+    }
+
+    fn prompt_params(&self, text: &str) -> Result<Value, Error> {
+        Ok(json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
+            "prompt":[{"type":"text","text":text}]}))
+    }
+
+    /// The empty text request size describes the next prompt without exposing
+    /// the provider session ID or request counter to the workbench.
+    pub(super) fn prompt_overhead(&self) -> Option<usize> {
+        if self.phase != Phase::Ready || self.pending.is_some() { return None; }
+        let id = self.next_id.checked_add(1)?;
+        Some(wire::request(id, "session/prompt", self.prompt_params("").ok()?).to_string().len())
     }
 
     pub fn cancel(&mut self) -> Result<Value, Error> {
@@ -440,6 +452,7 @@ mod tests {
         let size = |text: &str| wire::request(id, "session/prompt",
             json!({"sessionId":"s","prompt":[{"type":"text","text":text}]})).to_string().len();
         let overhead = size("");
+        assert_eq!(s.prompt_overhead(), Some(overhead));
         let remaining = MAX_REQUEST - overhead;
         let text = format!("{}{}", "\u{0001}".repeat(remaining / 6), "x".repeat(remaining % 6));
         assert!(text.len() < MAX_PROMPT);
