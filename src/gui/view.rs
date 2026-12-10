@@ -8,7 +8,7 @@ use eframe::egui;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
-enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
+pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
 #[derive(Default)]
 pub(super) struct View {
@@ -220,7 +220,7 @@ impl View {
         crate::project::associated(source, self.explorer.root())
     }
 
-    fn project_run_ready(&self) -> Result<(), String> {
+    pub(super) fn project_run_ready(&self) -> Result<(), String> {
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
         if self.project.path() == Some(path.as_path()) && self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
@@ -241,7 +241,7 @@ impl View {
         }
     }
 
-    fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
+    pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
         let result = match dialog {
             WorkspaceDialog::Folder => self.explorer.start(path, ctx),
             WorkspaceDialog::Project => self.project.open(path, true, ctx),
@@ -310,7 +310,7 @@ impl View {
         }
     }
 
-    fn explorer_action(&mut self, action: ExplorerAction, ctx: &egui::Context) {
+    pub(super) fn explorer_action(&mut self, action: ExplorerAction, ctx: &egui::Context) {
         match action {
             ExplorerAction::OpenFolder => self.workspace_dialog(WorkspaceDialog::Folder, ctx),
             ExplorerAction::Refresh => {

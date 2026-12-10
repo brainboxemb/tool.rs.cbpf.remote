@@ -75,6 +75,12 @@ impl ProjectPane {
         Ok(())
     }
 
+    pub(super) fn save(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        let mut project = self.project.clone().ok_or("No project open")?;
+        let settings = self.form.clone().ok_or("No project settings")?;
+        self.start(false, ctx, move || { project.save_settings(&settings)?; Ok(project) })
+    }
+
     pub(super) fn draw(&mut self, ctx: &egui::Context, enabled: bool) -> Result<Option<Option<usize>>, String> {
         if !self.visible { return Ok(None); }
         let mut visible = true;
@@ -131,11 +137,7 @@ impl ProjectPane {
         });
         self.visible = visible;
         if revert { self.form = self.project.as_ref().map(|project| project.settings.clone()); }
-        if save {
-            let mut project = self.project.clone().ok_or("No project open")?;
-            let settings = self.form.clone().ok_or("No project settings")?;
-            self.start(false, ctx, move || { project.save_settings(&settings)?; Ok(project) })?;
-        }
+        if save { self.save(ctx)?; }
         Ok(browse)
     }
 }

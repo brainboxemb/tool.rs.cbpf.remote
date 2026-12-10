@@ -72,6 +72,8 @@ def requirement(identifier):
         return "I018 / I026"
     if identifier in ("PY-005", "PY-006", "CAD-006"):
         return "I025 / I026"
+    if identifier == "UI-004":
+        return "I029"
     if identifier.startswith("UI-"):
         return "I028"
     if identifier == "GUI-001":
@@ -190,8 +192,13 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "gui-model-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
+    smoke_error = root / "gui-error.txt"
+    smoke_observation = smoke
+    if not smoke_observation and tasks.get("gui", {}).get("status") == "failed":
+        smoke_observation = (smoke_error.read_text(encoding="utf-8", errors="replace").strip()
+                             if smoke_error.is_file() else tasks["gui"].get("error", "GUI check failed"))
     case("GUI-002", "Actual desktop window opens and handles the failed connection smoke check.",
-         smoke, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt", "gui")
+         smoke_observation, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt" if smoke else "gui-error.txt", "gui")
     workbench = read("workbench-check.json")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
@@ -211,6 +218,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          workbench.get("clipboard_round_trip") is True and
          (not windows or (workbench.get("clipboard_external_seed") is True and workbench.get("clipboard_external_verified") is True)),
          "workbench-check.json", "gui")
+    project = read("project-check.json")
+    case("UI-004", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution and preserves inventory on failed scan.",
+         project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
+         all(project.get(key) is True for key in ("project_saved","project_run_refused","failed_scan_preserved","source_files_unchanged")) and
+         project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
+         "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
     if rust_log.is_file():
