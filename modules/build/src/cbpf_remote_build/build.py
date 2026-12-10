@@ -58,7 +58,9 @@ def compiler_observations(output: str, workspace: set[str]) -> tuple[dict, str]:
             artifacts.append({"package_id": package, "workspace": package in workspace,
                               "fresh": row["fresh"],
                               "target": row.get("target", {}).get("name"),
-                              "features": row.get("features", [])})
+                              "features": row.get("features", []),
+                              "test": row.get("profile", {}).get("test", False),
+                              "executable": row.get("executable")})
         elif reason == "compiler-message":
             message = row.get("message", {})
             messages.append(message.get("rendered") or message.get("message", "") + "\n")

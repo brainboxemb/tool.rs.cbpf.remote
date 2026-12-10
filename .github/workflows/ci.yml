@@ -120,12 +120,19 @@ jobs:
           path: build-evidence/cross-windows/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'linux' && contains(fromJSON(needs.plan.outputs.binding).tasks, 'cross-windows')
+        with:
+          name: cross-windows-tests
+          path: build-evidence/cross-windows-tests/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         with:
           name: cbpf-remote-${{ matrix.os }}
           path: |
             ${{ matrix.binary }}
             build-evidence/
             !build-evidence/cross-windows/cbpf-remote.exe
+            !build-evidence/cross-windows-tests/**
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -155,10 +162,14 @@ jobs:
         with:
           name: cross-windows-candidate
           path: cross-candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: cross-windows-tests
+          path: cross-tests
       - name: Verify the exact cross-built executable
         env:
           PYTHONPATH: modules/build/src;modules/verification/src
-        run: python -m cbpf_remote_verification.cross_candidate --candidate cross-candidate --ci
+        run: python -m cbpf_remote_verification.cross_candidate --candidate cross-candidate --tests cross-tests --ci
       - uses: actions/upload-artifact@v4
         if: always()
         with:

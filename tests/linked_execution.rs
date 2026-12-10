@@ -2,15 +2,18 @@
 
 use cbpf_remote_model_execution::{run_linked_model, run_self_fixture, FailureKind, MODEL_SOURCE_LIMIT};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const BUDGET: Duration = Duration::from_secs(30);
 
-fn app() -> &'static Path { Path::new(env!("CARGO_BIN_EXE_cbpf-remote")) }
+mod support;
+use support::app;
 
 fn example(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("vendor/cbpf/examples").join(name)
+    std::env::var_os("CBPF_TEST_ROOT").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+        .join("vendor/cbpf/examples").join(name)
 }
 
 fn evidence(name: &str, observed: &Value) {
@@ -59,7 +62,7 @@ fn model(name: &str, large: bool) -> Value {
     let source = if large { format!("# {}\n{source}", "é🧰".repeat(8192)) } else { source };
     if large { assert!(source.len() > 32768 && source.len() < MODEL_SOURCE_LIMIT); }
     let mut calls = 0;
-    let result = run_linked_model(app(), &format!("{name}/model.py"), &source, BUDGET,
+    let result = run_linked_model(&app(), &format!("{name}/model.py"), &source, BUDGET,
         |command, params, _| {
             calls += 1;
             assert_eq!(request["command"].as_str(), Some(command));
@@ -77,7 +80,7 @@ fn model(name: &str, large: bool) -> Value {
 fn linked_frozen_imports_and_model_ir() {
     let (source, _, _) = fixture("absolute_box");
     let script = format!("import sys\nimport _imp\nsys.path.clear()\nimport encodings\nimport cbpf\nfrom cbpf.forge import Forge\nresult = {{'cbpf': _imp.is_frozen('cbpf'), 'encodings': _imp.is_frozen('encodings'), 'ir': Forge().load_model({}, filename='absolute_box/model.py').to_dict()}}", json!(source));
-    let observed = run_self_fixture(app(), &script, BUDGET, |_,_,_| panic!("unexpected callback")).unwrap();
+    let observed = run_self_fixture(&app(), &script, BUDGET, |_,_,_| panic!("unexpected callback")).unwrap();
     assert_eq!(observed.value["cbpf"], true);
     assert_eq!(observed.value["encodings"], true);
     let expected: Value = serde_json::from_slice(&std::fs::read(example("absolute_box").join("expected-ir.yml")).unwrap()).unwrap();
@@ -93,7 +96,7 @@ fn linked_box_sphere_cylinder_and_large_source() {
         observed.insert(name.into(), model(name, false));
     }
     observed.insert("large_box".into(), model("absolute_box", true));
-    let error = run_linked_model(app(), "too-large.py", &"x".repeat(MODEL_SOURCE_LIMIT+1),
+    let error = run_linked_model(&app(), "too-large.py", &"x".repeat(MODEL_SOURCE_LIMIT+1),
         BUDGET, |_,_,_| panic!("oversized source reached CAD")).unwrap_err();
     assert_eq!(error.kind, FailureKind::InvalidInput);
     observed.insert("oversize".into(), json!({"kind":"InvalidInput","limit_bytes":MODEL_SOURCE_LIMIT}));
@@ -103,14 +106,14 @@ fn linked_box_sphere_cylinder_and_large_source() {
 #[test]
 fn linked_refusal_timeout_and_recovery() {
     let (source, _, _) = fixture("absolute_box");
-    let invalid = run_linked_model(app(), "invalid.py", "from cbpf import Box\nmodel = Box(", BUDGET,
+    let invalid = run_linked_model(&app(), "invalid.py", "from cbpf import Box\nmodel = Box(", BUDGET,
         |_,_,_| panic!("invalid source reached CAD")).unwrap_err();
     assert_eq!(invalid.kind, FailureKind::Runtime);
-    let refused = run_linked_model(app(), "absolute_box/model.py", &source, BUDGET,
+    let refused = run_linked_model(&app(), "absolute_box/model.py", &source, BUDGET,
         |_,_,_| Err("reference refusal".into())).unwrap_err();
     assert_eq!(refused.kind, FailureKind::CallbackRejected);
     let mut started = false;
-    let error = run_self_fixture(app(), "call('started', '{}')\nwhile True: pass",
+    let error = run_self_fixture(&app(), "call('started', '{}')\nwhile True: pass",
         Duration::from_secs(8), |command, params, _| {
             assert_eq!(command, "started");
             assert_eq!(params, &json!({}));
@@ -134,7 +137,7 @@ fn linked_box_boolean_callbacks() {
         let (source, steps) = fixture_steps(name);
         assert_eq!(steps.len(), 2);
         let mut calls = 0;
-        let result = run_linked_model(app(), &format!("{name}/model.py"), &source, BUDGET,
+        let result = run_linked_model(&app(), &format!("{name}/model.py"), &source, BUDGET,
             |command, params, _| {
                 let (request, response) = steps.get(calls).expect("Unexpected extra callback");
                 assert_eq!(request["command"].as_str(), Some(command));
@@ -159,7 +162,7 @@ fn linked_representative_model_callbacks() {
         let (source, steps) = fixture_steps(name);
         assert_eq!(steps.len(), count);
         let mut calls = 0;
-        let result = run_linked_model(app(), &format!("{name}/model.py"), &source, BUDGET,
+        let result = run_linked_model(&app(), &format!("{name}/model.py"), &source, BUDGET,
             |command, params, _| {
                 let (request, response) = steps.get(calls).expect("Unexpected extra callback");
                 assert_eq!(request["command"].as_str(), Some(command));

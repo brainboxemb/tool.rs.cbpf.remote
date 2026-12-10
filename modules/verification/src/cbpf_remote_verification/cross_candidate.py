@@ -12,6 +12,7 @@ from cbpf_remote_build.build import EVIDENCE, measured
 from cbpf_remote_build.cross_windows import TARGET, pe_identity
 from .gui import gui, gui_settings, prepare_gui
 from .control import control, control_settings
+from .cross_tests import verify_tests
 
 
 def candidate_identity(folder: Path, checkout: str, cbpf_revision: str) -> tuple[Path, dict]:
@@ -36,7 +37,7 @@ def candidate_identity(folder: Path, checkout: str, cbpf_revision: str) -> tuple
     return binary, identity
 
 
-def verify_candidate(folder: Path, checkout: str, source: Path,
+def verify_candidate(folder: Path, tests: Path, checkout: str, source: Path,
                      dependencies: dict, ci: bool) -> None:
     if platform.system() != "Windows" or platform.machine().lower() not in ("amd64", "x86_64"):
         raise ValueError("Runtime experiment requires actual x64 Windows")
@@ -65,6 +66,9 @@ def verify_candidate(folder: Path, checkout: str, source: Path,
     if hello.stdout not in (b"Hello, world!\n", b"Hello, world!\r\n") or hello.stderr:
         raise ValueError("Cross-built executable returned unexpected CLI output")
     result["cli"] = "passed"
+    save()
+    verify_tests(tests, checkout, binary, source)
+    result["rust_tests_verified"] = True
     save()
     gui_config = gui_settings(dependencies["mesa"])
     with prepare_gui(gui_config, binary, ci) as prepared:
@@ -95,12 +99,13 @@ def verify_candidate(folder: Path, checkout: str, source: Path,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--tests", required=True, type=Path)
     parser.add_argument("--ci", action="store_true")
     args = parser.parse_args()
     root = Path.cwd()
     checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     config = yaml.safe_load((root / "ci.yml").read_text(encoding="utf-8"))
-    verify_candidate(args.candidate, checkout, root / "vendor/cbpf", config["dependencies"], args.ci)
+    verify_candidate(args.candidate, args.tests, checkout, root / "vendor/cbpf", config["dependencies"], args.ci)
 
 
 if __name__ == "__main__":

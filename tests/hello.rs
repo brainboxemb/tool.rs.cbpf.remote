@@ -1,8 +1,10 @@
+mod support;
+
 use std::process::Command;
 
 #[test]
 fn executable_prints_hello_world() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cbpf-remote"))
+    let output = Command::new(support::app())
         .arg("--hello")
         .output()
         .expect("start Hello World executable");
@@ -23,7 +25,7 @@ fn incomplete_model_invocations_fail_before_connecting() {
         (vec!["--gui-model-smoke"], "Missing model file"),
         (vec!["--gui-model-smoke", "model.py", "extra"], "Unexpected model-run argument"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_cbpf-remote"))
+        let output = Command::new(support::app())
             .args(arguments)
             .output()
             .expect("start invalid model command");
@@ -36,7 +38,7 @@ fn incomplete_model_invocations_fail_before_connecting() {
 #[cfg(windows)]
 #[test]
 fn executable_uses_windows_gui_subsystem() {
-    let bytes = std::fs::read(env!("CARGO_BIN_EXE_cbpf-remote")).unwrap();
+    let bytes = std::fs::read(support::app()).unwrap();
     assert_eq!(&bytes[..2], b"MZ");
     let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
     assert_eq!(&bytes[pe..pe + 4], b"PE\0\0");

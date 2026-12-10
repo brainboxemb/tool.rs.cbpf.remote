@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::{self, Write};
-use std::path::PathBuf;
+mod support;
 use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -123,7 +123,7 @@ fn fixed_python_reference() {
     assert!(timeout.output.stdout.is_empty());
     // A new launch must still succeed after all negative cases.
     let recovery = model(&python);
-    let binary = PathBuf::from(env!("CARGO_BIN_EXE_cbpf-remote"));
+    let binary = support::app();
     let evidence = json!({
         "interpreter": version,
         "executable": executable,
