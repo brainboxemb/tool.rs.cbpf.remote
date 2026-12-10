@@ -50,6 +50,27 @@ def reference_call(port: int, token: str, method: str, params: dict) -> dict:
     return reply["result"]
 
 
+def measured_control_check(label: str, prefix: str, token: str, args: list[str], **kwargs):
+    """Retain the actual failing application's output, without retrying a CAD request."""
+    try:
+        return measured(label, args, capture_output=True, **kwargs)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        for stream in ("stdout", "stderr"):
+            data = getattr(error, stream, None) or b""
+            if isinstance(data, str):
+                data = data.encode("utf-8", errors="replace")
+            data = re.sub(re.escape(token.encode()), b"[redacted]", data, flags=re.I)
+            data = re.sub(rb"(?i)[0-9a-f]{32,}", b"[redacted-hex]", data)
+            limit = 64 * 1024
+            if len(data) > limit:
+                data = b"[earlier output omitted]\n" + data[-limit:]
+            try:
+                (EVIDENCE / f"{prefix}-{stream}.txt").write_bytes(data)
+            except OSError:
+                print(f"Could not retain {prefix} {stream}", flush=True)
+        raise
+
+
 def retain_desktop_failure(path: Path) -> None:
     try:
         with path.open("rb") as stream:
@@ -504,9 +525,9 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         "command": "inspect.measure", "params": {}, "document": original})
                     assert original_geometry["body_count"] == 1
                     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
-                    result = measured("Direct control check",
+                    result = measured_control_check("Direct control check", "direct-control-error", token,
                                       [str(binary), "--solidcraft-check", str(port), str(token_file)],
-                                      capture_output=True, timeout=15)
+                                      timeout=15)
                     observed = json.loads(result.stdout)
                     after = read_revision(port, token)
                     after_geometry = reference_call(port, token, "engine.execute", {
@@ -519,9 +540,9 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         row["document_id"] == before["document_id"] for row in inventory["documents"]
                     ):
                         raise AssertionError("Active document missing from inventory")
-                    discovered = measured("Automatic local session discovery",
+                    discovered = measured_control_check("Automatic local session discovery", "discovery-error", token,
                                           [str(binary), "--solidcraft-discover-check"],
-                                          capture_output=True, timeout=15, env=env)
+                                          timeout=15, env=env)
                     automatic = json.loads(discovered.stdout)
                     assert automatic["revision"] == before
                     assert automatic["documents"] == inventory
