@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/147-i049-editor-actions
+branch: issue/149-i050-toolbar
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
