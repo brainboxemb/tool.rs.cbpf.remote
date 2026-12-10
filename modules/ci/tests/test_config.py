@@ -345,6 +345,26 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(result["test"]["status"], "blocked")
         self.assertEqual(result["transport"]["status"], "passed")
 
+    def test_benchmark_precedes_exact_binary_verification(self):
+        calls = []
+        tasks = ["build", "test", "gui", "control", "performance"]
+        result = execute(tasks, self.tasks,
+                         {name: lambda name=name: calls.append(name) for name in tasks})
+        self.assertEqual(calls, ["build", "performance", "test", "gui", "control"])
+        self.assertTrue(all(result[name]["status"] == "passed" for name in tasks))
+
+    def test_failed_benchmark_blocks_binary_verification_but_not_transport(self):
+        calls = []
+        def fail():
+            raise ValueError("restored build failed")
+        result = execute(["build", "test", "transport", "gui", "control", "performance"], self.tasks,
+                         {"build": lambda: calls.append("build"), "performance": fail,
+                          "transport": lambda: calls.append("transport")})
+        self.assertEqual(calls, ["build", "transport"])
+        self.assertEqual(result["performance"]["status"], "failed")
+        for task in ("test", "gui", "control"):
+            self.assertEqual(result[task]["status"], "blocked")
+
     def test_failed_module_tests_block_build(self):
         def fail():
             raise ValueError("resolver failure")

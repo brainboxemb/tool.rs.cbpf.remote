@@ -1,4 +1,6 @@
+import copy
 import json
+from cbpf_remote_verification.palette import EXPECTED_PALETTES
 from pathlib import Path
 import tempfile
 import unittest
@@ -27,3 +29,114 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(result["automated_acceptance"])
             self.assertEqual(result["cases"][0]["status"], "FAIL")
             self.assertEqual(result["individual_rust_tests"][1]["status"], "FAIL")
+
+    def test_failed_gui_smoke_is_reported_as_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "gui-error.txt").write_text("GUI smoke deadline: phase=11", encoding="utf-8")
+            report = generate(root, {}, {"gui":{"status":"failed","error":"GUI check failed"}})
+            result = next(row for row in report["cases"] if row["id"] == "GUI-002")
+            self.assertEqual(result["status"], "FAIL")
+            self.assertIn("phase=11", result["observed"])
+            self.assertFalse(report["automated_acceptance"])
+
+    def test_exact_executable_and_all_acceptance_cases(self):
+        import math
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            digest = "a" * 64
+            tasks = {name: {"status": "passed"} for name in
+                     ("build", "test", "transport", "execution", "cbpf-source", "gui", "control")}
+
+            def write(name, value):
+                (root / name).write_text(json.dumps(value), encoding="utf-8")
+
+            def model(volume, low, high):
+                geometry = {"body_count": 1, "bodies": [{"name": "Body", "closed": True,
+                             "volume_mm3": volume, "bbox": {"min": low, "max": high}}]}
+                return {"measurement": geometry, "independent_measurement": geometry,
+                        "native_calls": 1, "design": {"backend": "solidcraft", "bodies": ["Body"]},
+                        "previous_documents_preserved": True, "source_file_unchanged": True,
+                        "new_tab_active": True}
+
+            write("test-binary.json", {"sha256": digest, "unchanged": True})
+            write("final-binary.json", {"sha256": digest})
+            manifest = {"sha256": digest, "gui_executable_sha256": digest, "single_executable": True,
+                        "relocated_real_cad_verified": True, "relocated_gui_verified": True}
+            write("portable-manifest.json", manifest)
+            write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
+            callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100}
+                         for name in ("absolute_box", "absolute_sphere", "cylinder_z", "large_box")}
+            callbacks["large_box"]["source_bytes"] = 49152
+            callbacks["oversize"] = {"kind": "InvalidInput", "limit_bytes": 131072}
+            write("linked-callbacks.json", callbacks)
+            write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
+                                           "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
+                                           "recovery": {"reference_equal": True}})
+            write("control-check.json", {"automatic_discovery_verified": True, "wrong_token_refused": True,
+                                         "closed_desktop_refused": True, "original_geometry_preserved": True,
+                                         "independent_revision_before": 1, "independent_revision_after": 1})
+            absolute = model(24000, [-30,-20,20], [30,20,30])
+            absolute.update(no_system_python_path=True, invalid_source_refused=True, unsupported_operation_refused=True)
+            write("model-check.json", absolute)
+            write("primitive-check.json", {
+                "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
+                "large_box": model(24000, [-10,-15,-20], [10,15,20]),
+                "absolute_sphere": model(4000*math.pi/3, [-5,-4,0], [15,16,20]),
+                "cylinder_z": model(500*math.pi, [-5,-5,-10], [5,5,10]),
+            })
+            gui = model(18000, [-22.5,-20,20], [22.5,20,30])
+            gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
+                       workbench_output_verified=True, communication_verified=True,
+                       communication=[{"action_id":2,"request_id":i,"operation":name,"status":"Success","duration_ms":1.0}
+                                      for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
+            write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
+                                               "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
+            write("gui-model-check.json", gui)
+            (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
+            log = root / "rust-test-output.txt"
+            test_names = ["linked_frozen_imports_and_model_ir",
+                          "linked_box_sphere_cylinder_and_large_source",
+                          "linked_refusal_timeout_and_recovery"]
+            log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
+            report = generate(root, {}, tasks)
+            self.assertTrue(report["automated_acceptance"], report["cases"])
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 21)
+
+            # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
+            workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))
+            workbench["clipboard_external_verified"] = False
+            write("workbench-check.json", workbench)
+            self.assertFalse(generate(root, {"platform":"Windows-test"}, tasks)["automated_acceptance"])
+            workbench["clipboard_external_verified"] = True
+            write("workbench-check.json", workbench)
+
+            # A valid theme switch is not enough: a wrong role must fail the report.
+            workbench["palettes"]["dark"]["bar"] = "#202022"
+            write("workbench-check.json", workbench)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-004"), "FAIL")
+            workbench["palettes"] = copy.deepcopy(EXPECTED_PALETTES)
+            write("workbench-check.json", workbench)
+
+            # A matching but incorrect measurement cannot qualify the EXE.
+            absolute["measurement"]["bodies"][0]["volume_mm3"] = 23000
+            write("model-check.json", absolute)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "CAD-002"), "FAIL")
+
+            absolute["measurement"]["bodies"][0]["volume_mm3"] = 24000
+            write("model-check.json", absolute)
+            manifest["gui_executable_sha256"] = "b" * 64
+            write("portable-manifest.json", manifest)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(report["cases"][0]["status"], "FAIL")
+
+            manifest["gui_executable_sha256"] = digest
+            write("portable-manifest.json", manifest)
+            log.write_text("".join(f"test {name} ... ok\n" for name in test_names[:2]), encoding="utf-8")
+            self.assertFalse(generate(root, {}, tasks)["automated_acceptance"])

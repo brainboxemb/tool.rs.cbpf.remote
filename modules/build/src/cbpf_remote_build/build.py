@@ -47,7 +47,7 @@ def build(settings: dict, benchmark: bool = False) -> None:
 def performance(settings: dict) -> None:
     command = settings["command"]
     measured("Warm unchanged build", command)
-    source = Path("src/main.rs")
+    source = Path(settings.get("source", "src/main.rs"))
     original = source.read_bytes()
     edited = original + b"\n// Measure a source edit.\n"
     try:

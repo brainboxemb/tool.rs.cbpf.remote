@@ -1,5 +1,8 @@
 //! SolidCraft control protocol: TCP, authentication, request/reply framing and deadlines.
 
+mod trace;
+pub use trace::{Exchange, ExchangeStatus, Trace, TraceSnapshot};
+
 use serde_json::{Value, json};
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
@@ -74,6 +77,7 @@ pub struct Connection {
     authenticated: bool,
     next_id: u64,
     timeout: Duration,
+    trace: Option<(Trace, u64)>,
 }
 
 impl Connection {
@@ -95,6 +99,7 @@ impl Connection {
             authenticated: false,
             next_id: 1,
             timeout,
+            trace: None,
         })
     }
 
@@ -128,7 +133,31 @@ impl Connection {
             && !id.to_ascii_lowercase().contains(&self.token.to_ascii_lowercase())
     }
 
+    /// Associate subsequent exchanges with the current application action.
+    pub fn set_trace(&mut self, trace: Trace, action_id: u64) {
+        self.trace = Some((trace, action_id));
+    }
+
     fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
+        let operation = trace::operation(method, params.get("command").and_then(Value::as_str));
+        let id = self.next_id;
+        let started = Instant::now();
+        let result = self.exchange_inner(method, params, timeout);
+        if let Some((trace, action_id)) = &self.trace {
+            let status = match &result {
+                Ok(_) => ExchangeStatus::Success,
+                Err(error) => match error.state {
+                    RequestState::NotSent => ExchangeStatus::NotSent,
+                    RequestState::PossiblySent => ExchangeStatus::PossiblySent,
+                    RequestState::Refused => ExchangeStatus::Refused,
+                },
+            };
+            trace.record(Exchange { action_id: *action_id, request_id: id, operation, status, elapsed: started.elapsed() });
+        }
+        result
+    }
+
+    fn exchange_inner(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
         // A failed exchange closes the socket. Never resend a request automatically.
         let mut stream = self.stream.take().ok_or_else(|| ExchangeFailure::before(invalid("Connection closed")))?;
         let id = self.next_id;

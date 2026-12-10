@@ -3,8 +3,84 @@
 import html
 import json
 import math
+from .palette import differences, EXPECTED_PALETTES
 from pathlib import Path
 import re
+
+
+def observed_summary(identifier, observed):
+    """Show the measured result in the table, with raw evidence separately linked."""
+    if not observed:
+        return "No observation recorded."
+    if identifier == "APP-001":
+        manifest = observed.get("relocated_binary", {})
+        if not manifest:
+            return "Relocation evidence is missing."
+        return (f"{manifest.get('file', '?')}: {manifest.get('size_bytes', '?')} bytes. "
+                f"Standalone CAD: {manifest.get('relocated_real_cad_verified', '?')}; "
+                f"GUI copy verified: {manifest.get('relocated_gui_verified', '?')}. "
+                f"SHA256: {manifest.get('sha256', '?')}")
+    if identifier == "PY-001":
+        return (f"Frozen CBPF: {observed.get('cbpf_frozen', '?')}; frozen stdlib: "
+                f"{observed.get('stdlib_frozen', '?')}; reference IR equal: {observed.get('ir_equal', '?')}; "
+                f"elapsed: {observed.get('elapsed_ms', '?')} ms.")
+    if identifier in ("PY-002", "PY-003", "PY-004", "PY-005"):
+        return (f"{observed.get('calls', '?')} callback(s); {observed.get('source_bytes', '?')} source bytes; "
+                f"reference equal: {observed.get('reference_equal', '?')}; "
+                f"elapsed: {observed.get('elapsed_ms', '?')} ms.")
+    if identifier == "PY-006":
+        return f"Failure: {observed.get('kind', '?')}; byte limit: {observed.get('limit_bytes', '?')}."
+    if identifier == "PY-007":
+        return f"Invalid source: {observed.get('invalid', '?')}; denied callback: {observed.get('refusal', '?')}."
+    if identifier == "PY-008":
+        return (f"Loop entered: {observed.get('loop_started', '?')}; "
+                f"{observed.get('timeout', '?')} after {observed.get('timeout_ms', '?')} ms; "
+                f"recovery reference equal: {observed.get('recovery', {}).get('reference_equal', '?')}.")
+    if identifier == "CAD-001":
+        return (f"Discovery: {observed.get('automatic_discovery_verified', '?')}; wrong token refused: "
+                f"{observed.get('wrong_token_refused', '?')}; closed host refused: "
+                f"{observed.get('closed_desktop_refused', '?')}; previous geometry preserved: "
+                f"{observed.get('original_geometry_preserved', '?')}.")
+    if identifier.startswith("CAD-") or identifier == "GUI-001":
+        geometry = observed.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        result = (f"{geometry.get('body_count', '?')} body; closed: {body.get('closed', '?')}; "
+                  f"volume: {body.get('volume_mm3', '?')} mm³; "
+                  f"bounds: {bounds.get('min', '?')} to {bounds.get('max', '?')} mm; "
+                  f"independent measurement equal: {observed.get('measurement') == geometry}; "
+                  f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}; "
+                  f"source unchanged: {observed.get('source_file_unchanged', '?')}; "
+                  f"run: {observed.get('total_ms', '?')} ms.")
+        if identifier == "GUI-001":
+            result += (f" Tabs: {observed.get('source_tabs', '?')}; dirty: "
+                       f"{observed.get('dirty_source_tabs', '?')}; background preserved: "
+                       f"{observed.get('background_source_preserved', '?')}.")
+        return result
+    if identifier == "UI-001":
+        return (f"Panels: {observed.get('rendered_panels')}/7; themes: {observed.get('rendered_themes')}/3; "
+                f"collapsed dock: {observed.get('collapsed_rendered')}; connection problem: {observed.get('connection_problem_recorded')}.")
+    if identifier == "UI-004":
+        errors = differences(observed)
+        return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
+    if identifier == "UI-003":
+        return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
+    if identifier == "UI-002":
+        return f"Output verified: {observed.get('output_verified')}; {len(observed.get('communication', []))} recorded exchanges."
+    return str(observed)
+
+
+def requirement(identifier):
+    if identifier in ("CAD-003", "CAD-004", "CAD-005"):
+        return "I018 / I026"
+    if identifier in ("PY-005", "PY-006", "CAD-006"):
+        return "I025 / I026"
+    if identifier.startswith("UI-"):
+        return "I028"
+    if identifier == "GUI-001":
+        return "I024 / I026"
+    return "I026"
 
 
 def generate(root: Path, plan: dict, tasks: dict) -> dict:
@@ -14,17 +90,44 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     rows = []
 
+    def near(actual, expected, tolerance):
+        return isinstance(actual, (float, int)) and not isinstance(actual, bool) and math.isfinite(actual) and abs(actual - expected) <= tolerance
+
+    def geometry_matches(observed, volume, low, high, volume_floor, bounds_floor, relative=0):
+        geometry = observed.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        def coords(actual, expected):
+            return isinstance(actual, list) and len(actual) == 3 and all(
+                near(x, y, max(bounds_floor, relative * abs(y))) for x, y in zip(actual, expected))
+        return (geometry.get("body_count") == 1 and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, max(volume_floor, relative * abs(volume)))
+                and coords(bounds.get("min"), low) and coords(bounds.get("max"), high)
+                and observed.get("measurement") == geometry
+                and observed.get("native_calls") == 1
+                and observed.get("design", {}).get("bodies") == [body.get("name")]
+                and observed.get("design", {}).get("backend") == "solidcraft")
+
     def case(identifier, expected, actual, passed, source, task):
-        status = "PASS" if passed else ("FAIL" if actual else "NOT RUN / NO EVIDENCE")
-        rows.append({"id": identifier, "expected": expected, "observed": actual,
+        present = bool(actual)
+        if identifier == "APP-001":
+            present = bool(actual.get("test_binary") or actual.get("relocated_binary"))
+        status = "PASS" if passed else ("FAIL" if present else "NOT RUN / NO EVIDENCE")
+        rows.append({"id": identifier, "requirement": requirement(identifier),
+                     "expected": expected, "observed": actual,
+                     "summary": observed_summary(identifier, actual),
                      "status": status, "evidence": source, "task": task})
 
     manifest = read("portable-manifest.json")
     tested = read("test-binary.json")
+    final = read("final-binary.json")
     case("APP-001", "The tested and independently relocated application have the same SHA256; the CLI ran with only the executable in its directory.",
-         {"test_binary": tested, "relocated_binary": manifest},
+         {"test_binary": tested, "relocated_binary": manifest, "final_binary": final},
          bool(tested.get("unchanged") and manifest.get("single_executable") and
-              manifest.get("relocated_real_cad_verified") and tested.get("sha256") == manifest.get("sha256")),
+              manifest.get("relocated_real_cad_verified") and manifest.get("relocated_gui_verified") and
+              re.fullmatch(r"[0-9a-f]{64}", manifest.get("sha256", "")) and
+              tested.get("sha256") == manifest.get("sha256") == manifest.get("gui_executable_sha256") == final.get("sha256")),
          "portable-manifest.json", "control")
 
     imports = read("linked-imports.json")
@@ -58,15 +161,15 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     control = read("control-check.json")
     case("CAD-001", "Automatic local discovery and authenticated desktop check; wrong token and closed desktop rejected.",
-         control, all(control.get(k) is True for k in ("wrong_token_refused", "closed_desktop_refused")) and
+         control, all(control.get(k) is True for k in ("automatic_discovery_verified", "wrong_token_refused", "closed_desktop_refused", "original_geometry_preserved")) and
          control.get("independent_revision_before") is not None and
          control.get("independent_revision_before") == control.get("independent_revision_after") and
          tasks.get("control", {}).get("status") == "passed", "control-check.json", "control")
     model = read("model-check.json")
     case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and unsupported source refused; previous documents unchanged.",
-         model, model.get("measurement") == model.get("independent_measurement") and
+         model, geometry_matches(model, 24000, [-30,-20,20], [30,20,30], .001, .001) and
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
-             "invalid_source_refused", "unsupported_operation_refused", "new_tab_active")),
+             "source_file_unchanged", "invalid_source_refused", "unsupported_operation_refused", "new_tab_active")),
          "model-check.json", "control")
 
     primitives = read("primitive-check.json")
@@ -77,36 +180,49 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         ("CAD-006", "large_box", 24000, [-10,-15,-20], [10,15,20]),
     ):
         result = primitives.get(name, {})
-        geometry = result.get("independent_measurement", {})
-        bodies = geometry.get("bodies", [])
-        body = bodies[0] if len(bodies) == 1 else {}
-        bounds = body.get("bbox", {})
-        def near(actual, expected, floor):
-            return isinstance(actual, (float, int)) and abs(actual - expected) <= max(floor, 1e-6 * abs(expected))
-        def coords(actual, expected):
-            return isinstance(actual, list) and len(actual) == 3 and all(near(x,y,1e-6) for x,y in zip(actual,expected))
-        valid = (geometry.get("body_count") == 1 and body.get("closed") is True and
-                 near(body.get("volume_mm3"), volume, 1e-5) and
-                 coords(bounds.get("min"), low) and coords(bounds.get("max"), high) and
-                 result.get("measurement") == geometry and
+        valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6) and
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
         case(identifier, f"{name}: one closed body; volume {volume:.9f} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
     gui = read("gui-model-check.json")
-    bodies = gui.get("independent_measurement", {}).get("bodies", [])
-    volume = bodies[0].get("volume_mm3") if len(bodies) == 1 else None
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",
          gui, gui.get("source_tabs") == 2 and gui.get("dirty_source_tabs") == 2 and
          all(gui.get(k) is True for k in ("background_source_preserved", "source_file_unchanged",
                                        "previous_documents_preserved", "new_tab_active")) and
-         isinstance(volume, (int,float)) and abs(volume-18000) <= .001 and bodies[0].get("closed") is True,
+         geometry_matches(gui, 18000, [-22.5,-20,20], [22.5,20,30], .001, .001),
          "gui-model-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
+    smoke_error = root / "gui-error.txt"
+    smoke_observation = smoke
+    if not smoke_observation and tasks.get("gui", {}).get("status") == "failed":
+        smoke_observation = (smoke_error.read_text(encoding="utf-8", errors="replace").strip()
+                             if smoke_error.is_file() else tasks["gui"].get("error", "GUI check failed"))
     case("GUI-002", "Actual desktop window opens and handles the failed connection smoke check.",
-         smoke, smoke == "GUI smoke passed", "gui-out.txt", "gui")
+         smoke_observation, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt" if smoke else "gui-error.txt", "gui")
+    workbench = read("workbench-check.json")
+    case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
+         workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
+         workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
+         "workbench-check.json", "gui")
+    exchanges = gui.get("communication", [])
+    case("UI-002", "Real GUI model run records its source and result in Output, and actual CAD exchange IDs, operation names, outcomes and durations in Communication.",
+         {"output_verified":gui.get("workbench_output_verified"),"communication":exchanges} if gui else {},
+         gui.get("workbench_output_verified") is True and gui.get("communication_verified") is True and
+         0 < len(exchanges) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} and row["status"] == "Success" for row in exchanges) and
+         {row["operation"] for row in exchanges} >= {"solid.box","file.new","inspect.measure","document.activate"},
+         "gui-model-check.json", "control")
 
+    windows = str(plan.get("platform", "")).lower().startswith("windows")
+    case("UI-003", "Multiline Unicode text survives the real GUI paste, cut, paste, copy and paste path. On Windows CI, another process seeds and reads the system clipboard.",
+         {key: workbench[key] for key in ("clipboard_round_trip","clipboard_external_seed","clipboard_external_verified") if key in workbench},
+         workbench.get("clipboard_round_trip") is True and
+         (not windows or (workbench.get("clipboard_external_seed") is True and workbench.get("clipboard_external_verified") is True)),
+         "workbench-check.json", "gui")
+    palette = workbench.get("palettes", {})
+    case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
+         palette, not differences(palette), "workbench-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
     if rust_log.is_file():
@@ -114,15 +230,24 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                                        rust_log.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
             individual.append({"name": name, "status": {"ok":"PASS", "FAILED":"FAIL", "ignored":"SKIP"}[result]})
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
-                                 ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface.")):
-        rows.append({"id":identifier, "expected":expected, "observed":"Not manually tested",
+                                 ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface."),
+                                 ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application.")):
+        rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
+                     "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})
+    required_tests = {"linked_frozen_imports_and_model_ir",
+                      "linked_box_sphere_cylinder_and_large_source",
+                      "linked_refusal_timeout_and_recovery"}
+    passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,
               "automated_acceptance": all(row["status"] == "PASS" for row in rows if row["task"] != "manual")
-              and bool(individual) and not any(row["status"] == "FAIL" for row in individual)
+              and required_tests <= passed_tests and not any(row["status"] == "FAIL" for row in individual)
               and all(tasks.get(k, {}).get("status") == "passed" for k in
                       ("build","test","transport","execution","cbpf-source","gui","control"))}
+    counts = {status: sum(row["status"] == status for row in rows)
+              for status in ("PASS", "FAIL", "SKIP", "NOT RUN / NO EVIDENCE")}
+    report["case_counts"] = counts
     (root / "TEST-RESULTS.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
     escape = html.escape
     def pretty(value):
@@ -134,13 +259,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
             "h1,h2{color:#24364b}.PASS{color:#17643a}.FAIL{color:#a32222}</style>",
             "<h1>CBPF Remote — executable acceptance test report</h1>",
             f"<p>Automated acceptance on this platform: <strong>{'PASS' if report['automated_acceptance'] else 'INCOMPLETE / FAIL'}</strong>. Manual acceptance is separate.</p>",
-            "<h2>Executable and environment</h2><pre>"+pretty({"executable":manifest,"environment":plan})+"</pre>",
-            "<h2>Acceptance cases</h2><table><tr><th>ID</th><th>Expected result</th><th>Observed result</th><th>Status / evidence</th></tr>"]
+            f"<p>Acceptance cases: {counts['PASS']} passed, {counts['FAIL']} failed, "
+            f"{counts['SKIP']} skipped, {counts['NOT RUN / NO EVIDENCE']} without evidence.</p>",
+            "<h2>Executable and environment</h2><p>"+escape(str(plan.get("platform", "Unknown platform")))+"</p>"
+            "<details><summary>Exact executable identity and verification environment</summary><pre>"+
+            pretty({"executable":manifest,"environment":plan})+"</pre></details>",
+            "<h2>Acceptance cases</h2><table><tr><th>ID / change</th><th>Expected result</th><th>Observed result</th><th>Status / evidence</th></tr>"]
     for row in rows:
         source = row["evidence"]
         link = f"<br><a href='{escape(source, quote=True)}'>{escape(source)}</a>" if source else ""
-        page.append(f"<tr><td>{escape(row['id'])}</td><td>{escape(row['expected'])}</td>"
-                    f"<td><details><summary>Observed values</summary><pre>{pretty(row['observed'])}</pre></details></td>"
+        page.append(f"<tr><td>{escape(row['id'])}<br>{escape(row['requirement'])}</td><td>{escape(row['expected'])}</td>"
+                    f"<td>{escape(row['summary'])}<details><summary>Raw observation</summary><pre>{pretty(row['observed'])}</pre></details></td>"
                     f"<td class='{escape(row['status'])}'>{escape(row['status'])}{link}</td></tr>")
     page.append("</table><h2>Individual Rust test outcomes</h2><p><a href='rust-test-output.txt'>Raw test log</a></p><table><tr><th>Test name</th><th>Status</th></tr>")
     for row in individual:

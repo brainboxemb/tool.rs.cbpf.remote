@@ -51,7 +51,8 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 
 | Step | Goal | Scope |
 | --- | --- | --- |
-| I028 | Workbench | Restore menu, toolbar, editor, docking layout, status bar, themes and functional Problems, Output and Communication panels. |
+| I028 | [Workbench](dhf/changes/0028-workbench.md) | Restore menu, toolbar, editor, docking layout, status bar, themes and functional Problems, Output and Communication panels. |
+| I020a | [Reuse compiled dependencies](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/83) | Correct repeated cold builds before I029; prove reuse across separate hosted runs on both platforms. |
 | I029 | Project Explorer | Local files, directories and project descriptors. |
 | I030 | Model execution | Extend supported CBPF operations through the existing execution path. |
 | I031 | Parameters | Read, edit and apply confirmed parameter values. |
