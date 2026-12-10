@@ -128,9 +128,21 @@ def main():
         actual=json.loads(text[len(prefix):])
         expected=json.loads(context.read_text(encoding="utf-8"))
         assert actual==expected, "Synthetic context differs: "+repr(actual)
-        update("agent_message_chunk",content={"type":"text","text":"Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished"})
+        answer="Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished"
+        update("agent_message_chunk",content={"type":"text","text":answer})
         reply(third,{"stopReason":"end_turn"})
         path.with_suffix(".context_verified").write_text("exact context received",encoding="utf-8")
+        retry=read()
+        assert retry["method"]=="session/prompt"
+        params=retry["params"]
+        assert set(params)=={"sessionId","prompt"} and params["sessionId"]=="fixture"
+        assert len(params["prompt"])==1 and params["prompt"][0]["type"]=="text"
+        text=params["prompt"][0]["text"]
+        assert text.startswith(prefix)
+        assert json.loads(text[len(prefix):])=={"question":"revision retry","source":expected["source"]}
+        update("agent_message_chunk",content={"type":"text","text":answer})
+        reply(retry,{"stopReason":"end_turn"})
+        path.with_suffix(".revision_verified").write_text("fresh revision received",encoding="utf-8")
         fourth=read()
         assert fourth["method"]=="session/prompt"
         text=fourth["params"]["prompt"][0]["text"]
