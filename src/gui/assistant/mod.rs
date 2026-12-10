@@ -266,6 +266,31 @@ impl Setup {
 #[cfg(test)]
 mod tests{
     use super::*;
+    fn candidate(id:&'static str,found:bool)->Candidate{
+        let executable=if cfg!(windows){PathBuf::from(r"C:\tools\agent.exe")}else{PathBuf::from("/usr/bin/agent")};
+        Candidate{id,name:id,found,executable:found.then_some(executable),args:Vec::new(),install:"install"}
+    }
+    fn rescan(setup:&mut Setup,rows:Vec<Candidate>){
+        let (tx,rx)=mpsc::channel();
+        tx.send(rows).unwrap();
+        setup.scan=Some(rx);
+        setup.poll();
+    }
+    #[test]
+    fn refresh_preserves_available_identity_and_never_connects(){
+        let mut setup=Setup::default();
+        rescan(&mut setup,vec![candidate("missing",false),candidate("codex",true),candidate("copilot",true)]);
+        assert_eq!(setup.selected_name(),Some("codex"));
+        setup.selected=Some(2);
+        rescan(&mut setup,vec![candidate("copilot",true),candidate("codex",true)]);
+        assert_eq!(setup.selected_name(),Some("copilot"));
+        rescan(&mut setup,vec![candidate("copilot",false),candidate("codex",true)]);
+        assert_eq!(setup.selected_name(),Some("codex"));
+        assert!(!setup.busy());
+        rescan(&mut setup,vec![candidate("codex",false)]);
+        assert!(setup.selected_launch().is_none());
+        assert!(!setup.busy());
+    }
     #[test]
     fn profile_requires_absolute_executable_and_no_shell_wrapper(){
         let mut form=Form{name:"test".into(),executable:"relative".into(),arguments:"a\nb".into()};
