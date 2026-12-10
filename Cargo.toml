@@ -16,7 +16,7 @@ cbpf-remote-model-execution = { path = "crates/model-execution", features = ["em
 
 # Native Windows file selection; this version is already present in Cargo.lock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com"] }
 
 [workspace]
 resolver = "3"
