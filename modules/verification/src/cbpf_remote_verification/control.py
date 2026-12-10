@@ -284,8 +284,10 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
     for name, calls, count in (("parameter_box", 6, 1),
-                               ("sketch_plate", 5, 0), ("independent_bodies", 2, 2)):
-        path = cbpf_source / "examples" / name / "model.py"
+                               ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
+                               ("flex_bench_dog", None, 1)):
+        path = (Path(__file__).resolve().parents[2] / "fixtures" / "flex_bench_dog.py"
+                if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
         inventory = execute("document.list", {})
         previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
@@ -301,7 +303,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert next(row for row in after["documents"] if row["document_id"] == target)["path"] is None
         geometry = execute("inspect.measure", {}, target)
         assert observed["measurement"] == geometry and geometry["body_count"] == count
-        assert observed["native_calls"] == calls and observed["design"]["backend"] == "solidcraft"
+        assert observed["design"]["backend"] == "solidcraft"
+        assert observed["native_calls"] > 8 if calls is None else observed["native_calls"] == calls
         assert path.read_bytes() == saved
         for document, measurement in previous.items():
             assert execute("inspect.measure", {}, document) == measurement
@@ -317,6 +320,12 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             inspected = execute("document.inspect", {}, target)
             assert any(row["name"] == "Plate" and row["profiles"] == 3 for row in inspected["sketches"])
             observed["sketches"] = inspected["sketches"]
+        elif name == "flex_bench_dog":
+            body = geometry["bodies"][0]
+            assert body["closed"] is True
+            assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
                         previous_documents_preserved=True, new_tab_active=True)
         results[name] = observed

@@ -76,7 +76,7 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
-    if identifier in ("PY-010", "CAD-010"):
+    if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
         return "I030"
@@ -232,6 +232,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and {row.get("name"):row.get("value") for row in parameter_rows} ==
              {"width_mm":60,"wall_mm":3,"inner_mm":54,"height_mm":10,"scale_ratio":2}
          and any(row.get("name") == "Plate" and row.get("profiles") == 3 for row in sketch_rows),
+         "representative-models.json", "control")
+
+    dog = models.get("flex_bench_dog", {})
+    dog_calls = dog.get("native_calls", 0)
+    case("CAD-011", "Maintainer's standalone FlexBenchDog source: more than eight callbacks; one closed body; catalog nominal bounds and volume; existing documents and source preserved.",
+         dog, isinstance(dog_calls, int) and dog_calls > 8 and
+         geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
+         all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
          "representative-models.json", "control")
 
     gui = read("gui-model-check.json")
