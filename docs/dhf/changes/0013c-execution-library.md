@@ -1,15 +1,27 @@
-# I013c — Standalone execution fixture library (#33)
+# I013c — Implement the standalone execution library (#33)
 
-Implement the [I013b experiment contract](0013b-execution-experiment.md) as a local workspace crate, not an application feature. Keep the existing app as the default member and do not link the evaluator into it. Only serde_json, already locked by the app, is needed for structured result validation. No Forge Runtime or guest.
+## 1. Purpose
 
-The session has no local Cargo. First draft stage: a temporary, branch-bound hosted workflow runs standard cargo update --workspace to obtain the generated lock, prints its exact delta and SHA-256, builds/tests only the new package on Linux and measures cold, warm and source-edit build. Do not treat this bootstrap as product CI. Restore the original workflow and exact generated lock before integration. No permanent framework or package build is added for lock generation. Record the dependency tree and verify no unrelated locked identities changed.
+Implement the I013b fixture contract as an independently testable workspace library.
 
-Before merge, define and verify how the normal CI can test the independent package without compiling GUI for package-only edits. Run ordinary app regression once for workspace integration, and the isolated package tests. No product integration, security acceptance or Windows distribution claim. All scripts used for verification are fixed trusted fixtures without subprocess descendants.
+## 2. Change and requirements
 
-## Standalone result and CI integration design
+Add a local model-execution crate with only the already-used serde_json external dependency. Keep the application as the default workspace member and do not link the evaluator into the historical app baseline yet.
 
-[48311216623](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48311216623) passed the nine initial Linux tests. Cargo added only the local crate entry; existing 293 package identities unchanged. Generated lock SHA-256 57fd1130c1dfcd6afe88f677273050c22fb6d76fd9b1387e91c9b474b989ff28. Actual active graph: local package, serde_json, itoa, memchr, serde_core, zmij. Cold standalone build 1.75 s, test 0.98 s, unchanged 0.04 s, source edit/restored 0.15/0.15 s; first fixture 16.838 ms; 100 ms timeout reported after 100.796 ms. This supports a genuinely independent test scope; it is not CBPF performance.
+Generate the workspace lock with Cargo. A temporary bootstrap workflow is allowed only for obtaining and verifying that lock; remove it before integration.
 
-Restore ordinary workflow and commit the exact generated lock. Add a single explicit independent execution verification task to the existing resolver, not a new workflow/module framework. It runs standard cargo test --locked -p cbpf-remote-model-execution with the CI module's installed Python interpreter, verifies its six-package graph, and records the graph and timing. It does not depend on the app build or require a product binary. Ordinary build/test retains the root default member, with an explicit guard against the new evaluator becoming an app dependency. Shared Cargo/tooling changes require all six tasks on both platforms; evaluator source-only changes select the independent task on Linux; its manifest/Windows-specific changes also select Windows. Unknown scope includes execution; stable/manual checks include all. Documentation-only remains unchanged. Keep existing product tasks and tests, do not relax their prerequisite.
+Use one independent execution task in the existing CI resolver. It runs package-specific Cargo tests and verifies the dependency graph without building or uploading the GUI application.
 
-Acceptance additionally covers independent task selection, build failure not blocking the independent task, failed module tests blocking selected work, mixed paths selecting the union, standalone graph rejection, and evidence-only artifact upload without an app binary. Initial integration requires both platforms and the existing direct-control geometry regression. A separate exact evaluator-only source-edit PR must demonstrate the scoped run does not compile or upload the app. No permanent bootstrap workflow.
+## 3. Acceptance criteria
+
+- The I013b behavior tests pass, and the standalone dependency graph contains only the local crate and required JSON libraries.
+- The generated lock adds the local crate without unrelated version changes.
+- Both platforms pass workspace integration and the existing direct CAD regression.
+- Selection tests verify independent execution, mixed scope and evidence-only upload, including a failed application prerequisite.
+- An evaluator-only edit demonstrates that no application build is needed.
+
+## 4. Status and verification history
+
+Historical library implementation. See [I013b](0013b-execution-experiment.md) and the [DHF report index](../reports/README.md). No product interpreter or distribution approval follows from the fixture results.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0013c-execution-library.md).

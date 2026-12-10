@@ -8,7 +8,7 @@ Deliver the usable base workbench as one Windows executable. Keep the existing e
 
 Use the current workbench and the qualified I024 tab and I025 source-transfer candidates. Do not design another interface. The old workbench remains the visual and functional reference.
 
-Proposed implementation for this candidate: link RustPython into the application, using the upstream frozen standard-library and frozen-module support for CBPF. Pin the source as a build-only Git submodule. Do not copy library files into the product folder or modify CBPF. Use the same executable in an internal model-execution mode, retaining the already tested bounded process supervision and CAD ownership. This retains a way to terminate a stuck Python run without asking the user to manage a separate worker program. The mechanism is a candidate, not an accepted implementation until tested.
+The implementation links RustPython into the application, using the upstream frozen standard-library and frozen-module support for CBPF. Pin the source as a build-only Git submodule. Do not copy library files into the product folder or modify CBPF. Use the same executable in an internal model-execution mode, retaining the already tested bounded process supervision and CAD ownership. This retains a way to terminate a stuck Python run without asking the user to manage a separate worker program. The same-executable mechanism passed the integrated automated checks.
 
 Keep CPython only in reference tests. No separate product worker, resource directory, fallback or runtime installation. Use the existing native dialogs, automatic connection and editor state. Remove the old worker executable target and its package builder from the product path. Move its actual model parity, failure and timeout tests to the application executable; do not compile a second RustPython executable just for qualification. The first base application supports new Box, Sphere and Cylinder; other operations must report unsupported rather than pretend to work.
 
@@ -22,4 +22,4 @@ Keep CPython only in reference tests. No separate product worker, resource direc
 
 ## 4. Status and verification history
 
-The previous two-executable delivery was rejected. I018 DEV and I024/I025 candidate CI passed on both platforms, but do not qualify this design. Public redistribution rights and manual visual acceptance remain open. No public release.
+The previous two-executable delivery was rejected. I026 passed PR and permanent DEV checks on both platforms. On 10 December 2026 the maintainer confirmed the Windows ZIP works. Deliver one EXE inside the ZIP, with its test report and evidence. Incremental build measurements, comprehensive manual GUI acceptance, signing and public redistribution rights remain open. See [I026-01](../reports/I026-01.md) and [DEV verification](https://github.com/brainboxemb/tool.rs.cbpf.remote/actions/runs/48393971166).

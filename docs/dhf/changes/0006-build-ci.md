@@ -1,22 +1,24 @@
-# I006 — Implement build and CI architecture (#16)
+# I006 — Implement the build and CI architecture (#16)
 
-## Goal
+## 1. Purpose
 
-Run the required build and test tasks locally and in CI without repeated benchmarks or unrelated desktop checks. Keep DEV verification independent of work on the next PR.
+Implement I005 without changing product behavior.
 
-## Design
+## 2. Change and requirements
 
-Implement [I005 architecture](../../architecture/build-ci.md). Keep one Python build module, one Cargo workspace and the existing desktop fixtures. Root ci.yml owns permanent policy; matching build.yml adds work on a temporary branch. Use changed paths from the exact event commits; fail safe if unavailable. Local explicit selection is for development only. No product Rust changes.
+Use the same task functions locally and in CI. Root configuration defines permanent tasks; an exact branch selection may add checks. Use changed paths from the actual event commits, and select conservative full checks if reliable change information is unavailable.
 
-## Acceptance
+Build the application once. Run performance measurements only when explicitly selected. Keep independent verification running when its prerequisites are available; a failed prerequisite blocks dependent work.
 
-- Local and hosted execution use the same task functions. Build runs once; performance is explicit.
-- Documentation-only events do not build or download a desktop, and cannot cancel product CI. Selection-only changes validate the resolver. Unknown impact selects safe full product scope.
-- GUI, CAD, shared source, mixed paths, invalid/stale selections, DEV and main policy are covered by resolver tests.
-- Failed build blocks dependent tasks; independent evidence is retained. Failed benchmark restores source.
-- Hosted Linux and Windows pass required implementation checks. Demonstrate a documentation-only run separately; report actual selected tasks and timing.
-- Record PR and DEV evidence independently. Start the next branch after merge without waiting for DEV.
+## 3. Acceptance criteria
 
-## Out of scope
+- Resolver tests cover GUI, CAD, shared source, mixed paths, invalid/stale selections and DEV/main policy.
+- Documentation-only changes do not build, download SolidCraft or cancel product CI.
+- Failed builds block dependent tasks, and failed benchmarks restore source. Independent evidence is retained.
+- Qualify the implementation on Linux and Windows and record PR/DEV evidence separately.
 
-Product UI, transport implementation, dependencies and caching. I007 will separate GUI configuration/triggering from a worker-owned SolidCraft connection; design its lifecycle and threading before implementation.
+## 4. Status and verification history
+
+Historical CI implementation. See [I006-02](../reports/I006-02.md) and the [architecture document](../../architecture/build-ci.md).
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0006-build-ci.md).

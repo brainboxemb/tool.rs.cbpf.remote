@@ -1,11 +1,24 @@
 # I024 — Independent editor tabs (#71)
 
-## Goal
-Restore ordinary multi-file editing from the previous Remote UX without bringing back its Runtime or project/assistant framework. I023 provides the independent execution and connection path; I018 is a separate geometry change.
+## 1. Purpose
 
-## Design and acceptance
-- Separate document state from rendering in src/gui/editor. One blank initial tab, stable non-reused numeric identity, path, source and saved text per tab. New creates another tab; Open reuses the initial pristine blank or creates a tab. Opening a file already open selects its existing tab without reloading or discarding edits. Canonical existing paths (and canonical parent for a new file) prevent ordinary duplicate paths/symlink aliases; hard-link and external concurrent file changes are not covered by this step.
-- Save and Save As affect only the active tab; validate the source first and reject another open file identity before writing. Retain the native Windows overwrite prompt; Linux retains its explicit path dialog and existing no-overwrite behavior for a different file. Failed/cancelled actions must preserve tabs and dirty state.
-- Close active clean tab or explicitly discard then close; if last tab is closed, create a fresh blank with a new ID. App close checks every dirty tab. Tab strip uses unique per-tab editor and scroll IDs. Ctrl+N/O/S/W plus visible New/Open/Save/Close. No hidden file or CAD operation on selecting a tab.
-- While CAD work, settings, close prompt or file dialog is active, disable file/tab/source edit actions. Model Run captures the current source and its tab identity; the output names that source and marks changed/closed/inactive tabs instead of implying it belongs to whichever source is currently selected. No parameter/editor project import, new dependencies or source-limit change.
-- Pure state tests cover independent dirty buffers, duplicate open, invalid open, collision-safe Save As, close, last-tab replacement and immutable run origin. First PR scope build/test/GUI on both platforms, without SolidCraft. Before merge select the existing real CLI and unsaved GUI regressions on both platforms and verify a run from a second tab while the first remains dirty. No change to native geometry or worker architecture. Manual Windows dialogs/appearance remain user acceptance.
+Restore multi-file editing without reintroducing the previous Runtime or project framework.
+
+## 2. Change and requirements
+
+Each tab owns its file path, source text, saved text and stable identity. New creates a tab. Open selects an already open file without replacing its unsaved text, or opens a new tab. An initial empty tab may be reused. Canonical paths prevent ordinary duplicate paths and symlink aliases.
+
+Save and Save As affect only the selected tab. Refuse a Save As destination already open in another tab. Preserve unsaved changes on failure or cancellation. Use the existing Windows file dialog and Linux path dialog. Closing a dirty tab requires confirmation; closing the last tab creates a fresh blank tab. Application close checks all tabs.
+
+Run captures the exact source and its tab identity. The result names the originating source, including when that tab is changed, closed or inactive. File and edit actions are disabled while a CAD command or modal dialog is pending. No parameter or project support is added.
+
+## 3. Acceptance criteria
+
+- State tests cover independent dirty buffers, duplicate open, failed open, Save As collision, close and run source identity.
+- Actual GUI execution on both platforms runs an unsaved second tab while the first remains dirty.
+- Verify geometry independently and preserve original files and CAD documents.
+- Manual dialog and visual acceptance remain separate.
+
+## 4. Status and verification history
+
+Integrated through I026, rather than merging the older separate-runtime candidate. Both platforms passed the integrated checks. Hard-link aliases and external concurrent file changes are outside the verified scope. See [I026-01](../reports/I026-01.md) and [original I024 document](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/365353a6c3fe1b4fff57bd0b5fcf26c908b321c3/docs/dhf/changes/0024-editor-tabs.md).

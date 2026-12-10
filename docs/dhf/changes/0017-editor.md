@@ -1,21 +1,26 @@
-# I017 — Execute an edited CBPF source buffer from the desktop UI
+# I017 — Execute an edited model from the GUI
 
-## Goal
+## 1. Purpose
 
-Make the first real CAD path usable from the Remote window. Keep the existing worker, transport and CBPF adapter; do not make a second execution mechanism.
+Make the real model execution path usable from the Remote window.
 
-## Design
+## 2. Change and requirements
 
-- Organize GUI into gui/mod.rs (window), view.rs (connection/result view), editor/mod.rs (source buffer and file actions), smoke.rs and tests.rs. No new third-party dependencies.
-- Editor contains explicit CPython and CBPF checkout paths, source filename and multiline source text. New/Open/Save and explicit discard protect unsaved edits; no silent replacement. Run submits the current immutable text snapshot, not a file re-read. CLI still accepts a file. Shared bounded file reading in model_run/input.rs.
-- Run only while connected, no concurrent command. Show actual target, body identities and elapsed time. Model execution remains on the existing worker, never in the GUI frame. Local file actions are synchronous and small; no dialog or project import support yet. Keep old diagnostic box action during regression.
-- Actual GUI smoke takes explicit configuration and qualified example path. Opens the file, edits the in-memory Box length from 60 to 45 without saving, connects and invokes the ordinary Run action. On success emits the observed result and closes. No test-only model creation path.
-- Existing GUI smoke remains. When both gui and control are selected, reuse one GUI preparation (Windows Mesa copy or Linux software GL) and one pinned CBPF checkout; run the GUI model smoke against the actual existing test desktop. Control-only still runs CLI model verification without GUI preparation. GUI production source changes select both gui and control; no unrelated CBPF-only checks unless required by source or shared configuration.
-- Independent reference client proves bbox [-22.5,-20,20] to [22.5,20,30], 18000 mm³, one closed body, actual body identity, unsaved input file unchanged, all previous documents preserved and new unsaved active tab. Both platforms. Unit tests check dirty protection, source snapshot, input validation, run disabled without connection and existing worker state.
-- Trusted pilot remains limited to new solid.box and current fixture quotas. No multi-tab, syntax highlighting dependency, parameters, package distribution or sandbox claim.
+Separate window management, presentation, editor state, file actions and automated smoke tests. Keep the existing execution and connection services.
 
-I016b PR 48322701242 passed actual 60×40×10 CAD on Linux and Windows; integrate I017 only after its DEV result passes.
+New/Open/Save protect unsaved changes. Run captures the current text rather than re-reading the file. The interface remains responsive, rejects concurrent commands and displays the actual target, bodies and elapsed time.
 
-## First qualification correction
+The first pilot used one editor buffer and explicit CPython/checkout settings. Those settings are superseded by I023; they are not current product requirements.
 
-Linux run 48324451667 built and passed 28 app unit tests, existing CLI/GUI and actual CBPF CLI geometry. The actual GUI command exited successfully, but the independent verifier rejected extra JSON output. Window close is asynchronous, so the smoke state could emit the same result on another frame. Mark completion and ignore subsequent smoke frames; retain strict single-object parsing and capture redacted stdout/stderr evidence. Requalify both platforms. No geometry assertion removed.
+## 3. Acceptance criteria
+
+- Unit tests cover unsaved text, input validation, run snapshot and the connection requirement.
+- Actual GUI smoke opens the pinned Box, changes length from 60 to 45 without saving, and invokes the ordinary Run action.
+- Independent CAD measurements confirm bounds [-22.5,-20,20]–[22.5,20,30] mm, volume 18,000 mm³ and one closed body. The source file and earlier documents remain unchanged.
+- Qualify the actual editor and real CAD path on Linux and Windows; retain existing GUI and CLI regression checks.
+
+## 4. Status and verification history
+
+Historical single-buffer editor. A duplicate smoke output defect was corrected without relaxing JSON parsing. See [I017-01](../reports/I017-01.md). Multi-tab editing is separate.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0017-editor.md).

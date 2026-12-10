@@ -1,21 +1,28 @@
-# I016 — Real CBPF native command boundary (#42)
+# I016a — Prove the native CBPF callback (#42)
 
-## Goal
+## 1. Purpose
 
-Run the qualified absolute_box model through the actual CBPF SolidCraft backend and observe its native request in Rust. Then replace only the synthetic command handler with the existing authenticated SolidCraft transport. No alternate modeling API, legacy Runtime, or interpreter distribution.
+Observe the real native request produced by CBPF before forwarding it to a real CAD desktop.
 
-## I016a: callback proof
+## 2. Change and requirements
 
-The trusted test Python process receives source and a callback, using stdin/stdout UTF-8 JSON lines and separate bounded stderr. The public Rust entry point is run_callback_fixture; the caller owns the synchronous command handler and receives the remaining deadline. Reuse the existing fresh-child lifecycle and bounded diagnostic functions. The Python wrapper invokes the real EmbeddedConnector callback, not a copied CBPF translation. It returns an actual native JSON object to that connector; Rust does not fabricate a CBPF Design.
+Use the actual CBPF EmbeddedConnector and a synthetic Rust command handler. Do not reproduce the CBPF geometry translation.
 
-Request frame: {"kind":"call","id":1,"command":"native.name","params":{}}. IDs strictly increase from one. Response: {"id":1,"ok":true,"result":{}}. Final frame: {"kind":"result","value":{}}. All frames must be one object and end in LF. Any protocol error or rejected handler aborts the run; no retry or next command. The first implementation permits up to eight callbacks per fixture, 4096 bytes per frame, 36864 bytes total stdout framing, 4096 bytes stderr, and 4096 source bytes. Result is accepted only after clean child exit and EOF. Cancellation/deadline stops and reaps the direct child; the synchronous handler must return within its supplied remaining budget, since Rust cannot interrupt arbitrary blocking callbacks. This is not a sandbox and does not control descendants. No direct CAD access in the execution crate.
+The historical protocol exchanges one UTF-8 JSON object per line. Requests contain a strictly increasing ID, command and parameters; responses carry the matching ID and result. A final result is valid only after clean child exit and EOF.
 
-Acceptance: ordinary callback tests cover request identity, exact framing, response validity, failure/no retry, output limits, timeout and fresh recovery; actual S125 absolute_box through Forge.execute produces exactly the upstream native solid.box request (including placement and body name), returns the upstream fixture response, and reports the observed FixtureBody. Verify exact numeric values independent of JSON integer/float encodings. Also reject that actual native request with no successful Design and recover. Run both operating systems using existing cbpf-source task.
+The experiment allows eight callbacks, 4,096 bytes per frame, 36,864 bytes of total stdout framing, and 4,096 bytes each of stderr and source. Reject malformed or refused requests without retrying. Stop and reap the direct child on timeout; the synchronous native handler must respect its supplied deadline.
 
-## I016b: actual CAD
+CAD transport and document ownership remain outside this crate. This is a trusted fixture, not a sandbox.
 
-After callback proof, use a handler owned by the connection worker or equivalent single owner. Create a fresh explicit target document outside the model; preserve original document. Use existing transport to forward actual native command/params to that document; no hardcoded box command in execution. Verify independent measurement: bbox [-30,-20,20] to [30,20,30], 24000 mm³, one closed body, original document unchanged. Only the fixture verifier knows the expected geometry. Start with trusted local models; no security acceptance.
+## 3. Acceptance criteria
 
-## Performance
+- Mock tests verify framing, identities, error handling, quotas, timeout and recovery.
+- The actual S125 absolute_box produces the exact upstream solid.box request and accepts the matching reference response.
+- Refusal produces no successful Design, and the next valid run succeeds.
+- Run the source task on both operating systems. Record load, execution and callback timings.
 
-Measure the actual model load, execute and command round trip, total end-to-end time and incremental development checks. Do not optimize rare cold builds ahead of this milestone.
+## 4. Status and verification history
+
+Callback proof only; actual geometry is qualified separately in I016b. See [I016-01](../reports/I016-01.md). The historical fixture transport does not prescribe a separate product executable.
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0016-native-callback.md).

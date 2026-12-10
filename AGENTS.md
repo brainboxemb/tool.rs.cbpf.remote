@@ -1,6 +1,13 @@
 # Development instructions
 
-Read [the plan](docs/plan.md), [build instructions](docs/build.md) and the current change before editing code.
+Read [the product purpose and architecture baseline](docs/architecture/product.md), [the plan](docs/plan.md), [build instructions](docs/build.md) and the current change before editing code.
+
+## Product direction and design review
+
+- The product is a CBPF CAD model workbench, not an interpreter experiment or build benchmark. Use the previous Remote workbench as the functional and visual reference. Review existing usable code before redesigning any interface.
+- The maintainer requires one self-contained executable. Do not introduce a separate delivered worker, runtime directory or external interpreter.
+- Distinguish requirements from proposed implementation choices. Review changes to product behavior, component boundaries or distribution architecture before implementing them. Green CI does not approve an architecture.
+- Keep architecture, change documents, verification evidence and session reports separate. Do not present an iteration report as an executable-specific test report.
 
 ## Work independently
 

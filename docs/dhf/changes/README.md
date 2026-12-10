@@ -1,70 +1,61 @@
-# Changes
+# Change documents
 
-| ID | Change |
+A change document is a reviewable description of an engineering change. It is not a work diary, a build log or a formal test report.
+
+## Document structure
+
+1. **Purpose:** Explain the problem and why the change is needed.
+2. **Change and requirements:** State what must change. Identify proposed implementation choices and alternatives separately from agreed requirements.
+3. **Acceptance criteria:** Define observable expected results before implementation.
+4. **Status and verification history:** State whether a decision is proposed, approved, rejected, superseded or implemented. Link to the supporting verification evidence.
+
+Use complete English sentences, short paragraphs, and lists or tables where they make a contract easier to review. Keep CI run IDs, commit hashes, benchmark details, lockfile changes and failed attempts in the verification records or a linked historical appendix. A passed test does not establish that the maintainer approved the architecture.
+
+Keep each change focused. Use the next available ID for new work. Do not silently rewrite past test results or turn a temporary experiment into a product requirement.
+
+## Current decision requiring correction
+
+The maintainer rejected the separate worker executable and runtime directory described in I023 on 9 December 2026. The Windows product must be one self-contained `cbpf-remote.exe`. [I026](0026-single-executable.md) replaces the rejected package. Its automated Linux and Windows qualification passed; the maintainer confirmed the Windows ZIP works.
+
+## Change index
+
+| Change | Document |
 | --- | --- |
-| I001 | [Hello World baseline](0001-hello-world.md) |
+| I001 | [First Rust application](0001-hello-world.md) |
 | I002 | [First desktop window](0002-gui-window.md) |
+| I002a | [Simplify CI](0002a-ci-cleanup.md) |
+| I002b | [CI module layout](0002b-module-ci.md) |
+| I003 | [Direct SolidCraft connection](0003-direct-control.md) |
+| I004 | [First CAD model](0004-first-box.md) |
+| I005 | [Build and CI design](0005-build-architecture.md) |
+| I006 | [Build and CI implementation](0006-build-ci.md) |
+| I007 | [GUI connection](0007-gui-connection.md) |
+| I008 | [Separate tooling modules](0008-module-layout.md) |
+| I009 | [GUI test box](0009-gui-cad-command.md) |
+| I010 | [Python investigation](0010-python-execution.md) |
+| I011 | [Shared Runtime experiment (withdrawn)](0011-cbpf-runtime.md) |
+| I013 | [Remove inherited Runtime](0013-independent-execution.md) |
+| I013b | [Independent execution experiment](0013b-execution-experiment.md) |
+| I013c | [Standalone execution library](0013c-execution-library.md) |
+| I014 | [Load actual CBPF source](0014-cbpf-source.md) |
+| I015 | [Transport separation](0015-control-separation.md) |
+| I016a | [Native callback](0016-native-callback.md) |
+| I016b | [Real CBPF model](0016b-real-model.md) |
+| I017 | [Editor model execution](0017-editor.md) |
+| I018 | [Native primitives](0018-primitives.md) |
+| I019 | [Prepared environment](0019-prepared-environment.md) |
+| I019a | [Source tooling](0019a-source-ci.md) |
+| I019b | [Prepared Linux CI](0019b-prepared-ci.md) |
+| I019c | [Image maintenance](0019c-image-maintenance.md) |
+| I020 | [Lean image](0020-lean-image.md) |
+| I021 | [Workbench repair](0021-workbench.md) |
+| I022a | [Automatic discovery](0022a-discovery.md) |
+| I023 | [Embedded RustPython (delivery design rejected)](0023-rustpython.md) |
+| I024 | [Independent editor tabs](0024-editor-tabs.md) |
+| I025 | [Bounded model source transfer](0025-worker-source-frame.md) |
+| I026 | [One executable](0026-single-executable.md) |
+| I027 | [Change document rewrite](0027-change-documents.md) |
 
-Use the next available ID for each agreed integration. Keep the scope small and state the acceptance criteria before implementation.
+## Evidence
 
-I002 follow-up: [Simplify CI](0002a-ci-cleanup.md).
-
-I002 follow-up: [Use the agreed CI module layout](0002b-module-ci.md).
-
-[I003 — Direct SolidCraft connection](0003-direct-control.md)
-
-[I004 — First CAD model](0004-first-box.md)
-
-[I005 — Build and CI architecture](0005-build-architecture.md)
-
-[I006 — Implement build and CI architecture](0006-build-ci.md)
-
-[I007 — SolidCraft connection from GUI](0007-gui-connection.md)
-
-[I008 — Align build, CI and verification modules](0008-module-layout.md)
-
-[I009 — First CAD command from GUI](0009-gui-cad-command.md)
-
-[I010 — Investigate Python execution](0010-python-execution.md)
-
-[I011 — CBPF integration through the shared Runtime](0011-cbpf-runtime.md)
-
-[I013 — Independent model execution architecture](0013-independent-execution.md) — supersedes the shared Runtime decisions in I010/I011.
-
-[I013b — First independent execution experiment](0013b-execution-experiment.md)
-
-[I013c — Standalone execution fixture library](0013c-execution-library.md)
-
-[I015 — Separate SolidCraft transport from the fixed CAD verification fixture](0015-control-separation.md)
-
-[I014 — Real CBPF source loading](0014-cbpf-source.md)
-
-[I016a — Real native callback](0016-native-callback.md)
-
-[I016b — Trusted real model run](0016b-real-model.md)
-
-[I017 — Trusted desktop editor](0017-editor.md)
-
-[I019 — Prepared environment experiment](0019-prepared-environment.md)
-
-[I019a — Source tooling](0019a-source-ci.md)
-
-[I019b — Prepared ordinary CI](0019b-prepared-ci.md)
-
-[I019c — Independent image maintenance](0019c-image-maintenance.md)
-
-[I020 — Lean prepared build image](0020-lean-image.md)
-
-[I021 — Desktop workbench corrections](0021-workbench.md)
-
-[I022a — Automatic SolidCraft discovery](0022a-discovery.md)
-
-[I023 — Embedded RustPython and portable resources](0023-rustpython.md)
-
-[I018 — Basic native primitives](0018-primitives.md)
-
-[I024 — Independent editor tabs](0024-editor-tabs.md)
-
-[I025 — Bounded worker source transfer](0025-worker-source-frame.md)
-
-[I026 — One executable](0026-single-executable.md)
+See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

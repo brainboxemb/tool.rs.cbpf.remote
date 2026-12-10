@@ -1,10 +1,28 @@
-# I022a — Automatic SolidCraft discovery (#68)
+# I022a — Discover the running SolidCraft session (#68)
 
-## Goal
-Default Connect discovers the running SolidCraft session, no user port or token entry. Separate this behavior from the withdrawn CPython package #65. Existing worker still owns authentication and commands; no dependency or execution-engine changes.
+## 1. Purpose
 
-## Design
-Read SolidCraft 0.57.0 documented current.port (max 64 bytes, valid nonzero u16) and per-port token file path in SOLIDCRAFT_CONTROL_DIR or documented platform data directory. Windows LOCALAPPDATA/SolidCraft/control; Linux XDG_DATA_HOME/solidcraft/control or HOME/.local/share/solidcraft/control. Never scan ports, never read/log token in UI. Explicit Connect refreshes lookup; report absence with instruction to enable SolidCraft Preferences > Assistant > Agents through MCP. Manual fields advanced only. Place discovery under connection module. Existing explicit CLI and verification contracts retained.
+Let the user connect to SolidCraft without manually entering a port or token file.
 
-## Acceptance
-Unit tests for valid, missing, malformed, too long and environment location. Existing real CAD fixture proves discovered connection through the worker via a read-only CLI diagnostic and compares original revision and geometry. Windows host fixture uses isolated standard LOCALAPPDATA, no special control-dir override. Linux retains existing override fixture. GUI smoke still verifies explicit manual connection failure, existing model regression remains unchanged. This is not a new distribution or selection of CPython. No user preview until I023 engine and packaging are ready.
+## 2. Change and requirements
+
+Use the documented SolidCraft control directory. Read current.port (at most 64 bytes, containing a valid nonzero port) and resolve the corresponding token file.
+
+Honor SOLIDCRAFT_CONTROL_DIR when supplied. Otherwise use LOCALAPPDATA/SolidCraft/control on Windows and the documented XDG or home data directory on Linux.
+
+Do not scan ports or expose the token in the UI or logs. The existing connection service owns authentication. Each explicit Connect refreshes discovery. If no session is available, explain how to enable the SolidCraft control channel. Manual configuration remains an advanced option.
+
+Keep existing CLI and verification contracts. This change does not select an interpreter or distribution architecture.
+
+## 3. Acceptance criteria
+
+- Unit tests cover valid, missing, malformed and oversized discovery files and platform directory selection.
+- Real CAD checks prove discovered connection and unchanged original geometry/revision.
+- The Windows fixture uses standard LOCALAPPDATA; the Linux fixture retains its isolated override.
+- Existing manual-configuration failure, GUI and real model regression checks pass.
+
+## 4. Status and verification history
+
+Automatic discovery was integrated separately from the withdrawn CPython package. See [I022a-01](../reports/I022a-01.md).
+
+[Original change document and detailed verification history](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/416bd4112a59110ec0bb2188862a0e57a2ab1abf/docs/dhf/changes/0022a-discovery.md).

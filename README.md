@@ -10,7 +10,7 @@ cargo run --locked
 cargo test --locked
 ```
 
-The application opens the CBPF Remote editor and connects directly to a running SolidCraft desktop. The command-line check is `cargo run --locked -- --hello`. The GUI uses egui with Glow (OpenGL). I026 is the single-executable candidate: RustPython, its standard library and CBPF are linked into the application. No system Python or companion runtime is required. Qualification is not yet complete. See the change document for the current scope.
+The application opens the CBPF Remote editor and connects directly to a running SolidCraft desktop. The command-line check is `cargo run --locked -- --hello`. The GUI uses egui with Glow (OpenGL). I026 is the qualified single-executable baseline: RustPython, its standard library and CBPF are linked into the application. No system Python or companion runtime is required. Automated Linux and Windows qualification passed. The maintainer confirmed the Windows ZIP works. The current model scope is limited to basic primitives. See the [product architecture](docs/architecture/product.md) and [I026](docs/dhf/changes/0026-single-executable.md).
 
 CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
 
