@@ -84,6 +84,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rendered_gutter_matches_source_rows_in_both_themes() {
+        fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Vec<f32>)>) {
+            match shape {
+                egui::Shape::Text(text) => texts.push((text.galley.text().to_owned(),
+                    text.galley.rows.iter().map(|row| text.pos.y + row.rect().center().y).collect())),
+                egui::Shape::Vec(shapes) => for shape in shapes { collect(shape, texts); },
+                _ => {}
+            }
+        }
+        let source = "alpha\n\nbeta\n";
+        for dark in [true, false] {
+            let ctx = egui::Context::default();
+            crate::gui::theme::apply(&ctx, dark);
+            let mut editor = Editor::default();
+            editor.set_text(source.into());
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.set_max_width(360.0);
+                ui.set_max_height(300.0);
+                editor.draw_source(ui);
+            });
+            let mut texts = Vec::new();
+            for shape in &output.shapes { collect(&shape.shape, &mut texts); }
+            let (_, rows) = texts.iter().find(|(text, _)| text == source)
+                .expect("actual source text was not drawn");
+            assert_eq!(rows.len(), 4);
+            for (index, row) in rows.iter().enumerate() {
+                let (_, position) = texts.iter().find(|(text, _)| *text == (index + 1).to_string())
+                    .expect("logical line number was not drawn");
+                assert!((position[0] - row).abs() <= 1.0, "line {}: {:?} vs {}", index + 1, position, row);
+            }
+            assert_eq!(editor.text(), source);
+            assert!(editor.dirty());
+        }
+    }
+
+    #[test]
     fn line_numbers_follow_logical_lines_not_wrapped_rows() {
         let numbers = |rows: &[bool]| logical_line_numbers(rows.iter().copied()).collect::<Vec<_>>();
         assert_eq!(numbers(&[false]), vec![Some(1)]); // empty source
