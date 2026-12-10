@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier in ("UI-011", "MAN-005"):
+        return "I035"
     if identifier == "UI-010":
         return "I034"
     if identifier == "UI-009":
@@ -309,6 +311,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-010", "Actual Assistant dock opens without launching, connects explicitly, renders streamed text and permission denial, cancels and disconnects without changing source or CAD.",
          assistant, all(assistant.get(key) is True for key in ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered", "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad", "peer_verified")),
          "assistant-check.json", "gui")
+    case("UI-011", "Explicit source and version-matched API context preview matches the deterministic peer payload; stale and oversized submissions are refused; accepted context clears without changing editor, saved file or CAD.",
+         assistant, all(assistant.get(key) is True for key in ("oversize_refused", "stale_context_refused", "context_preview_verified", "context_peer_verified", "context_cleared", "saved_source_unchanged", "source_unchanged", "no_cad")),
+         "assistant-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
@@ -345,7 +350,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     for identifier, expected in (("MAN-001", "Native Windows Open and Save dialogs: manual interaction."),
                                  ("MAN-002", "Compare the workbench appearance and normal interaction with the established Remote interface."),
                                  ("MAN-003", "Physical Ctrl+C, Ctrl+V and Ctrl+X keyboard shortcuts with another desktop application."),
-                                 ("MAN-004", "Native Windows folder and project dialogs, cancellation, and mouse-driven Explorer navigation.")):
+                                 ("MAN-004", "Native Windows folder and project dialogs, cancellation, and mouse-driven Explorer navigation."),
+                                 ("MAN-005", "Configured real agent: explicit context preview, chat, cancellation and disconnect.")):
         rows.append({"id":identifier, "requirement":requirement(identifier), "expected":expected,
                      "observed":"Not manually tested", "summary":"Not manually tested.",
                      "status":"SKIP", "evidence":"", "task":"manual"})

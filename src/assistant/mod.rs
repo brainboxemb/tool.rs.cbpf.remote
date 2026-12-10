@@ -13,7 +13,8 @@ mod transport;
 use serde_json::{Value, json};
 
 const MAX_TEXT: usize = 64 * 1024;
-const MAX_PROMPT: usize = 16 * 1024;
+pub(crate) const MAX_PROMPT: usize = 16 * 1024;
+pub(crate) const MAX_REQUEST: usize = 32 * 1024;
 const MAX_EVENTS: usize = 256;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,11 +97,25 @@ impl Session {
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
         if self.phase != Phase::Ready { return Err(Error::State); }
         if text.trim().is_empty() || text.len() > MAX_PROMPT { return Err(Error::Limit); }
-        let params = json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
-            "prompt":[{"type":"text","text":text}]});
+        let params = self.prompt_params(text)?;
+        // Reject an oversized wire request before discarding the previous reply.
+        let request = self.send(Phase::Prompting, "session/prompt", params)?;
         self.events.clear();
         self.text_bytes = 0;
-        self.send(Phase::Prompting, "session/prompt", params)
+        Ok(request)
+    }
+
+    fn prompt_params(&self, text: &str) -> Result<Value, Error> {
+        Ok(json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
+            "prompt":[{"type":"text","text":text}]}))
+    }
+
+    /// The empty text request size describes the next prompt without exposing
+    /// the provider session ID or request counter to the workbench.
+    pub(super) fn prompt_overhead(&self) -> Option<usize> {
+        if self.phase != Phase::Ready || self.pending.is_some() { return None; }
+        let id = self.next_id.checked_add(1)?;
+        Some(wire::request(id, "session/prompt", self.prompt_params("").ok()?).to_string().len())
     }
 
     pub fn cancel(&mut self) -> Result<Value, Error> {
@@ -135,10 +150,13 @@ impl Session {
 
     fn send(&mut self, phase: Phase, method: &str, params: Value) -> Result<Value, Error> {
         if self.pending.is_some() { return Err(Error::State); }
-        self.next_id = self.next_id.checked_add(1).ok_or(Error::Limit)?;
-        self.pending = Some(self.next_id);
+        let id = self.next_id.checked_add(1).ok_or(Error::Limit)?;
+        let request = wire::request(id, method, params);
+        if request.to_string().len() > MAX_REQUEST { return Err(Error::Limit); }
+        self.next_id = id;
+        self.pending = Some(id);
         self.phase = phase;
-        Ok(wire::request(self.next_id, method, params))
+        Ok(request)
     }
 
     fn receive_inner(&mut self, message: &Value) -> Result<Option<Value>, Error> {
@@ -404,6 +422,44 @@ mod tests {
         let request = s.prompt(text).unwrap();
         assert_eq!(request["params"], json!({"sessionId":"s",
             "prompt":[{"type":"text","text":text}]}));
+    }
+
+    #[test]
+    fn oversized_escaped_prompt_preserves_ready_session_and_reply() {
+        let mut s = ready();
+        let first = s.prompt("first").unwrap();
+        s.receive(&chunk("s", "previous reply")).unwrap();
+        s.receive(&wire::reply(first["id"].clone(), json!({"stopReason":"end_turn"}))).unwrap();
+        let previous = s.events().to_vec();
+        // U+0001 encodes to six bytes in the JSON string, despite one UTF-8 byte in the input.
+        let too_large = format!("x{}", "\u{0001}".repeat(MAX_PROMPT - 1));
+        assert_eq!(too_large.len(), MAX_PROMPT);
+        assert_eq!(s.prompt(&too_large), Err(Error::Limit));
+        assert_eq!(s.phase(), Phase::Ready);
+        assert_eq!(s.events(), previous.as_slice());
+        assert_eq!(s.pending, None);
+        let retry = s.prompt("corrected").unwrap();
+        assert_eq!(retry["id"].as_u64(), Some(first["id"].as_u64().unwrap() + 1));
+        assert!(s.events().is_empty());
+        s.receive(&wire::reply(retry["id"].clone(), json!({"stopReason":"end_turn"}))).unwrap();
+        assert_eq!(s.phase(), Phase::Ready);
+    }
+
+    #[test]
+    fn exact_serialized_request_limit_is_inclusive() {
+        let mut s = ready();
+        let id = s.next_id + 1;
+        let size = |text: &str| wire::request(id, "session/prompt",
+            json!({"sessionId":"s","prompt":[{"type":"text","text":text}]})).to_string().len();
+        let overhead = size("");
+        assert_eq!(s.prompt_overhead(), Some(overhead));
+        let remaining = MAX_REQUEST - overhead;
+        let text = format!("{}{}", "\u{0001}".repeat(remaining / 6), "x".repeat(remaining % 6));
+        assert!(text.len() < MAX_PROMPT);
+        assert_eq!(size(&text), MAX_REQUEST);
+        assert_eq!(s.prompt(&(text.clone() + "x")), Err(Error::Limit));
+        assert_eq!(s.phase(), Phase::Ready);
+        assert_eq!(s.prompt(&text).unwrap().to_string().len(), MAX_REQUEST);
     }
 
     #[test]
