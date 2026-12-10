@@ -61,7 +61,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I031b | [CI configuration alignment](dhf/changes/0031b-ci-alignment.md) | Restore SCPF/catalog conventions before Run History. |
 | I032 | [Run history](dhf/changes/0032-run-history.md) | Read-only retained Run and Apply observations for the active source tab. |
 | I033 | [API reference](dhf/changes/0033-api-reference.md) | Integrate the exact generated CBPF reference and read-only browser. |
-| I034 | Assistant | Restore the existing optional AI workflow. |
+| I034 | [Assistant](dhf/changes/0034-assistant.md) | Restore the existing optional AI workflow. |
 
 Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.
 
