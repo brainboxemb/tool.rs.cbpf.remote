@@ -1,10 +1,11 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.control import ReferenceRefused, reference_call, retain_desktop_failure
+from cbpf_remote_verification.control import ReferenceRefused, reference_call, retain_desktop_failure, measured_control_check
 
 
 class ReferenceTests(unittest.TestCase):
@@ -44,6 +45,29 @@ class ReferenceTests(unittest.TestCase):
             with self.assertRaises(ValueError) as error:
                 reference_call(1234, self.token, "engine.execute", {"command": "solid.box"})
             self.assertNotIsInstance(error.exception, ReferenceRefused)
+
+    def test_direct_control_failure_retains_redacted_output_without_retry(self):
+        for error in (
+            subprocess.CalledProcessError(1, ["remote"], output=b"x"*70000,
+                                          stderr=("failure "+self.token.upper()).encode()),
+            subprocess.TimeoutExpired(["remote"], 15, output=b"x"*70000,
+                                      stderr=("failure "+self.token.upper()).encode()),
+        ):
+            with self.subTest(error=type(error).__name__), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                with patch("cbpf_remote_verification.control.EVIDENCE", root), \
+                     patch("cbpf_remote_verification.control.measured", side_effect=error) as measure:
+                    with self.assertRaises(type(error)) as caught:
+                        measured_control_check("Direct control check", "direct", self.token,
+                                               ["remote"], timeout=15)
+                self.assertIs(caught.exception, error)
+                measure.assert_called_once_with("Direct control check", ["remote"], capture_output=True, timeout=15)
+                out = (root / "direct-stdout.txt").read_bytes()
+                err = (root / "direct-stderr.txt").read_bytes()
+                self.assertTrue(out.startswith(b"[earlier output omitted]"))
+                self.assertLessEqual(len(out), 65536 + 32)
+                self.assertIn(b"failure [redacted]", err)
+                self.assertNotIn(self.token.encode(), err.lower())
 
     def test_failure_log_redacts_authentication_data(self):
         with tempfile.TemporaryDirectory() as directory:
