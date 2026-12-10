@@ -41,6 +41,9 @@ pub(super) struct View {
     settings_open: bool,
     close_prompt: bool,
     close_approved: bool,
+    tab_close_prompt: Option<u64>,
+    #[cfg(not(windows))]
+    tab_close_path: String,
     #[cfg(not(windows))]
     path_prompt: Option<(bool, String)>,
 }
@@ -261,8 +264,94 @@ impl View {
     }
 
     fn close_file(&mut self) {
-        self.editor.notice = self.editor.close_active().err().unwrap_or_default();
+        self.request_tab_close(self.editor.active_id());
+    }
+
+    fn request_tab_close(&mut self, id: u64) {
+        match self.editor.tab_details(id) {
+            Some((_, _, true)) => {
+                self.tab_close_prompt = Some(id);
+                #[cfg(not(windows))]
+                { self.tab_close_path.clear(); }
+                self.editor.notice.clear();
+            }
+            Some(_) => self.finish_tab_close(id, false),
+            None => {}
+        }
+    }
+
+    fn finish_tab_close(&mut self, id: u64, discard: bool) {
+        self.editor.notice = self.editor.close_tab(id, discard).err().unwrap_or_default();
+        if self.editor.notice.is_empty() { self.tab_close_prompt = None; }
         self.file_feedback("Close tab");
+    }
+
+    fn save_and_close_tab(&mut self, id: u64, path: &str) {
+        match self.editor.save_tab(id, path) {
+            Ok(()) => self.finish_tab_close(id, false),
+            Err(error) => {
+                self.editor.notice = error;
+                self.file_feedback("Save");
+            }
+        }
+    }
+
+    fn draw_tab_close_prompt(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.tab_close_prompt else { return; };
+        let Some((label, path, _)) = self.editor.tab_details(id) else {
+            self.tab_close_prompt = None;
+            return;
+        };
+        let mut save = false;
+        let mut discard = false;
+        let mut cancel = false;
+        egui::Window::new("Close source tab?")
+            .id(egui::Id::new("close-source-tab"))
+            .collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.label(format!("Save changes to {label} before closing?"));
+                #[cfg(not(windows))]
+                if path.is_empty() {
+                    ui.label("New Python filename");
+                    ui.text_edit_singleline(&mut self.tab_close_path);
+                }
+                if !self.editor.notice.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.editor.notice);
+                }
+                ui.horizontal(|ui| {
+                    save = ui.button("Save").clicked();
+                    discard = ui.button("Discard").clicked();
+                    cancel = ui.button("Cancel").clicked();
+                });
+            });
+        if cancel {
+            self.tab_close_prompt = None;
+            self.editor.notice.clear();
+        } else if discard {
+            self.finish_tab_close(id, true);
+        } else if save {
+            if !path.is_empty() {
+                self.save_and_close_tab(id, &path);
+            } else {
+                #[cfg(windows)]
+                match super::windows::choose_model(true, "") {
+                    Ok(Some(path)) => self.save_and_close_tab(id, &path),
+                    Ok(None) => {}
+                    Err(error) => {
+                        self.editor.notice = error;
+                        self.file_feedback("Save As");
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    let path = self.tab_close_path.trim().to_owned();
+                    if path.is_empty() || PathBuf::from(&path).exists() {
+                        self.editor.notice = "Choose a new Python filename".into();
+                    } else {
+                        self.save_and_close_tab(id, &path);
+                    }
+                }
+            }
+        }
     }
 
     /// Route menu and automated acceptance actions to the selected editor.
@@ -402,7 +491,7 @@ impl View {
     fn modal_open(&self) -> bool {
         #[cfg(not(windows))]
         if self.path_prompt.is_some() || self.workspace_prompt.is_some() { return true; }
-        self.close_prompt || self.settings_open
+        self.close_prompt || self.settings_open || self.tab_close_prompt.is_some()
     }
 
     fn can_edit(&self, client: &Client) -> bool {
@@ -596,6 +685,7 @@ impl View {
                 ui.label("Trusted local source — not a sandbox");
             });
         }
+        let mut tab_close = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {
                 if let Some(observed) = &mut self.observed_palettes[usize::from(self.dark)] {
@@ -604,8 +694,14 @@ impl View {
                     }
                 }
             }
-            ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui));
+            tab_close = ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui)).inner;
         });
+        if let Some(id) = tab_close {
+            if self.can_edit(client) { self.request_tab_close(id); }
+        }
+        if !self.close_prompt && !client.pending() && !self.project.busy() {
+            self.draw_tab_close_prompt(&ctx);
+        }
 
         let project_enabled = self.can_edit(client);
         match self.project.draw(&ctx, project_enabled) {

@@ -7,17 +7,26 @@ use eframe::egui;
 impl Editor {
     pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.tabs[self.active].id)) }
 
-    pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<u64> {
         let selected = self.tabs[self.active].id;
         let mut requested = None;
+        let mut close_requested = None;
         egui::ScrollArea::horizontal().id_salt("source-tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
                 for tab in &self.tabs {
                     let title = format!("{}{}", tab.label(), if tab.dirty() { " *" } else { "" });
-                    if ui.push_id(tab.id, |ui| ui.selectable_label(tab.id == selected, title))
-                        .inner.on_hover_text(&tab.path).clicked() {
-                        requested = Some(tab.id);
-                    }
+                    ui.push_id(tab.id, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if ui.selectable_label(tab.id == selected, title)
+                                .on_hover_text(&tab.path).clicked() {
+                                requested = Some(tab.id);
+                            }
+                            if ui.small_button("×").on_hover_text("Close tab").clicked() {
+                                close_requested = Some(tab.id);
+                            }
+                        });
+                    });
                 }
             });
         });
@@ -63,6 +72,7 @@ impl Editor {
                 });
             });
         });
+        close_requested
     }
 }
 
@@ -102,7 +112,7 @@ mod tests {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.set_max_width(360.0);
                 ui.set_max_height(300.0);
-                editor.draw_source(ui);
+                let _ = editor.draw_source(ui);
             });
             // No renderer is attached to this layout test.
             output.textures_delta.clear();

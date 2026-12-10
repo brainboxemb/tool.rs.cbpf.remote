@@ -16,10 +16,10 @@ Start the installed SolidCraft desktop with its local control channel enabled. I
 | Open Python source | File > Open…, Ctrl+O |
 | Save selected source | File > Save, Ctrl+S |
 | Save under a different name | File > Save As… |
-| Close selected tab | File > Close tab, Ctrl+W |
+| Close a source tab | × on its tab; File > Close tab or Ctrl+W for the selected tab |
 | Clipboard | Edit > Cut, Copy, Paste; Ctrl+X/C/V |
 
-Open a saved file or create a new tab, enter CBPF source and edit it. The gutter shows logical source line numbers, including blank lines; it follows the source when scrolling. Each tab retains its own text and dirty state. Opening a source already open selects its existing tab instead of replacing its unsaved text. Closing a dirty tab or exiting with unsaved changes requires an explicit decision. Opening source does not execute it.
+Open a saved file or create a new tab, enter CBPF source and edit it. The gutter shows logical source line numbers, including blank lines; it follows the source when scrolling. Each tab retains its own text and dirty state. Opening a source already open selects its existing tab instead of replacing its unsaved text. A clean tab closes immediately; a dirty tab asks Save, Discard or Cancel. Closing an inactive tab preserves the active source. Closing the final tab creates a fresh blank buffer. Closing a source tab does not close its SolidCraft CAD document. Exiting with unsaved changes also requires an explicit decision. Opening source does not execute it.
 
 Example:
 

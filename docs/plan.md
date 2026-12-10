@@ -57,6 +57,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I030 | [Box Boolean qualification (historical)](dhf/changes/0030-box-booleans.md) | Operation-specific implementation superseded by I030r; retain regression evidence. |
 | I030r | [Generic CBPF model execution](dhf/changes/0030r-generic-execution.md) | Remove application CAD-operation dispatch, retain explicit document ownership, qualify representative real models. I030a/I030b operation slices superseded. |
 | I031 | [Parameters](dhf/changes/0031-parameters.md) | Read, edit and apply confirmed parameter values into a new CAD tab. |
+| I031a | [Close editor tabs](dhf/changes/0031a-tab-close.md) | Direct close controls and explicit dirty-source decision. |
 | I032 | Run history | Present model runs and results. |
 | I033 | API reference | Integrate matching CBPF API documentation. |
 | I034 | Assistant | Restore the existing optional AI workflow. |

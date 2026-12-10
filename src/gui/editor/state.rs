@@ -148,16 +148,42 @@ impl Editor {
         tab.text = tab.saved.clone();
     }
 
-    pub(in crate::gui) fn close_active(&mut self) -> Result<(), String> {
-        if self.dirty() { return Err("Save or discard changes before closing this tab".into()); }
+    pub(in crate::gui) fn active_id(&self) -> u64 { self.current().id }
+
+    pub(in crate::gui) fn tab_details(&self, id: u64) -> Option<(String, String, bool)> {
+        self.tabs.iter().find(|tab| tab.id == id)
+            .map(|tab| (tab.label(), tab.path.clone(), tab.dirty()))
+    }
+
+    /// Save a specific tab without changing the selected source.
+    pub(in crate::gui) fn save_tab(&mut self, id: u64, path: &str) -> Result<(), String> {
+        let active = self.active;
+        let index = self.tabs.iter().position(|tab| tab.id == id).ok_or("Unknown source tab")?;
+        self.active = index;
+        let result = self.save_path(path);
+        self.active = active;
+        result
+    }
+
+    pub(in crate::gui) fn close_tab(&mut self, id: u64, discard: bool) -> Result<(), String> {
+        let index = self.tabs.iter().position(|tab| tab.id == id).ok_or("Unknown source tab")?;
+        if self.tabs[index].dirty() && !discard {
+            return Err("Save or discard changes before closing this tab".into());
+        }
         if self.tabs.len() == 1 {
             let id = self.allocate()?;
             self.tabs[0] = Tab::blank(id);
         } else {
-            self.tabs.remove(self.active);
+            self.tabs.remove(index);
+            if index < self.active { self.active -= 1; }
             self.active = self.active.min(self.tabs.len() - 1);
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(in crate::gui) fn close_active(&mut self) -> Result<(), String> {
+        self.close_tab(self.active_id(), false)
     }
 
     pub(in crate::gui) fn capture_run(&self) -> Result<(ModelInput, RunSource), String> {

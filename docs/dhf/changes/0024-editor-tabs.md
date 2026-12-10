@@ -21,4 +21,6 @@ Run captures the exact source and its tab identity. The result names the origina
 
 ## 4. Status and verification history
 
+The direct tab close affordance and shared Save/Discard/Cancel workflow are specified by [I031a](0031a-tab-close.md).
+
 Integrated through I026, rather than merging the older separate-runtime candidate. Both platforms passed the integrated checks. Hard-link aliases and external concurrent file changes are outside the verified scope. See [I026-01](../reports/I026-01.md) and [original I024 document](https://github.com/brainboxemb/tool.rs.cbpf.remote/blob/365353a6c3fe1b4fff57bd0b5fcf26c908b321c3/docs/dhf/changes/0024-editor-tabs.md).

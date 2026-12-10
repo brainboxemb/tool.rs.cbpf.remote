@@ -107,3 +107,49 @@ fn run_snapshot_identifies_exact_source_even_after_switch_edit_or_close() {
     assert!(editor.run_description(&origin).contains("source tab closed"));
     assert_eq!(editor.text(), "other = 99");
 }
+
+#[test]
+fn closing_by_id_preserves_selection_and_requires_explicit_discard() {
+    let mut editor = Editor::default();
+    let first = editor.active_id();
+    editor.new_buffer().unwrap();
+    let second = editor.active_id();
+    editor.set_text("unsaved second".into());
+    editor.new_buffer().unwrap();
+    let third = editor.active_id();
+    editor.set_text("active third".into());
+    editor.close_tab(first, false).unwrap();
+    assert_eq!(editor.active_id(), third);
+    assert!(editor.close_tab(second, false).is_err());
+    assert!(editor.contains_dirty_source("unsaved second"));
+    assert_eq!(editor.active_id(), third);
+    editor.close_tab(second, true).unwrap();
+    assert_eq!(editor.active_id(), third);
+    assert_eq!(editor.text(), "active third");
+    assert!(editor.close_tab(first, true).is_err());
+    editor.close_tab(third, true).unwrap();
+    assert_eq!(editor.tab_count(), 1);
+    assert_ne!(editor.active_id(), third);
+    assert!(editor.text().is_empty());
+}
+
+#[test]
+fn save_before_close_targets_only_requested_tab() {
+    let dir = Directory::new();
+    let mut editor = Editor::default();
+    let first = editor.active_id();
+    editor.set_text("first draft".into());
+    editor.new_buffer().unwrap();
+    let second = editor.active_id();
+    editor.set_text("second draft".into());
+    assert!(editor.save_tab(first, dir.0.join("missing/new.py").to_str().unwrap()).is_err());
+    assert_eq!(editor.active_id(), second);
+    assert!(editor.contains_dirty_source("first draft"));
+    let file = dir.0.join("first.py");
+    editor.save_tab(first, file.to_str().unwrap()).unwrap();
+    editor.close_tab(first, false).unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), "first draft");
+    assert_eq!(editor.active_id(), second);
+    assert_eq!(editor.text(), "second draft");
+    assert!(editor.dirty());
+}
