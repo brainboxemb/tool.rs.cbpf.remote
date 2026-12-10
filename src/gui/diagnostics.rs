@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 const LIMIT: usize = 128;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Tab { Problems, #[default] Output, Communication, Parameters }
+pub(super) enum Tab { Problems, #[default] Output, Communication, Parameters, Runs }
 
 pub(super) struct Dock {
     pub(super) selected: Tab,
@@ -66,7 +66,7 @@ impl Dock {
         ui.horizontal_wrapped(|ui| {
             ui.strong("Diagnostics");
             for (tab, label) in [(Tab::Problems, format!("Problems ({})", self.problem_count())),
-                (Tab::Output, "Output".into()), (Tab::Communication, "Communication".into()), (Tab::Parameters, "Parameters".into())] {
+                (Tab::Output, "Output".into()), (Tab::Communication, "Communication".into()), (Tab::Parameters, "Parameters".into()), (Tab::Runs, "Runs".into())] {
                 if ui.selectable_label(self.selected == tab, label).clicked() { self.select(tab); }
             }
             if ui.button(if self.expanded { "Collapse" } else { "Expand" }).clicked() {
@@ -79,7 +79,7 @@ impl Dock {
         match self.selected {
             Tab::Problems => self.problems.clear(),
             Tab::Output => self.output.clear(),
-            Tab::Communication | Tab::Parameters => {}
+            Tab::Communication | Tab::Parameters | Tab::Runs => {}
         }
     }
 

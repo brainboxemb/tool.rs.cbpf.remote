@@ -1,6 +1,7 @@
 //! Native window and UI event loop. No CAD or Python execution in a frame.
 
 mod diagnostics;
+mod history;
 mod editor;
 mod explorer;
 mod project;

@@ -78,6 +78,8 @@ def observed_summary(identifier, observed):
 def requirement(identifier):
     if identifier in ("UI-006", "UI-007"):
         return "I031"
+    if identifier == "UI-008":
+        return "I032"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -269,6 +271,18 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                  near((doc.get("measurement",{}).get("bodies") or [{}])[0].get("volume_mm3"), volume,.001)
                  for doc,volume in zip(parameter_docs,(56980,70520,68000)))
          and parameter_gui.get("previous_documents_preserved") is True and parameter_gui.get("source_file_unchanged") is True,
+         "gui-parameter-check.json", "control")
+    history_docs = parameter_gui.get("run_history_documents", [])
+    case("UI-008", "Runs renders older and current source results, filters by source tab, retains three independent CAD observations and does not change the live binding or issue CAD requests when browsing.",
+         parameter_gui, parameter_gui.get("run_history_verified") is True
+         and len(history_docs) == len(parameter_docs) == 3
+         and all(history.get("document_id") == doc.get("document_id")
+                 and history.get("measurement") == doc.get("independent_measurement")
+                 and history.get("parameter_observation") == doc.get("parameter_observation")
+                 and history.get("applied_parameters") == doc.get("applied_parameters")
+                 for history, doc in zip(history_docs, parameter_docs))
+         and parameter_gui.get("previous_documents_preserved") is True
+         and parameter_gui.get("source_file_unchanged") is True,
          "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
