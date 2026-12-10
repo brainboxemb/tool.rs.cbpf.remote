@@ -56,6 +56,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I026 | [One executable](0026-single-executable.md) |
 | I027 | [Change document rewrite](0027-change-documents.md) |
 
+| I028 | [Workbench and diagnostics](0028-workbench.md) |
+
+| I029 | [Local Project Explorer](0029-project-explorer.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

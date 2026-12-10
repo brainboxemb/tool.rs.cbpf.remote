@@ -1,6 +1,7 @@
 """Check the real GUI with the installed or CI software OpenGL driver."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ import time
 import urllib.request
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
+from .clipboard import WindowsClipboard, PASTE_TEXT, COPY_TEXT
 
 
 def sha256(path: Path) -> str:
@@ -57,6 +59,13 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             return gui(settings, binary, ci, executable)
     command = [str(prepared), "--gui-smoke"]
     env = os.environ.copy()
+    env.pop("CBPF_CLIPBOARD_SMOKE_EXTERNAL", None)
+    clipboard = WindowsClipboard() if ci and os.name == "nt" else None
+    if clipboard is not None:
+        clipboard.set_text(PASTE_TEXT)
+        if clipboard.get_text() != PASTE_TEXT:
+            raise ValueError("External clipboard seed failed")
+        env["CBPF_CLIPBOARD_SMOKE_EXTERNAL"] = "1"
     if ci:
         if os.name != "nt":
             command = ["xvfb-run", "-a", *command]
@@ -65,5 +74,18 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         measured("GUI smoke", command, stdout=out, stderr=err, timeout=30, env=env)
     output = (EVIDENCE / "gui-out.txt").read_text(encoding="utf-8").strip()
     print(output)
-    if output != "GUI smoke passed":
+    lines = output.splitlines()
+    if len(lines) != 2 or lines[0] != "GUI smoke passed":
         raise ValueError("GUI check failed")
+    observed = json.loads(lines[1])
+    if (observed["rendered_panels"] != 7 or observed["rendered_themes"] != 3
+            or observed["collapsed_rendered"] is not True or observed["connection_problem_recorded"] is not True
+            or observed["clipboard_round_trip"] is not True):
+        raise ValueError("Workbench diagnostics smoke failed")
+    observed["clipboard_external_verified"] = False
+    if clipboard is not None:
+        copied = clipboard.get_text()
+        if copied != COPY_TEXT or observed["clipboard_external_seed"] is not True:
+            raise ValueError("Remote copy did not reach the Windows clipboard")
+        observed["clipboard_external_verified"] = True
+    (EVIDENCE / "workbench-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")

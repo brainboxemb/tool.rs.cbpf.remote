@@ -1,6 +1,6 @@
 //! Automated checks exercise the same View actions as ordinary users.
 
-use super::view::View;
+use super::{view::View, diagnostics::Tab};
 use crate::connection::{Client, Command, State};
 use crate::model_run::{ModelInput, ModelSource};
 use eframe::egui;
@@ -8,6 +8,18 @@ use serde_json::json;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+const PASTE_TEXT: &str = "# External clipboard: café 🧰\nfrom cbpf import Box";
+const COPY_TEXT: &str = "# Copied from Remote: é 🧰\nmodel = Box(1, 2, 3)";
+
+fn select_all(view: &View, ctx: &egui::Context) -> bool {
+    use egui::text::{CCursor, CCursorRange};
+    let id = view.editor.widget_id();
+    let Some(mut state) = egui::TextEdit::load_state(ctx, id) else { return false; };
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(view.editor.text().chars().count()))));
+    state.store(ctx, id);
+    true
+}
 
 pub enum Mode {
     Normal,
@@ -23,6 +35,7 @@ pub(super) struct Smoke {
     phase: u8,
     started: Option<Instant>,
     completed: Rc<Cell<bool>>,
+    external_clipboard: bool,
 }
 
 impl Smoke {
@@ -53,14 +66,15 @@ impl Smoke {
                 Kind::Model
             }
         };
-        Ok(Some(Self { kind, phase: 0, started: None, completed }))
+        Ok(Some(Self { kind, phase: 0, started: None, completed,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
         // A viewport close is asynchronous; do not emit another result next frame.
         if self.completed.get() { return; }
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 5, Kind::Model => 45 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45 };
         if elapsed >= Duration::from_secs(limit) {
             eprintln!("GUI smoke deadline: {}", view.message);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -71,14 +85,51 @@ impl Smoke {
                 match self.phase {
                     0 => { view.connect(client); self.phase = 1; }
                     1 if client.state() == State::Failed && !view.message.is_empty() => {
+                        if view.dock.problem_count() == 0 || !view.dock.problem_text().contains("Connect") { return; }
                         view.submit(client, Command::Disconnect);
                         self.phase = 2;
                     }
-                    2 if client.state() == State::Disconnected => self.phase = 3,
+                    2 if client.state() == State::Disconnected => { view.dock.select(Tab::Communication); view.set_dark(ctx, true); self.phase = 3; }
+                    3 => { view.dock.expanded = false; self.phase = 4; }
+                    4 => { view.dock.select(Tab::Output); view.set_dark(ctx, false); self.phase = 5; }
+                    5 if view.rendered_panels == 7 && view.rendered_themes == 3 && view.rendered_collapsed => {
+                        // CI on Windows seeds the system clipboard from its independent Python process.
+                        // Other hosts use the actual egui copy path to seed the same GUI round trip.
+                        if !self.external_clipboard { ctx.copy_text(PASTE_TEXT.into()); }
+                        self.phase = 6;
+                    }
+                    6 => { view.clipboard_action(ctx, egui::ViewportCommand::RequestPaste); self.phase = 7; }
+                    7 if view.editor.text() == PASTE_TEXT && select_all(view, ctx) => {
+                        view.clipboard_action(ctx, egui::ViewportCommand::RequestCut);
+                        self.phase = 8;
+                    }
+                    8 if view.editor.text().is_empty() => {
+                        view.clipboard_action(ctx, egui::ViewportCommand::RequestPaste);
+                        self.phase = 9;
+                    }
+                    9 if view.editor.text() == PASTE_TEXT => {
+                        view.editor.set_text(COPY_TEXT.into());
+                        self.phase = 10;
+                    }
+                    10 if select_all(view, ctx) => {
+                        view.clipboard_action(ctx, egui::ViewportCommand::RequestCopy);
+                        self.phase = 11;
+                    }
+                    11 => {
+                        // Allow the integration to publish the Copy output before clearing the editor.
+                        self.phase = 12;
+                    }
+                    12 => {
+                        view.editor.set_text(String::new());
+                        self.phase = 13;
+                    }
+                    13 => { view.clipboard_action(ctx, egui::ViewportCommand::RequestPaste); self.phase = 14; }
+                    14 if view.editor.text() == COPY_TEXT => self.phase = 15,
                     _ => {}
                 }
-                if self.phase == 3 && elapsed >= Duration::from_millis(250) {
+                if self.phase == 15 && elapsed >= Duration::from_millis(250) {
                     println!("GUI smoke passed");
+                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard}));
                     self.completed.set(true);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -99,9 +150,15 @@ impl Smoke {
                     2 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
+                        let Some(trace) = client.trace().snapshot() else { return; };
+                        let operations: Vec<_> = trace.rows.iter().map(|row| row.operation).collect();
+                        let trace_ok = operations.contains(&"solid.box") && operations.contains(&"file.new")
+                            && operations.contains(&"inspect.measure") && operations.contains(&"document.activate")
+                            && trace.rows.iter().all(|row| row.status == cbpf_remote_control::ExchangeStatus::Success);
+                        let output_ok = view.dock.output_text().contains("Created document") && view.dock.output_text().contains("Run source:");
                         if !view.editor.dirty() || view.editor.tab_count() != 2
                             || view.editor.dirty_count() != 2
-                            || !view.editor.contains_dirty_source("# unsaved first tab") {
+                            || !view.editor.contains_dirty_source("# unsaved first tab") || !trace_ok || !output_ok {
                             eprintln!("GUI model smoke lost independent unsaved source tabs");
                         } else {
                             println!("{}", json!({
@@ -114,7 +171,10 @@ impl Smoke {
                                 "unsaved_source": true,
                                 "source_tabs": view.editor.tab_count(),
                                 "dirty_source_tabs": view.editor.dirty_count(),
-                                "background_source_preserved": true
+                                "background_source_preserved": true,
+                                "workbench_output_verified": output_ok,
+                                "communication_verified": trace_ok,
+                                "communication": trace.rows.iter().map(|row| json!({"action_id":row.action_id,"request_id":row.request_id,"operation":row.operation,"status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()
                             }));
                             self.completed.set(true);
                         }

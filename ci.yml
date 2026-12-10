@@ -48,7 +48,7 @@ policy:
       tasks: [transport, execution, cbpf-source]
       platforms: [linux, windows]
       module_tests: true
-    - paths: [modules/verification/src/cbpf_remote_verification/gui.py]
+    - paths: [modules/verification/src/cbpf_remote_verification/gui.py, modules/verification/src/cbpf_remote_verification/clipboard.py]
       tasks: [build, gui]
       platforms: [linux, windows]
       module_tests: true
@@ -58,6 +58,9 @@ policy:
       module_tests: true
     - paths: [containers/build/**]
       tasks: [build, test]
+      module_tests: true
+    - paths: [crates/control/src/trace.rs]
+      tasks: [build, test, transport, control]
       module_tests: true
     - paths: [crates/control/src/lib.rs, crates/control/Cargo.toml]
       tasks: [build, test, transport]
@@ -115,6 +118,7 @@ actions:
     timed_command: [cargo, build, --locked, --timings]
   performance:
     command: [cargo, build, --locked]
+    source: src/gui/view.rs
   test:
     command: [cargo, test, --locked]
     excluded_packages: [wgpu, wasmtime, cranelift, forge-wasmtime-probe]

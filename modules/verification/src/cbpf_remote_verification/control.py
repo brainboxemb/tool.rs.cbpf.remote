@@ -148,6 +148,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
                 assert execute("inspect.measure", {}, document) == geometry
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
+    saved = path.read_bytes()
     result = measured("Actual RustPython CBPF model command", [*args, str(path)],
                       capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
@@ -176,8 +177,9 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert read_revision(port, token) == before
     execute("document.activate", {"document_id": target})
     assert execute("document.list", {})["active_document_id"] == target
+    assert path.read_bytes() == saved
     observed.update(independent_measurement=geometry, original_preserved=True,
-                    previous_documents_preserved=True, invalid_source_refused=True,
+                    source_file_unchanged=True, previous_documents_preserved=True, invalid_source_refused=True,
                     no_system_python_path=True,
                     unsupported_operation_refused=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
@@ -256,8 +258,9 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             observed.update(independent_measurement=geometry, previous_documents_preserved=True,
                             source_file_unchanged=True, new_tab_active=True)
             results[name] = observed
+            # Retain earlier successful cases even if a later case fails.
+            (EVIDENCE / "primitive-check.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
             print("I018_PRIMITIVE_EVIDENCE", name, json.dumps(observed), flush=True)
-    (EVIDENCE / "primitive-check.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
@@ -295,6 +298,11 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert observed["unsaved_source"] is True and path.read_bytes() == saved
     assert observed["source_tabs"] == 2 and observed["dirty_source_tabs"] == 2
     assert observed["background_source_preserved"] is True
+    assert observed["workbench_output_verified"] is True and observed["communication_verified"] is True
+    rows = observed["communication"]
+    assert len(rows) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} for row in rows)
+    assert all(row["status"] == "Success" for row in rows)
+    assert {row["operation"] for row in rows} >= {"solid.box", "file.new", "inspect.measure", "document.activate"}
     target = observed["document_id"]
     assert target not in original_ids
     after = execute("document.list", {})
@@ -478,6 +486,7 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
             gui_dir.mkdir()
             relocated_gui = gui_dir / binary.name
             shutil.copy2(relocated, relocated_gui)
+            assert hashlib.sha256(relocated_gui.read_bytes()).hexdigest() == digest
             # The software renderer belongs to the CI environment only.
             if os.name == "nt":
                 driver = gui_binary.parent / "opengl32.dll"
@@ -486,6 +495,8 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
         _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui)
         assert list(destination.iterdir()) == [relocated]
         assert hashlib.sha256(relocated.read_bytes()).hexdigest() == digest
+        if relocated_gui is not None:
+            assert hashlib.sha256(relocated_gui.read_bytes()).hexdigest() == digest
         manifest = {"schema": 1, "engine": "RustPython", "single_executable": True,
                     "remote_checkout": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                     "cbpf_revision": subprocess.check_output(["git", "-C", str(cbpf_source), "rev-parse", "HEAD"], text=True).strip(),
@@ -493,7 +504,10 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                     "file": relocated.name, "sha256": digest,
                     "size_bytes": relocated.stat().st_size,
                     "relocated_real_cad_verified": True,
-                    "relocated_gui_verified": relocated_gui is not None}
+                    "relocated_gui_verified": relocated_gui is not None,
+                    "gui_executable_sha256": digest if relocated_gui is not None else None,
+                    "solidcraft_asset": settings["windows" if os.name == "nt" else "linux"]["name"] if ci else "local installation",
+                    "solidcraft_archive_sha256": settings["windows" if os.name == "nt" else "linux"]["sha256"] if ci else None}
         (EVIDENCE / "portable-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         # No preview publication in this candidate until the formal executable
         # report and both platform results are available.

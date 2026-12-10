@@ -264,6 +264,7 @@ fn stale_event_does_not_overwrite_pending_state() {
     let mut client = Client {
         commands, events, state: State::Disconnecting,
         pending: Some(2), next_id: 3, unavailable: false,
+        trace: Trace::default(),
         stop: Arc::new(AtomicBool::new(false)),
     };
     results.send(Event { id: 1, outcome: Outcome::Failed("old".into()) }).unwrap();
@@ -282,6 +283,7 @@ fn full_command_queue_does_not_block() {
     let mut client = Client {
         commands, events, state: State::Disconnected,
         pending: None, next_id: 1, unavailable: false,
+        trace: Trace::default(),
         stop: Arc::new(AtomicBool::new(false)),
     };
     let file = TokenFile::new();
@@ -423,5 +425,33 @@ fn box_cli_uses_same_worker_and_preserves_output_fields() {
     for key in ["connect_ms", "new_ms", "blank_ms", "box_ms", "measure_ms", "total_ms"] {
         assert!(result[key].is_number());
     }
+    host.join().unwrap();
+}
+
+#[test]
+fn trace_records_real_exchange_ids_and_refusal_without_payloads() {
+    use cbpf_remote_control::ExchangeStatus;
+    let (port, host) = server(|listener| {
+        let mut stream = accept(&listener);
+        serve_snapshot(&mut stream, 1, true, 7);
+        request(&mut stream, 4, "document.revision", false);
+        writeln!(stream.get_mut(), "{}", json!({"id":4,"ok":false,"error":"private reply"})).unwrap();
+        eof(&mut stream);
+    });
+    let file = TokenFile::new();
+    let (mut client, worker) = Worker::start().unwrap();
+    let connected = submit(&mut client, Command::Connect(file.config(port)));
+    assert!(matches!(connected.outcome, Outcome::Connected(_)));
+    let failed = submit(&mut client, Command::Check);
+    assert!(matches!(failed.outcome, Outcome::Failed(_)));
+    let observed = client.trace().snapshot().unwrap();
+    assert_eq!(observed.rows.len(), 4);
+    assert_eq!(observed.rows.iter().map(|r| r.request_id).collect::<Vec<_>>(), vec![1,2,3,4]);
+    assert_eq!(observed.rows[1].operation, "document.list");
+    assert_eq!(observed.rows[0].action_id, connected.id);
+    assert_eq!(observed.rows[3].action_id, failed.id);
+    assert_eq!(observed.rows[3].status, ExchangeStatus::Refused);
+    assert!(!format!("{observed:?}").contains("private reply"));
+    worker.shutdown().unwrap();
     host.join().unwrap();
 }
