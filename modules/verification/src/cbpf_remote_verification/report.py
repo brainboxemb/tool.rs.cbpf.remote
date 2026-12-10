@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-009":
+        return "I033"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -294,6 +296,13 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("GUI-002", "Actual desktop window opens and handles the failed connection smoke check.",
          smoke_observation, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt" if smoke else "gui-error.txt", "gui")
     workbench = read("workbench-check.json")
+    case("UI-009", "Open the matched CBPF reference, search Box, render and copy its exact signature without editing source or issuing CAD commands.",
+         workbench, workbench.get("reference_verified") is True
+         and workbench.get("reference_operation") == "primitives3d.box"
+         and workbench.get("reference_signature") == "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)"
+         and workbench.get("reference_source_unchanged") is True
+         and workbench.get("reference_no_cad") is True,
+         "workbench-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,

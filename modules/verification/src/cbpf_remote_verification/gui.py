@@ -88,6 +88,12 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             or observed["collapsed_rendered"] is not True or observed["connection_problem_recorded"] is not True
             or observed["clipboard_round_trip"] is not True):
         raise ValueError("Workbench diagnostics smoke failed")
+    if (observed.get("reference_verified") is not True
+            or observed.get("reference_operation") != "primitives3d.box"
+            or observed.get("reference_signature") != "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)"
+            or observed.get("reference_source_unchanged") is not True
+            or observed.get("reference_no_cad") is not True):
+        raise ValueError("Version-matched API reference GUI check failed")
     observed["clipboard_external_verified"] = False
     if clipboard is not None:
         copied = clipboard.get_text()

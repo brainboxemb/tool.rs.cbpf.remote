@@ -39,7 +39,7 @@ impl Catalog {
         }
         let step = required(&provenance, "step")?;
         let mut data: Value = serde_json::from_str(modeling).map_err(|e| e.to_string())?;
-        if data["schema"] != 1 || data["step"].as_str() != Some(&step) {
+        if data["schema"] != 1 || data["step"].as_str() != Some(step.as_str()) {
             return Err("API reference schema or step mismatch".into());
         }
         let Value::Array(operations) = data["operations"].take() else { return Err("Missing operations".into()); };

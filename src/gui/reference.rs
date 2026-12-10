@@ -18,7 +18,8 @@ impl Browser {
     pub(super) fn search(&mut self, query: &str) { self.query = query.to_owned(); }
 
     pub(super) fn select(&mut self, id: &str) -> bool {
-        if Catalog::load().ok().and_then(|c| c.detail(id)).is_none() { return false; }
+        if !Catalog::load().is_ok_and(|c| c.search(&self.query, self.category.as_deref())
+            .iter().any(|e| e.id == id)) { return false; }
         self.selected = Some(id.to_owned());
         true
     }
