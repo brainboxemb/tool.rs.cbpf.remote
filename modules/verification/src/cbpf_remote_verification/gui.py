@@ -13,6 +13,7 @@ import urllib.request
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .clipboard import WindowsClipboard, PASTE_TEXT, COPY_TEXT
+from .palette import differences
 
 
 def sha256(path: Path) -> str:
@@ -89,3 +90,6 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Remote copy did not reach the Windows clipboard")
         observed["clipboard_external_verified"] = True
     (EVIDENCE / "workbench-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    errors = differences(observed.get("palettes"))
+    if errors:
+        raise ValueError("Workbench palette mismatch: " + "; ".join(errors))

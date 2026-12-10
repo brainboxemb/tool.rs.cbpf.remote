@@ -3,6 +3,7 @@
 import html
 import json
 import math
+from .palette import differences, EXPECTED_PALETTES
 from pathlib import Path
 import re
 
@@ -60,6 +61,9 @@ def observed_summary(identifier, observed):
     if identifier == "UI-001":
         return (f"Panels: {observed.get('rendered_panels')}/7; themes: {observed.get('rendered_themes')}/3; "
                 f"collapsed dock: {observed.get('collapsed_rendered')}; connection problem: {observed.get('connection_problem_recorded')}.")
+    if identifier == "UI-004":
+        errors = differences(observed)
+        return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
     if identifier == "UI-003":
         return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
     if identifier == "UI-002":
@@ -216,6 +220,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          workbench.get("clipboard_round_trip") is True and
          (not windows or (workbench.get("clipboard_external_seed") is True and workbench.get("clipboard_external_verified") is True)),
          "workbench-check.json", "gui")
+    palette = workbench.get("palettes", {})
+    case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
+         palette, not differences(palette), "workbench-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
     if rust_log.is_file():

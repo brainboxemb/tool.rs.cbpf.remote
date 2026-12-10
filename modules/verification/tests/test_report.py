@@ -1,4 +1,6 @@
+import copy
 import json
+from cbpf_remote_verification.palette import EXPECTED_PALETTES
 from pathlib import Path
 import tempfile
 import unittest
@@ -90,7 +92,7 @@ class ReportTests(unittest.TestCase):
                        communication=[{"action_id":2,"request_id":i,"operation":name,"status":"Success","duration_ms":1.0}
                                       for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
             write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
-                                               "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True})
+                                               "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
             log = root / "rust-test-output.txt"
@@ -100,7 +102,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 20)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 21)
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))
@@ -108,6 +110,15 @@ class ReportTests(unittest.TestCase):
             write("workbench-check.json", workbench)
             self.assertFalse(generate(root, {"platform":"Windows-test"}, tasks)["automated_acceptance"])
             workbench["clipboard_external_verified"] = True
+            write("workbench-check.json", workbench)
+
+            # A valid theme switch is not enough: a wrong role must fail the report.
+            workbench["palettes"]["dark"]["bar"] = "#202022"
+            write("workbench-check.json", workbench)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-004"), "FAIL")
+            workbench["palettes"] = copy.deepcopy(EXPECTED_PALETTES)
             write("workbench-check.json", workbench)
 
             # A matching but incorrect measurement cannot qualify the EXE.

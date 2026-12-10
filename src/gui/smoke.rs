@@ -99,8 +99,8 @@ impl Smoke {
                     }
                     2 if client.state() == State::Disconnected => { view.dock.select(Tab::Communication); view.set_dark(ctx, true); self.phase = 3; }
                     3 => { view.dock.expanded = false; self.phase = 4; }
-                    4 => { view.dock.select(Tab::Output); view.set_dark(ctx, false); self.phase = 5; }
-                    5 if view.rendered_panels == 7 && view.rendered_themes == 3 && view.rendered_collapsed => {
+                    4 if view.observed_palettes[1].is_some() => { view.dock.select(Tab::Output); view.set_dark(ctx, false); self.phase = 5; }
+                    5 if view.rendered_panels == 7 && view.rendered_themes == 3 && view.rendered_collapsed && view.observed_palettes[0].is_some() => {
                         // CI on Windows seeds the system clipboard from its independent Python process.
                         // Other hosts use the actual egui copy path to seed the same GUI round trip.
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

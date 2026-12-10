@@ -235,7 +235,7 @@ impl View {
 
         let bar_frame = theme::bar_frame(root.style(), self.dark);
         egui::Panel::top("workbench-toolbar").resizable(false).frame(bar_frame).show(root, |ui| {
-            if checking {
+            if checking && ui.visuals().dark_mode == self.dark {
                 self.observed_palettes[usize::from(self.dark)] = Some(theme::observe(ui, &bar_frame, self.dark));
             }
             egui::MenuBar::new().ui(ui, |ui| {
@@ -308,7 +308,7 @@ impl View {
 
         let bar_frame = theme::bar_frame(root.style(), self.dark);
         egui::Panel::bottom("status").resizable(false).frame(bar_frame).show(root, |ui| {
-            if checking {
+            if checking && ui.visuals().dark_mode == self.dark {
                 if let Some(observed) = &mut self.observed_palettes[usize::from(self.dark)] {
                     let color = bar_frame.fill;
                     observed["status_bar"] = serde_json::Value::String(format!("#{:02X}{:02X}{:02X}",color.r(),color.g(),color.b()));
@@ -368,6 +368,13 @@ impl View {
             });
         }
         egui::CentralPanel::default().show(root, |ui| {
+            if checking && ui.visuals().dark_mode == self.dark {
+                if let Some(observed) = &mut self.observed_palettes[usize::from(self.dark)] {
+                    for (role, color) in [("panel",ui.visuals().panel_fill),("editor",ui.visuals().text_edit_bg_color())] {
+                        observed[role] = serde_json::Value::String(format!("#{:02X}{:02X}{:02X}",color.r(),color.g(),color.b()));
+                    }
+                }
+            }
             ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui));
         });
 
