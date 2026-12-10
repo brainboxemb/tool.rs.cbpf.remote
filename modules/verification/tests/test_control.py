@@ -69,6 +69,14 @@ class ReferenceTests(unittest.TestCase):
                 self.assertIn(b"failure [redacted]", err)
                 self.assertNotIn(self.token.encode(), err.lower())
 
+    def test_evidence_write_failure_does_not_replace_command_failure(self):
+        error = subprocess.CalledProcessError(1, ["remote"], stderr=b"failure")
+        with patch("cbpf_remote_verification.control.measured", side_effect=error), \
+             patch("cbpf_remote_verification.control.Path.write_bytes", side_effect=OSError("disk full")):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                measured_control_check("Direct control check", "direct", self.token, ["remote"], timeout=15)
+        self.assertIs(caught.exception, error)
+
     def test_failure_log_redacts_authentication_data(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

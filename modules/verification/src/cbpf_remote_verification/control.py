@@ -64,7 +64,10 @@ def measured_control_check(label: str, prefix: str, token: str, args: list[str],
             limit = 64 * 1024
             if len(data) > limit:
                 data = b"[earlier output omitted]\n" + data[-limit:]
-            (EVIDENCE / f"{prefix}-{stream}.txt").write_bytes(data)
+            try:
+                (EVIDENCE / f"{prefix}-{stream}.txt").write_bytes(data)
+            except OSError:
+                print(f"Could not retain {prefix} {stream}", flush=True)
         raise
 
 
