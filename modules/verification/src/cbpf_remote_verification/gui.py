@@ -139,10 +139,22 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     if errors:
         raise ValueError("Workbench palette mismatch: " + "; ".join(errors))
 
+    # Screenshots are from synthetic GUI fixtures, never a user's session.
+    visual = EVIDENCE.resolve() / "screenshots"
+    visual.mkdir(exist_ok=True)
+    expected_screenshots = ("workbench-dark", "workbench-light", "assistant-setup-dark", "assistant-chat-dark")
+    for name in expected_screenshots:
+        (visual / f"{name}.bmp").unlink(missing_ok=True)
+    env["CBPF_GUI_EVIDENCE"] = str(visual)
+
     # Separate actual window and local project fixture; no SolidCraft needed.
     with tempfile.TemporaryDirectory(prefix="cbpf-project-smoke-") as directory:
-        root = Path(directory)
+        root = Path(directory) / "Example catalog"
+        root.mkdir()
         (root / "helpers").mkdir()
+        for folder in ("assemblies", "basic", "components"):
+            (root / folder).mkdir()
+        (root / "ci.yml").write_text("schema: 1\n", encoding="utf-8")
         model = b"from cbpf import Box\nmodel = Box(1,2,3)\n"
         helper = b"def helper():\n    return 1\n"
         (root / "model.py").write_bytes(model)
@@ -181,7 +193,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                     if marker.is_file():
                         shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
         assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
-        keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
+        keys = ("explicit_connect", "native_dock_verified", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
                 "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad",
                 "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
                 "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed",
@@ -203,3 +215,14 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         assistant["saved_source_unchanged"] = True
         assistant["peer_verified"] = True
         (EVIDENCE / "assistant-check.json").write_text(json.dumps(assistant, indent=2)+"\n", encoding="utf-8")
+
+    # The fixture will not advance until the actual renderer callback completes.
+    for name in expected_screenshots:
+        path = visual / f"{name}.bmp"
+        with path.open("rb") as stream:
+            header = stream.read(54)
+        width = int.from_bytes(header[18:22], "little", signed=True)
+        height = -int.from_bytes(header[22:26], "little", signed=True)
+        if (len(header) != 54 or header[:2] != b"BM" or width < 360 or height < 300
+                or path.stat().st_size != 54 + ((width * 3 + 3) & ~3) * height):
+            raise ValueError(f"Invalid rendered GUI screenshot: {name}")

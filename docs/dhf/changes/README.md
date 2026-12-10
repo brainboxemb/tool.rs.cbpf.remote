@@ -94,8 +94,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
+| I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
+| I048 | [Compact Assistant setup](0048-assistant-layout.md) |
+| I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
-
-| [I047](0047-independent-measurement-reuse.md) | Reuse independently verified geometry across contiguous CAD cases |
