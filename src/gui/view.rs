@@ -253,7 +253,7 @@ impl View {
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Edit", |ui| {
-                    for (label, action) in [("Cut", egui::ViewportCommand::RequestCut), ("Copy", egui::ViewportCommand::RequestCopy), ("Paste", egui::ViewportCommand::RequestPaste)] {
+                    for (label, action) in [("Cut     Ctrl+X", egui::ViewportCommand::RequestCut), ("Copy     Ctrl+C", egui::ViewportCommand::RequestCopy), ("Paste     Ctrl+V", egui::ViewportCommand::RequestPaste)] {
                         if ui.add_enabled(self.can_edit(client), egui::Button::new(label)).clicked() {
                             ui.close();
                             self.clipboard_action(&ctx, action);
