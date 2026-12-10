@@ -5,6 +5,8 @@ pub(super) use state::{Editor, RunSource};
 use eframe::egui;
 
 impl Editor {
+    pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.tabs[self.active].id)) }
+
     pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) {
         let selected = self.tabs[self.active].id;
         let mut requested = None;
@@ -25,13 +27,14 @@ impl Editor {
         if !self.notice.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.notice);
         }
+        let widget = self.widget_id();
         let tab = &mut self.tabs[self.active];
         ui.push_id(("source-tab", tab.id), |ui| {
             egui::ScrollArea::both().id_salt("model-source-scroll").show(ui, |ui| {
                 let height = ui.available_height().max(240.0);
                 let width = ui.available_width().max(200.0);
                 ui.add_sized([width, height], egui::TextEdit::multiline(&mut tab.text)
-                    .code_editor().desired_width(f32::INFINITY).desired_rows(20));
+                    .id(widget).code_editor().desired_width(f32::INFINITY).desired_rows(20));
             });
         });
     }

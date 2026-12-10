@@ -1,6 +1,7 @@
 //! Connection controls and observed model results.
 
 use super::editor::{Editor, RunSource};
+use super::{diagnostics::{Dock, Tab}, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
 use eframe::egui;
@@ -16,6 +17,11 @@ pub(super) struct View {
     pub(super) model_result: Option<ModelResult>,
     pub(super) editor: Editor,
     run_source: Option<RunSource>,
+    pub(super) dock: Dock,
+    pub(super) dark: bool,
+    theme_ready: bool,
+    pending_action: Option<String>,
+    about_open: bool,
     pub(super) manual_connection: bool,
     settings_open: bool,
     close_prompt: bool,
@@ -44,18 +50,21 @@ impl View {
                 self.model_result = None;
                 self.submit(client, Command::Connect(config));
             }
-            Err(error) => self.message = error.into(),
+            Err(error) => { self.message = error.into(); self.dock.record("Connect", &self.message, true); }
         }
     }
 
     pub(super) fn submit(&mut self, client: &mut Client, command: Command) {
+        let action = match &command { Command::Connect(_) => "Connect", Command::Check => "Check", Command::CreateBox => "Create box", Command::RunModel(_) => "Run", Command::Disconnect => "Disconnect" };
         self.message = match client.submit(command) {
-            Ok(_) => {
+            Ok(id) => {
+                self.pending_action = Some(format!("{action} #{id}"));
+                self.dock.record(self.pending_action.as_deref().unwrap(), "Submitted", false);
                 self.run_source = None;
                 self.model_result = None;
                 String::new()
             }
-            Err(error) => error.to_string(),
+            Err(error) => { self.dock.record(action, &error.to_string(), true); error.to_string() },
         };
     }
 
@@ -72,35 +81,44 @@ impl View {
         match self.editor.capture_run() {
             Ok((input, source)) => {
                 match client.submit(Command::RunModel(input)) {
-                    Ok(_) => {
+                    Ok(id) => {
+                        let action = format!("Run #{id} — {}", self.editor.run_description(&source));
+                        self.dock.record(&action, "Submitted", false);
+                        self.pending_action = Some(action);
+                        self.dock.select(Tab::Output);
                         self.box_result = None;
                         self.model_result = None;
                         self.run_source = Some(source);
                         self.message.clear();
                     }
-                    Err(error) => self.message = error.to_string(),
+                    Err(error) => { self.message = error.to_string(); self.dock.record("Run", &self.message, true); },
                 }
             }
-            Err(error) => self.message = error,
+            Err(error) => { self.message = error; self.dock.record("Run", &self.message, true); },
         }
     }
 
     pub(super) fn apply(&mut self, event: Event) {
+        let action = self.pending_action.take().unwrap_or_else(|| format!("Action #{}", event.id));
         self.model_result = None;
         match event.outcome {
             Outcome::Connected(snapshot) | Outcome::Checked(snapshot) => {
+                self.dock.record(&action, &format!("Document {}, revision {}, {} open documents", snapshot.document_id(), snapshot.revision(), snapshot.document_count()), false);
                 self.snapshot = Some(snapshot);
                 self.box_result = None;
                 self.message.clear();
             }
             Outcome::BoxCreated(result) => {
                 self.snapshot = None;
+                self.dock.record(&action, &format!("Created document {}: {:.3} mm³", result.document_id, result.volume_mm3()), false);
                 self.box_result = Some(result);
                 self.message.clear();
             }
             Outcome::ModelExecuted(result) => {
                 self.snapshot = None;
                 self.box_result = None;
+                self.dock.record(&action, &format!("Created document {}, {} measured bodies, {:.0} ms", result.document_id, result.measurement["body_count"], result.elapsed.as_secs_f64()*1000.0), false);
+                if !result.execution.diagnostic.is_empty() { self.dock.record(&action, &result.execution.diagnostic, false); }
                 self.model_result = Some(result);
                 self.message.clear();
             }
@@ -108,8 +126,10 @@ impl View {
                 self.snapshot = None;
                 self.box_result = None;
                 self.message = error.to_string();
+                self.dock.record(&action, &self.message, true);
             }
             Outcome::Disconnected => {
+                self.dock.record(&action, "Disconnected", false);
                 self.snapshot = None;
                 self.box_result = None;
                 self.message.clear();
@@ -118,6 +138,7 @@ impl View {
                 self.snapshot = None;
                 self.box_result = None;
                 self.message = error;
+                self.dock.record(&action, &self.message, true);
             }
         }
     }
@@ -128,7 +149,7 @@ impl View {
             match super::windows::choose_model(save, self.editor.path()) {
                 Ok(Some(path)) => self.use_path(save, &path),
                 Ok(None) => {},
-                Err(error) => self.editor.notice = error,
+                Err(error) => { self.editor.notice = error; self.dock.record("File dialog", &self.editor.notice, true); },
             }
         }
         #[cfg(not(windows))]
@@ -140,6 +161,7 @@ impl View {
     fn use_path(&mut self, save: bool, path: &str) {
         self.editor.notice = if save { self.editor.save_path(path) }
             else { self.editor.open_path(path) }.err().unwrap_or_default();
+        self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
     fn save(&mut self) {
@@ -147,15 +169,23 @@ impl View {
             self.file_action(true);
         } else {
             self.editor.notice = self.editor.save().err().unwrap_or_default();
+            self.file_feedback("Save");
         }
     }
 
     fn new_file(&mut self) {
         self.editor.notice = self.editor.new_buffer().err().unwrap_or_default();
+        self.file_feedback("New");
     }
 
     fn close_file(&mut self) {
         self.editor.notice = self.editor.close_active().err().unwrap_or_default();
+        self.file_feedback("Close tab");
+    }
+
+    fn file_feedback(&mut self, action: &str) {
+        if self.editor.notice.is_empty() { self.dock.record(action, "Completed", false); }
+        else { self.dock.record(action, &self.editor.notice, true); }
     }
 
     fn modal_open(&self) -> bool {
@@ -170,6 +200,8 @@ impl View {
 
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
         let ctx = root.ctx().clone();
+        if !self.theme_ready { theme::apply(&ctx, self.dark); self.theme_ready = true; }
+        if let Some(trace) = client.trace().snapshot() { self.dock.trace = trace; }
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
             && (self.editor.any_dirty() || client.pending()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -179,6 +211,7 @@ impl View {
         if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
@@ -198,11 +231,35 @@ impl View {
                     });
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
+                ui.menu_button("Edit", |ui| {
+                    for (label, action) in [("Cut", egui::ViewportCommand::RequestCut), ("Copy", egui::ViewportCommand::RequestCopy), ("Paste", egui::ViewportCommand::RequestPaste)] {
+                        if ui.add_enabled(self.can_edit(client), egui::Button::new(label)).clicked() {
+                            ui.close();
+                            ctx.memory_mut(|memory| memory.request_focus(self.editor.widget_id()));
+                            ctx.send_viewport_cmd(action);
+                        }
+                    }
+                });
+                ui.menu_button("View", |ui| {
+                    for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication)] {
+                        if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
+                    }
+                    if ui.button(if self.dock.expanded { "Collapse diagnostics" } else { "Expand diagnostics" }).clicked() {
+                        self.dock.expanded = !self.dock.expanded; ui.close();
+                    }
+                });
                 ui.menu_button("Tools", |ui| {
                     if ui.add_enabled(!self.modal_open(), egui::Button::new("Connection settings…")).clicked() {
                         self.settings_open = true; ui.close();
                     }
                 });
+                ui.menu_button("Help", |ui| {
+                    if ui.button("About…").clicked() { self.about_open = true; ui.close(); }
+                });
+                ui.separator();
+                if ui.button(if self.dark { "Light" } else { "Dark" }).clicked() {
+                    self.dark = !self.dark; theme::apply(&ctx, self.dark);
+                }
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
@@ -210,6 +267,7 @@ impl View {
                     if ui.button("New").clicked() { self.new_file(); }
                     if ui.button("Open…").clicked() { self.file_action(false); }
                     if ui.button("Save").clicked() { self.save(); }
+                    if ui.button("Save As…").clicked() { self.file_action(true); }
                     if ui.button("Close tab").clicked() { self.close_file(); }
                 });
                 ui.separator();
@@ -221,19 +279,66 @@ impl View {
                     self.submit(client, Command::Disconnect);
                 }
                 if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
-                    egui::Button::new("Run")).clicked() {
+                    egui::Button::new(egui::RichText::new("Run").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
                     self.run_model(client);
                 }
                 if ui.add_enabled(!self.modal_open(), egui::Button::new("Settings…")).clicked() { self.settings_open = true; }
             });
         });
 
-        egui::Panel::bottom("workbench-output").resizable(true).default_size(150.0).show(root, |ui| {
-            ui.heading("Run output");
-            egui::ScrollArea::vertical().id_salt("run-output-scroll").show(ui, |ui| {
-                self.draw_output(ui, client);
+        egui::Panel::bottom("status").resizable(false).show(root, |ui| {
+            ui.horizontal(|ui| {
+                let state = client.state();
+                if client.pending() { ui.spinner(); }
+                else if state == State::Connected { ui.colored_label(theme::connected_color(self.dark), "●"); }
+                ui.label(format!("{state:?}"));
+                ui.separator();
+                if ui.button(format!("Problems ({})", self.dock.problem_count())).clicked() { self.dock.select(Tab::Problems); }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
+                });
             });
         });
+        let expanded = self.dock.expanded;
+        let panel = egui::Panel::bottom("diagnostics").resizable(expanded);
+        let panel = if expanded { panel.default_size(180.0) } else { panel.exact_size(38.0) };
+        panel.show(root, |ui| {
+            self.dock.header(ui);
+            if !expanded || !self.dock.expanded { return; }
+            ui.horizontal(|ui| {
+                if ui.button("Copy").clicked() {
+                    let text = match self.dock.selected {
+                        Tab::Problems => self.dock.problem_text(),
+                        Tab::Output => self.dock.output_text(),
+                        Tab::Communication => self.dock.communication_text(),
+                    };
+                    ctx.copy_text(text);
+                }
+                if ui.button("Clear").clicked() {
+                    if self.dock.selected == Tab::Communication {
+                        if client.trace().clear() { self.dock.trace = Default::default(); }
+                    } else { self.dock.clear_local(); }
+                }
+            });
+            egui::ScrollArea::both().id_salt(("diagnostics-scroll", self.dock.selected as u8)).show(ui, |ui| {
+                match self.dock.selected {
+                    Tab::Problems => {
+                        ui.label("Recorded action failures. Automatic syntax validation is not enabled.");
+                        if self.dock.problem_count() == 0 { ui.label("No recorded problems."); }
+                        else { ui.colored_label(ui.visuals().error_fg_color, self.dock.problem_text()); }
+                    }
+                    Tab::Output => { self.draw_output(ui, client); ui.separator(); ui.label(self.dock.output_text()); }
+                    Tab::Communication => self.dock.draw_communication(ui),
+                }
+            });
+        });
+        if self.about_open {
+            egui::Window::new("About CBPF Remote").open(&mut self.about_open).collapsible(false).show(&ctx, |ui| {
+                ui.label(format!("CBPF Remote {}", env!("CARGO_PKG_VERSION")));
+                ui.label("Embedded RustPython and CBPF · SolidCraft desktop");
+                ui.label("Trusted local source — not a sandbox");
+            });
+        }
         egui::CentralPanel::default().show(root, |ui| {
             ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui));
         });
@@ -264,6 +369,7 @@ impl View {
             if accepted {
                 if save && PathBuf::from(&path).exists() && path != self.editor.path() {
                     self.editor.notice = "Choose a new filename; use Save for the current file".into();
+                    self.file_feedback("Save As");
                 } else { self.use_path(save, &path); }
             } else if open { self.path_prompt = Some((save, path)); }
         }
