@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/127-i039-run-context
+branch: issue/129-i040-linux-gui-setup
 modules: all
 tasks: [build, test, gui, control]
-platforms: [linux, windows]
+platforms: [linux]
