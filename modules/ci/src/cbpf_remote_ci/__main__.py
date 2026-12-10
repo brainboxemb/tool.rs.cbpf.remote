@@ -89,6 +89,8 @@ def main():
         "event": event, "base_sha": base, "changed_paths": paths,
         "platform": platform.platform(), "python": platform.python_version(),
         "initial_target_exists": (target_directory() / "debug/deps").exists(),
+        "dependency_cache_hit": os.environ.get("CBPF_CI_CACHE_HIT", ""),
+        "runner_image": {"os":os.environ.get("ImageOS",""),"version":os.environ.get("ImageVersion","")},
     }
     try:
         config = read_config(Path.cwd())

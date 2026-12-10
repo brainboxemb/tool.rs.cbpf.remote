@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 
-from cbpf_remote_build.build import EVIDENCE, measured
+from cbpf_remote_build.build import EVIDENCE, measured, cargo_command
 
 
 def package_names(tree: str) -> set[str]:
@@ -19,17 +19,9 @@ def test(settings: dict, binary: Path, ci: bool) -> None:
         with binary.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
     before = digest()
-    try:
-        result = measured("Tests", settings["command"], env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())),
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        output = result.stdout
-    except subprocess.CalledProcessError as error:
-        output = error.stdout or b""
-        raise
-    finally:
-        if "output" in locals():
-            (EVIDENCE / "rust-test-output.txt").write_bytes(output)
-            print(output.decode("utf-8", errors="replace"), flush=True)
+    # The helper retains the human test log under the existing report filename.
+    cargo_command("Tests", settings["command"], "rust-test",
+                  env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())))
     after = digest()
     if before != after:
         raise ValueError("Application executable changed during its test run")
