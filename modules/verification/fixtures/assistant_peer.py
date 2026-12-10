@@ -1,0 +1,104 @@
+"""Deterministic local ACP peer; adapted from Forge CAD Remote (MIT)."""
+# See LICENSES/forge-cad-remote-MIT.txt.
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import traceback
+
+
+def read():
+    line=sys.stdin.readline()
+    assert line, "client closed early"
+    return json.loads(line)
+
+
+def send(message):
+    print(json.dumps(message,separators=(",",":")),flush=True)
+
+
+def reply(request,result):
+    send({"jsonrpc":"2.0","id":request["id"],"result":result})
+
+
+def update(kind,**fields):
+    send({"jsonrpc":"2.0","method":"session/update","params":{
+        "sessionId":"fixture","update":{"sessionUpdate":kind,**fields}}})
+
+
+def options(current):
+    return [{"type":"select","id":"model","name":"Model","category":"model",
+             "currentValue":current,"options":[{"value":"fast","name":"Fast"},
+                                               {"value":"smart","name":"Smart"}]}]
+
+
+def main():
+    path=Path(__file__).resolve()
+    path.with_suffix(".started").write_text("fixture entered",encoding="utf-8")
+    marker=path.with_suffix(".expected_cwd")
+    expected=Path(marker.read_text(encoding="utf-8")).resolve() if marker.exists() else path.parent
+    # Windows resolves an explicit verbatim path differently from an ordinary
+    # drive path. Check actual directory identity, not the spelling of the path.
+    assert Path.cwd().samefile(expected), (str(Path.cwd()), str(expected))
+    assert all(name not in os.environ for name in (
+        "FORGE_REMOTE_CONTROL_TOKEN","FORGE_REMOTE_CONTROL_PORT","FORGE_REMOTE_MCP_TOKEN","SOLIDCRAFT_CONTROL_DIR"))
+    helper=subprocess.Popen([sys.executable,"-c",
+        "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(120)"],
+        **({"creationflags":subprocess.CREATE_NO_WINDOW,"stdin":sys.stdin,"stdout":sys.stdout,"stderr":sys.stderr} if os.name=="nt" else {}))
+    path.with_suffix(".launched").write_text(json.dumps({"pid":os.getpid(),"helper":helper.pid}),encoding="utf-8")
+    init=read()
+    assert init["method"]=="initialize"
+    assert init["params"]["clientCapabilities"]["fs"]=={"readTextFile":False,"writeTextFile":False}
+    assert init["params"]["clientCapabilities"]["terminal"] is False
+    reply(init,{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":True},"sessionCapabilities":{"systemPrompt":{}}}})
+    new=read()
+    assert new["method"]=="session/new"
+    cwd=Path(new["params"]["cwd"])
+    assert cwd.is_absolute() and cwd.samefile(expected), (str(cwd), str(expected))
+    assert new["params"]["mcpServers"] == []
+    assert set(new["params"]) == {"cwd", "mcpServers"}
+    reply(new,{"sessionId":"fixture","configOptions":options("fast")})
+    config=read()
+    assert config["method"]=="session/set_config_option"
+    assert config["params"]=={"sessionId":"fixture","configId":"model","value":"smart"}
+    reply(config,{"configOptions":options("smart")})
+    first=read()
+    assert first["method"]=="session/prompt"
+    assert first["params"]=={"sessionId":"fixture","prompt":[{"type":"text","text":"first turn"}]}
+    update("agent_message_chunk",content={"type":"text","text":"First response"})
+    update("tool_call",toolCallId="streamed-tool",title="Inspect model",status="in_progress")
+    for _ in range(300):
+        update("tool_call_update",toolCallId="streamed-tool",content=[])
+    update("tool_call_update",toolCallId="streamed-tool",status="completed")
+    time.sleep(2.0)
+    reply(first,{"stopReason":"end_turn"})
+    second=read()
+    assert second["method"]=="session/prompt"
+    assert second["params"]=={"sessionId":"fixture","prompt":[{"type":"text","text":"second turn"}]}
+    update("agent_message_chunk",content={"type":"text","text":"Second response"})
+    send({"jsonrpc":"2.0","id":"write","method":"fs/write_text_file","params":{
+        "sessionId":"fixture","path":str(path.parent/"not-granted.txt"),"content":"not granted"}})
+    refused=read()
+    assert refused["id"]=="write" and refused["error"]["code"]==-32601
+    send({"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{
+        "sessionId":"fixture","toolCall":{"title":"Pretend operation"},
+        "options":[{"optionId":"allow","name":"Allow","kind":"allow_once"}]}})
+    permission=read()
+    assert permission["id"]=="permission" and permission["result"]["outcome"]["outcome"]=="cancelled"
+    cancel=read()
+    assert cancel["method"]=="session/cancel" and cancel["params"]=={"sessionId":"fixture"}
+    update("agent_message_chunk",content={"type":"text","text":"late"})
+    reply(second,{"stopReason":"cancelled"})
+    path.with_suffix(".complete").write_text("two turns, config and cancel",encoding="utf-8")
+    assert sys.stdin.read()==""
+
+
+if __name__=="__main__":
+    try:
+        main()
+    except Exception:
+        # Synthetic fixture only; never retain real agent stderr or payloads.
+        Path(__file__).with_suffix(".failure").write_text(traceback.format_exc(),encoding="utf-8")
+        raise

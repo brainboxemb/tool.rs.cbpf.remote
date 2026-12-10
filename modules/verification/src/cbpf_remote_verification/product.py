@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 from cbpf_remote_build.build import EVIDENCE, measured, cargo_command
 
@@ -22,7 +23,8 @@ def test(binary: Path, ci: bool) -> None:
     before = digest()
     # The helper retains the human test log under the existing report filename.
     cargo_command("Tests", ["cargo", "test", "--locked"], "rust-test",
-                  env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve())))
+                  env=dict(os.environ, CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve()),
+                           CBPF_TEST_PYTHON=sys.executable))
     after = digest()
     if before != after:
         raise ValueError("Application executable changed during its test run")

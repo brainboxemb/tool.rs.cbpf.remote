@@ -1,5 +1,7 @@
 //! Native window and UI event loop. No CAD or Python execution in a frame.
 
+#[cfg(any(target_os="linux",windows))]
+mod assistant;
 mod diagnostics;
 mod history;
 mod reference;
