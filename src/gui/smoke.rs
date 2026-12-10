@@ -84,6 +84,7 @@ impl Smoke {
             Mode::AssistantSmoke { python,root } => {
                 let root=root.canonicalize().map_err(|error|error.to_string())?;
                 view.assistant.configure_fixture(python,root.clone())?;
+                view.editor.set_text("# Unshared background source".into());
                 view.editor.open_path(&root.join("model.py").to_string_lossy())?;
                 view.editor.set_text(ASSISTANT_SOURCE.into());
                 project_root=Some(root);
@@ -219,7 +220,9 @@ impl Smoke {
                     let snapshot=view.assistant.snapshot();
                     if root.join("peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    if view.editor.text()!=ASSISTANT_SOURCE||!view.editor.dirty()||client.state()!=State::Disconnected||client.pending()
+                    let expected_source=if self.phase>=13{PROPOSAL_A}else{ASSISTANT_SOURCE};
+                    if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
+                        ||view.editor.tab_count()!=2||client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                         return Err("Assistant changed model or CAD state".into());
                     }
@@ -289,7 +292,7 @@ impl Smoke {
                             self.phase=10;
                         }
                         10 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==3)
-                            &&root.join("peer.complete").is_file()=>{
+                            &&root.join("peer.context_verified").is_file()=>{
                             let turn=snapshot.turns.last().ok_or("Context turn missing")?;
                             let id=turn.id;
                             if view.assistant.has_context()||turn.events!=vec![Event::Text(ASSISTANT_ANSWER.into()),Event::Ended]
@@ -322,21 +325,58 @@ impl Smoke {
                             self.phase=12;
                         }
                         12 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
-                            view.assistant.dismiss_proposal();
-                            if view.assistant.proposal_text(&view.editor).is_some(){return Err("Dismiss did not clear proposal".into());}
-                            view.assistant.disconnect();self.phase=13;
+                            let approval=view.assistant.approval_id(&view.editor).ok_or("Approval identity missing")?;
+                            view.editor.set_text("Changed before approval".into());
+                            let stale=view.apply_assistant_proposal(client,ctx,approval);
+                            view.editor.set_text(ASSISTANT_SOURCE.into());
+                            if stale.is_ok()||view.assistant.proposal_text(&view.editor).is_none(){
+                                return Err("Stale approval was not refused".into());
+                            }
+                            if view.apply_assistant_proposal(client,ctx,approval+1).is_ok(){
+                                return Err("Wrong approval identity accepted".into());
+                            }
+                            let tab=view.editor.active_id();
+                            let path=view.editor.path().to_owned();
+                            view.apply_assistant_proposal(client,ctx,approval)?;
+                            if view.editor.text()!=PROPOSAL_A||!view.editor.dirty()||view.editor.active_id()!=tab
+                                ||view.editor.path()!=path||view.assistant.proposal_text(&view.editor).is_some()
+                                ||view.apply_assistant_proposal(client,ctx,approval).is_ok(){
+                                return Err("Approval did not apply exactly once to the active editor".into());
+                            }
+                            self.phase=13;
                         }
-                        13 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
+                        13 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
+                            view.assistant.capture_source(&view.editor)?;
+                            view.assistant.set_prompt("cancel context");
+                            view.assistant.submit_current_prompt(&view.editor)?;
+                            self.phase=14;
+                        }
+                        14 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==4
+                            &&s.turns[3].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
+                            view.assistant.submit(Acp::Cancel)?;self.phase=15;
+                        }
+                        15 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==4)
+                            &&root.join("peer.complete").is_file()=>{
+                            let turn=snapshot.turns.last().ok_or("Cancelled context turn missing")?;
+                            if !turn.completion.as_ref().is_some_and(|c|c.locally_cancelled&&c.stop_reason=="end_turn"&&!c.normal())
+                                ||view.assistant.has_context()||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok(){
+                                return Err("Locally cancelled context became an eligible proposal".into());
+                            }
+                            view.assistant.disconnect();self.phase=16;
+                        }
+                        16 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
                             if view.assistant.proposal_text(&view.editor).is_some(){return Err("Proposal survived disconnect".into());}
-                            view.assistant.close();self.phase=14;
+                            view.assistant.close();self.phase=17;
                         }
-                        14 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                        17 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
                             println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
                                 "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
                                 "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true,
                                 "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true,
                                 "proposal_reviewed":true,"proposal_alternate_selected":true,"proposal_stale_detected":true,
-                                "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true}));
+                                "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true,
+                                "proposal_applied":true,"approval_stale_refused":true,"approval_wrong_id_refused":true,
+                                "approval_replay_refused":true,"background_source_preserved":true,"cancelled_context_refused":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

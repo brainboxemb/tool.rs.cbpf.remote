@@ -35,3 +35,7 @@ Use the same real SolidCraft session and Python verifier that already perform I0
 ## Status
 
 Design prepared while I037 qualifies. Integrate with qualified I037 DEV before implementing the dependent test.
+
+## Implementation checkpoint
+
+I037 PR #124 passed both platforms and was merged at 299059517f9e5c61f296531a6d15e5ad954f7105. The permanent DEV check is separate. The independent fixture helper is integrated with the exact I037 verification keys; the additional connected test executes only the fixed expected source, after disconnect and after a separate ordinary Run action. Connection itself is allowed only the existing read-only revision/document-list observation before Run.
