@@ -33,15 +33,24 @@ fn equal(actual: &Value, expected: &Value) -> bool {
     }
 }
 
-fn fixture(name: &str) -> (String, Value, Value) {
+fn fixture_steps(name: &str) -> (String, Vec<(Value, Value)>) {
     let root = example(name);
     let source = std::fs::read_to_string(root.join("model.py")).unwrap();
     let data: Value = serde_json::from_slice(&std::fs::read(root.join("connector-fixture.json")).unwrap()).unwrap();
     let native: Vec<_> = data.as_array().unwrap().iter().filter(|row|
         row["request"]["params"]["name"] == "execute").collect();
-    assert_eq!(native.len(), 1);
-    let request = native[0]["request"]["params"]["arguments"].clone();
-    let response: Value = serde_json::from_str(native[0]["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let steps = native.iter().map(|row| {
+        let request = row["request"]["params"]["arguments"].clone();
+        let response: Value = serde_json::from_str(row["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        (request, response)
+    }).collect();
+    (source, steps)
+}
+
+fn fixture(name: &str) -> (String, Value, Value) {
+    let (source, mut steps) = fixture_steps(name);
+    assert_eq!(steps.len(), 1);
+    let (request, response) = steps.pop().unwrap();
     (source, request, response)
 }
 
@@ -116,4 +125,28 @@ fn linked_refusal_timeout_and_recovery() {
     evidence("linked-recovery", &json!({"invalid":"Runtime","refusal":"CallbackRejected",
         "loop_started":started,"timeout":"Timeout","timeout_ms":error.elapsed.as_secs_f64()*1000.0,
         "recovery":recovered}));
+}
+
+#[test]
+fn linked_box_boolean_callbacks() {
+    let mut observed = serde_json::Map::new();
+    for name in ["cut", "join", "intersect"] {
+        let (source, steps) = fixture_steps(name);
+        assert_eq!(steps.len(), 2);
+        let mut calls = 0;
+        let result = run_linked_model(app(), &format!("{name}/model.py"), &source, BUDGET,
+            |command, params, _| {
+                let (request, response) = steps.get(calls).expect("Unexpected extra callback");
+                assert_eq!(request["command"].as_str(), Some(command));
+                assert!(equal(params, &request["params"]), "{params} != {}", request["params"]);
+                calls += 1;
+                Ok(response.clone())
+            }).unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(result.value["backend"], "solidcraft");
+        assert_eq!(result.value["bodies"], steps[1].1["bodies"]);
+        observed.insert(name.into(), json!({"calls":calls,"reference_equal":true,
+            "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
+    }
+    evidence("linked-booleans", &Value::Object(observed));
 }

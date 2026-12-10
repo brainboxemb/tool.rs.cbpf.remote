@@ -71,6 +71,8 @@ class ReportTests(unittest.TestCase):
             callbacks["large_box"]["source_bytes"] = 49152
             callbacks["oversize"] = {"kind": "InvalidInput", "limit_bytes": 131072}
             write("linked-callbacks.json", callbacks)
+            write("linked-booleans.json", {name: {"reference_equal": True, "calls": 2}
+                                           for name in ("cut", "join", "intersect")})
             write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
                                            "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
                                            "recovery": {"reference_equal": True}})
@@ -80,12 +82,18 @@ class ReportTests(unittest.TestCase):
             absolute = model(24000, [-30,-20,20], [30,20,30])
             absolute.update(no_system_python_path=True, invalid_source_refused=True, unsupported_operation_refused=True)
             write("model-check.json", absolute)
-            write("primitive-check.json", {
+            primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "large_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "absolute_sphere": model(4000*math.pi/3, [-5,-4,0], [15,16,20]),
                 "cylinder_z": model(500*math.pi, [-5,-5,-10], [5,5,10]),
-            })
+                "cut": model(22000, [-30,-20,-5], [30,20,5]),
+                "join": model(3700, [-10,-10,-2.5], [10,10,10.5]),
+                "intersect": model(2000, [-10,-5,-5], [10,5,5]),
+            }
+            for name in ("cut", "join", "intersect"):
+                primitives[name]["native_calls"] = 2
+            write("primitive-check.json", primitives)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -99,11 +107,12 @@ class ReportTests(unittest.TestCase):
             log = root / "rust-test-output.txt"
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
-                          "linked_refusal_timeout_and_recovery"]
+                          "linked_refusal_timeout_and_recovery",
+                          "linked_box_boolean_callbacks"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 22)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 26)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
@@ -133,6 +142,15 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-005"), "FAIL")
             project["project_run_refused"] = True
             write("project-check.json", project)
+
+            # A correct shape with the wrong callback count is not qualified.
+            primitives["cut"]["native_calls"] = 1
+            write("primitive-check.json", primitives)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "CAD-007"), "FAIL")
+            primitives["cut"]["native_calls"] = 2
+            write("primitive-check.json", primitives)
 
             # A matching but incorrect measurement cannot qualify the EXE.
             absolute["measurement"]["bodies"][0]["volume_mm3"] = 23000

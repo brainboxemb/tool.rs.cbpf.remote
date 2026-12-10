@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
+        return "I030"
     if identifier in ("CAD-003", "CAD-004", "CAD-005"):
         return "I018 / I026"
     if identifier in ("PY-005", "PY-006", "CAD-006"):
@@ -99,7 +101,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     def near(actual, expected, tolerance):
         return isinstance(actual, (float, int)) and not isinstance(actual, bool) and math.isfinite(actual) and abs(actual - expected) <= tolerance
 
-    def geometry_matches(observed, volume, low, high, volume_floor, bounds_floor, relative=0):
+    def geometry_matches(observed, volume, low, high, volume_floor, bounds_floor, relative=0, calls=1):
         geometry = observed.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
         body = bodies[0] if len(bodies) == 1 else {}
@@ -111,7 +113,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                 and near(body.get("volume_mm3"), volume, max(volume_floor, relative * abs(volume)))
                 and coords(bounds.get("min"), low) and coords(bounds.get("max"), high)
                 and observed.get("measurement") == geometry
-                and observed.get("native_calls") == 1
+                and observed.get("native_calls") == calls
                 and observed.get("design", {}).get("bodies") == [body.get("name")]
                 and observed.get("design", {}).get("backend") == "solidcraft")
 
@@ -165,6 +167,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          recovery.get("timeout_ms", math.inf) < 12000 and recovery.get("recovery", {}).get("reference_equal") is True,
          "linked-recovery.json", "test")
 
+    booleans = read("linked-booleans.json")
+    case("PY-009", "Frozen CBPF cut, join and intersect: two exact pinned callbacks each, with the target returned by the first callback.",
+         booleans, all(booleans.get(name, {}).get("reference_equal") is True
+                       and booleans.get(name, {}).get("calls") == 2 for name in ("cut", "join", "intersect")),
+         "linked-booleans.json", "test")
+
     control = read("control-check.json")
     case("CAD-001", "Automatic local discovery and authenticated desktop check; wrong token and closed desktop rejected.",
          control, all(control.get(k) is True for k in ("automatic_discovery_verified", "wrong_token_refused", "closed_desktop_refused", "original_geometry_preserved")) and
@@ -189,6 +197,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6) and
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
         case(identifier, f"{name}: one closed body; volume {volume:.9f} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
+             result, valid, "primitive-check.json", "control")
+
+    for identifier, name, volume, low, high in (
+        ("CAD-007", "cut", 22000, [-30,-20,-5], [30,20,5]),
+        ("CAD-008", "join", 3700, [-10,-10,-2.5], [10,10,10.5]),
+        ("CAD-009", "intersect", 2000, [-10,-5,-5], [10,5,5]),
+    ):
+        result = primitives.get(name, {})
+        valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6, calls=2) and
+                 all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
+        case(identifier, f"{name}: two native callbacks; one closed body; volume {volume} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
     gui = read("gui-model-check.json")
@@ -250,7 +269,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                      "status":"SKIP", "evidence":"", "task":"manual"})
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
-                      "linked_refusal_timeout_and_recovery"}
+                      "linked_refusal_timeout_and_recovery",
+                      "linked_box_boolean_callbacks"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,
