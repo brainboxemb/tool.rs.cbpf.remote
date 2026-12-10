@@ -56,6 +56,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I026 | [One executable](0026-single-executable.md) |
 | I027 | [Change document rewrite](0027-change-documents.md) |
 
+| I028 | [Workbench and diagnostics](0028-workbench.md) |
+
 | I020a | [Reuse compiled dependencies](0020a-compiled-dependencies.md) |
 
 ## Evidence

@@ -1,6 +1,8 @@
 //! Native window and UI event loop. No CAD or Python execution in a frame.
 
+mod diagnostics;
 mod editor;
+mod theme;
 mod smoke;
 mod view;
 #[cfg(windows)]
