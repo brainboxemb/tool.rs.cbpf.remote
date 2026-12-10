@@ -98,6 +98,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
 
+| I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

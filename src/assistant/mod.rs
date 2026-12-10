@@ -17,6 +17,10 @@ pub(crate) const MAX_PROMPT: usize = 16 * 1024;
 pub(crate) const MAX_REQUEST: usize = 32 * 1024;
 const MAX_EVENTS: usize = 256;
 
+// Application guidance, not a tool grant or a security boundary. The old
+// Forge Remote used the same negotiated startup-context mechanism.
+const MODEL_ROLE: &str = "You are the CBPF Remote Assistant for ForgeScript CAD models: Python source using the CBPF modeling API (for example, from cbpf import Box). Work on the model source, not direct SolidCraft commands. This preview provides no model_create, model_update, model_validate, API lookup, filesystem, terminal or CAD tools to your session. Use only the exact CBPF API documentation and source explicitly included by the user. If needed documentation is missing, ask for the relevant entry from Help > CBPF API reference instead of guessing. Return a complete proposed Python model in a fenced python block for review. Do not claim that a model was created, validated, measured or run by Remote unless actual Remote evidence is supplied. Do not use shell commands, scan directories, write files or call external SolidCraft tools as a fallback. Agent-authored source must not run through the trusted native evaluator; isolated WASM execution is not yet available in this preview. Explain this limitation, do not suggest bypassing it. Keep answers concise.";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
@@ -62,6 +66,8 @@ impl Completion {
 #[derive(Default)]
 pub struct Session {
     phase: Phase,
+    system_prompt: bool,
+    initial_context: bool,
     next_id: u64,
     pending: Option<u64>,
     session: Option<String>,
@@ -98,13 +104,19 @@ impl Session {
         self.send(Phase::Initializing, "initialize", wire::initialize_params(version))
     }
 
-    /// No MCP server, source, attachment or system context is sent.
+    /// Fixed application role only; no MCP server, source or attachment is shared.
     pub fn new_session(&mut self, cwd: &str) -> Result<Value, Error> {
         if self.phase != Phase::CreatingSession || self.pending.is_some() {
             return Err(Error::State);
         }
         if cwd.is_empty() || cwd.len() > 4096 { return Err(Error::Limit); }
-        self.send(Phase::CreatingSession, "session/new", json!({"cwd":cwd,"mcpServers":[]}))
+        let mut params=json!({"cwd":cwd,"mcpServers":[]});
+        if self.system_prompt {
+            params["systemPrompt"]=json!({"mode":"append","content":[{"type":"text","text":MODEL_ROLE}]});
+        }
+        let request=self.send(Phase::CreatingSession,"session/new",params)?;
+        self.initial_context=!self.system_prompt;
+        Ok(request)
     }
 
     pub fn prompt(&mut self, text: &str) -> Result<Value, Error> {
@@ -113,6 +125,8 @@ impl Session {
         let params = self.prompt_params(text)?;
         // Reject an oversized wire request before discarding the previous reply.
         let request = self.send(Phase::Prompting, "session/prompt", params)?;
+        // A rejected oversized request must not consume the fallback context.
+        self.initial_context=false;
         self.events.clear();
         self.text_bytes = 0;
         self.completion = None;
@@ -120,8 +134,10 @@ impl Session {
     }
 
     fn prompt_params(&self, text: &str) -> Result<Value, Error> {
-        Ok(json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,
-            "prompt":[{"type":"text","text":text}]}))
+        let mut prompt=Vec::with_capacity(2);
+        if self.initial_context {prompt.push(json!({"type":"text","text":MODEL_ROLE}));}
+        prompt.push(json!({"type":"text","text":text}));
+        Ok(json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,"prompt":prompt}))
     }
 
     /// The empty text request size describes the next prompt without exposing
@@ -215,6 +231,7 @@ impl Session {
     fn accept_result(&mut self, result: &Value) -> Result<(), Error> {
         match self.phase {
             Phase::Initializing if result["protocolVersion"].as_u64() == Some(wire::PROTOCOL_VERSION) => {
+                self.system_prompt=wire::supports_system_prompt(result);
                 self.phase = Phase::CreatingSession;
             }
             Phase::CreatingSession => {
@@ -332,9 +349,11 @@ mod tests {
         let init = s.initialize("test").unwrap();
         assert_eq!(init["params"]["clientCapabilities"]["terminal"], false);
         assert_eq!(init["params"]["clientCapabilities"]["fs"]["writeTextFile"], false);
-        s.receive(&wire::reply(init["id"].clone(),json!({"protocolVersion":1}))).unwrap();
+        s.receive(&wire::reply(init["id"].clone(),json!({"protocolVersion":1,
+            "agentCapabilities":{"sessionCapabilities":{"systemPrompt":{}}}}))).unwrap();
         let new = s.new_session("/isolated").unwrap();
         assert_eq!(new["params"]["mcpServers"],json!([]));
+        assert_eq!(new["params"]["systemPrompt"],json!({"mode":"append","content":[{"type":"text","text":MODEL_ROLE}]}));
         s.receive(&wire::reply(new["id"].clone(),json!({"sessionId":"s"}))).unwrap();
         assert_eq!(s.phase(),Phase::Ready);
         s
@@ -462,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn text_prompt_has_no_implicit_context() {
+    fn text_prompt_has_no_implicit_user_context_after_negotiated_role() {
         let mut s = ready();
         assert_eq!(s.prompt(""), Err(Error::Limit));
         assert_eq!(s.prompt("  "), Err(Error::Limit));
@@ -471,6 +490,25 @@ mod tests {
         let request = s.prompt(text).unwrap();
         assert_eq!(request["params"], json!({"sessionId":"s",
             "prompt":[{"type":"text","text":text}]}));
+    }
+
+    #[test]
+    fn unsupported_startup_role_uses_first_real_prompt_only(){
+        let mut s=Session::default();
+        let init=s.initialize("test").unwrap();
+        s.receive(&wire::reply(init["id"].clone(),json!({"protocolVersion":1}))).unwrap();
+        let new=s.new_session("/isolated").unwrap();
+        assert_eq!(new["params"],json!({"cwd":"/isolated","mcpServers":[]}));
+        s.receive(&wire::reply(new["id"].clone(),json!({"sessionId":"s"}))).unwrap();
+        let user="make a round plate, diameter 40 mm, thickness 5 mm";
+        let overhead=s.prompt_overhead().unwrap();
+        assert_eq!(s.prompt(&"\u{0001}".repeat(MAX_PROMPT)),Err(Error::Limit));
+        assert_eq!(s.prompt_overhead(),Some(overhead));
+        let p=s.prompt(user).unwrap();
+        assert_eq!(p["params"]["prompt"],json!([{"type":"text","text":MODEL_ROLE},{"type":"text","text":user}]));
+        assert_eq!(p.to_string().len(),overhead+user.len());
+        s.receive(&wire::reply(p["id"].clone(),json!({"stopReason":"end_turn"}))).unwrap();
+        assert_eq!(s.prompt("next").unwrap()["params"]["prompt"],json!([{"type":"text","text":"next"}]));
     }
 
     #[test]
