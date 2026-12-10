@@ -99,9 +99,9 @@ class ConfigTests(unittest.TestCase):
 
     def test_known_paths(self):
         for path, tasks in (
-            ("src/gui/window.rs", ["build", "test", "gui"]),
+            ("src/gui/window.rs", ["build", "test", "gui", "control"]),
             ("src/solidcraft.rs", ["build", "test"]),
-            ("src/connection/worker.rs", ["build", "test"]),
+            ("src/connection/worker.rs", ["build", "test", "control"]),
             ("tests/hello.rs", ["build", "test"]),
             ("src/main.rs", ["build", "test", "gui", "control"]),
             ("src/gui/editor/mod.rs", ["build", "test", "gui", "control"]),
@@ -122,9 +122,9 @@ class ConfigTests(unittest.TestCase):
             ("modules/ci/tests/test_packages.py", []),
             ("modules/build/tests/test_build.py", []),
             ("modules/verification/tests/test_control.py", []),
-            ("modules/verification/src/cbpf_remote_verification/gui.py", ["build", "gui"]),
-            ("modules/verification/src/cbpf_remote_verification/control.py", ["build", "gui", "control"]),
-            ("modules/verification/src/cbpf_remote_verification/execution.py", ["transport", "execution", "cbpf-source"]),
+            ("modules/verification/src/cbpf_remote_verification/gui.py", self.product),
+            ("modules/verification/src/cbpf_remote_verification/control.py", self.product),
+            ("modules/verification/src/cbpf_remote_verification/execution.py", self.product),
             ("src/connection/mod.rs", ["build", "test", "control"]),
             ("src/connection/tests.rs", ["build", "test"]),
             ("src/model_run/tests.rs", ["build", "test"]),
@@ -148,7 +148,7 @@ class ConfigTests(unittest.TestCase):
             self.assertTrue(result["module_tests"])
             self.assertEqual(result["platforms"], ["linux"])
         result = self.hosted(["modules/verification/src/cbpf_remote_verification/control.py"])
-        self.assertEqual(result["tasks"], ["build", "gui", "control"])
+        self.assertEqual(result["tasks"], self.product)
         self.assertEqual(result["platforms"], ["linux", "windows"])
 
     def test_invalid_tasks(self):
@@ -219,7 +219,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["src/model_run/runtime.rs"])["tasks"],
                          ["build", "test", "control"])
         self.assertEqual(self.hosted(["src/gui/window.rs"])["tasks"],
-                         ["build", "test", "gui"])
+                         ["build", "test", "gui", "control"])
 
     def test_explicit_control_and_windows(self):
         self.select("[build, test, control]", platforms="[windows]")

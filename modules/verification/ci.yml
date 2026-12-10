@@ -1,5 +1,12 @@
 schema: 1
 id: verification
 kind: python
-impact: full
+impact: self
 tasks: [test, transport, execution, cbpf-source, gui, control]
+watch:
+  - src/**
+  - tests/**
+  - crates/**
+  - .gitmodules
+  - vendor/cbpf
+  - vendor/cbpf/**
