@@ -315,6 +315,11 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         execute("document.activate", {"document_id": original})
         assert read_revision(port, token) == before
         execute("document.activate", {"document_id": target})
+        table_all = execute("parameters.list", {"filter":"all"}, target)
+        revision = execute("document.revision", {}, target)
+        assert observed["parameter_error"] is None
+        assert observed["parameter_observation"] == {**revision, "table": table_all}
+        observed["parameter_observation_verified"] = True
         if name == "parameter_box":
             table = execute("parameters.list", {"filter":"user"}, target)
             expected = {"width_mm": 60, "wall_mm": 3, "inner_mm": 54, "height_mm": 10, "scale_ratio": 2}
@@ -339,7 +344,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     cbpf_source: Path, original: str, before: dict,
-                    app_env: dict, cwd: Path) -> None:
+                    app_env: dict, cwd: Path, parameter_model: bool = False) -> None:
     """Run an unsaved editor change through the actual window and CAD worker."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -347,25 +352,26 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
 
-    path = cbpf_source / "examples" / "absolute_box" / "model.py"
+    path = cbpf_source / "examples" / ("parameter_box" if parameter_model else "absolute_box") / "model.py"
     saved = path.read_bytes()
-    assert b"Box(60," in saved
+    assert (b"width_mm = 60" if parameter_model else b"Box(60,") in saved
+    prefix = "gui-parameter" if parameter_model else "gui-model"
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(path)]
     try:
-        result = measured("Actual GUI model command", args, capture_output=True, timeout=60,
+        result = measured("Actual GUI parameter table" if parameter_model else "Actual GUI model command", args, capture_output=True, timeout=60,
                           env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
     except subprocess.CalledProcessError as error:
-        (EVIDENCE / "gui-model-out.txt").write_bytes(
+        (EVIDENCE / f"{prefix}-out.txt").write_bytes(
             re.sub(re.escape(token.encode()), b"[redacted]", error.stdout or b"", flags=re.I))
-        (EVIDENCE / "gui-model-error.txt").write_bytes(
+        (EVIDENCE / f"{prefix}-error.txt").write_bytes(
             re.sub(re.escape(token.encode()), b"[redacted]", error.stderr or b"", flags=re.I))
         raise
-    (EVIDENCE / "gui-model-out.txt").write_bytes(
+    (EVIDENCE / f"{prefix}-out.txt").write_bytes(
         re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
-    (EVIDENCE / "gui-model-error.txt").write_bytes(
+    (EVIDENCE / f"{prefix}-error.txt").write_bytes(
         re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
     # Exactly one JSON object. Extra frames are a smoke protocol failure.
     observed = json.loads(result.stdout)
@@ -387,13 +393,22 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     geometry = execute("inspect.measure", {}, target)
     assert geometry == observed["measurement"] and geometry["body_count"] == 1
     body = geometry["bodies"][0]
-    assert body["closed"] is True and abs(body["volume_mm3"] - 18000) <= 0.001
-    for actual, expected in zip(body["bbox"]["min"], [-22.5, -20, 20], strict=True):
+    assert body["closed"] is True and abs(body["volume_mm3"] - (56980 if parameter_model else 18000)) <= 0.001
+    for actual, expected in zip(body["bbox"]["min"], [-37, -38.5, -5] if parameter_model else [-22.5, -20, 20], strict=True):
         assert abs(actual - expected) <= 0.001
-    for actual, expected in zip(body["bbox"]["max"], [22.5, 20, 30], strict=True):
+    for actual, expected in zip(body["bbox"]["max"], [37, 38.5, 5] if parameter_model else [22.5, 20, 30], strict=True):
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["bodies"] == [body["name"]]
-    assert observed["native_calls"] == 1
+    assert observed["native_calls"] == (6 if parameter_model else 1)
+    if parameter_model:
+        table = execute("parameters.list", {"filter":"all"}, target)
+        revision = execute("document.revision", {}, target)
+        assert observed["parameter_observation"] == {**revision, "table":table}
+        assert observed["parameter_draft_verified"] and observed["parameter_rows_rendered"] == 5
+        assert observed["parameter_themes_rendered"] == 3
+        assert {r["name"]:r["value"] for r in table["parameters"] if r["source"] == "user"} == {
+            "width_mm":80,"wall_mm":3,"inner_mm":74,"height_mm":10,"scale_ratio":2}
+        observed["parameter_observation_verified"] = True
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
     execute("document.activate", {"document_id": original})
@@ -402,7 +417,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert execute("document.list", {})["active_document_id"] == target
     observed.update(independent_measurement=geometry, source_file_unchanged=True,
                     previous_documents_preserved=True, new_tab_active=True)
-    (EVIDENCE / "gui-model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    (EVIDENCE / f"{prefix}-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
 
 
@@ -516,6 +531,8 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root)
                         observed["gui_model_check_completed"] = True
+                        check_gui_model(port, token, gui_binary, token_file, cbpf_source,
+                                        original, before, app_env, root, parameter_model=True)
                 finally:
                     if host.poll() is None:
                         host.terminate()

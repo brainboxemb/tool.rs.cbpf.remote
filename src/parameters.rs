@@ -92,18 +92,23 @@ impl Snapshot {
 #[derive(Default)]
 pub struct Draft {
     pending: BTreeMap<String, f64>,
+    binding: Option<(String, u64)>,
 }
 
 impl Draft {
     pub fn pending(&self) -> &BTreeMap<String, f64> { &self.pending }
     pub fn dirty(&self) -> bool { !self.pending.is_empty() }
-    pub fn revert(&mut self) { self.pending.clear(); }
+    pub fn revert(&mut self) { self.pending.clear(); self.binding = None; }
     pub fn set(&mut self, snapshot: &Snapshot, name: &str, value: f64) -> Result<(), String> {
+        if self.binding.as_ref().is_some_and(|(id, rev)| id != &snapshot.document_id || *rev != snapshot.revision) {
+            return Err("Draft belongs to another CAD document or revision".into());
+        }
         let confirmed = snapshot.rows.iter().find(|row| row.name == name)
             .and_then(|row| row.editable_value).ok_or("Not an independent numeric user parameter")?;
         if !value.is_finite() { return Err("Parameter must be finite".into()); }
         if value == confirmed { self.pending.remove(name); }
         else { self.pending.insert(name.into(), value); }
+        self.binding = self.dirty().then(|| (snapshot.document_id.clone(), snapshot.revision));
         Ok(())
     }
 }
@@ -133,6 +138,9 @@ mod tests {
         draft.set(&snapshot,"w",80.0).unwrap();
         assert_eq!(draft.pending()["w"],80.0);
         assert_eq!(snapshot.table,table());
+        let next = json!({"document_id":"generated","revision":9});
+        let stale = Snapshot::from_observation("generated",&next,table(),&next).unwrap();
+        assert!(draft.set(&stale,"w",90.0).is_err());
         draft.set(&snapshot,"w",60.0).unwrap();
         assert!(!draft.dirty());
         draft.set(&snapshot,"w",80.0).unwrap();

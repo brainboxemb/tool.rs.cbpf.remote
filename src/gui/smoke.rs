@@ -40,6 +40,7 @@ pub(super) struct Smoke {
     external_clipboard: bool,
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
+    parameter_model: bool,
 }
 
 impl Smoke {
@@ -47,6 +48,7 @@ impl Smoke {
         mode: Mode, view: &mut View, completed: Rc<Cell<bool>>,
     ) -> Result<Option<Self>, String> {
         let mut project_root = None;
+        let mut parameter_model = false;
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
@@ -70,14 +72,16 @@ impl Smoke {
                 // Keep a separate dirty source tab while running the actual model.
                 view.editor.set_text("# unsaved first tab".into());
                 view.editor.open_path(&path.to_string_lossy())?;
-                let edited = view.editor.text().replacen("Box(60,", "Box(45,", 1);
+                parameter_model = view.editor.text().contains("width_mm = 60");
+                let edited = if parameter_model { view.editor.text().replacen("width_mm = 60", "width_mm = 80", 1) }
+                    else { view.editor.text().replacen("Box(60,", "Box(45,", 1) };
                 if edited == view.editor.text() { return Err("Unexpected model smoke fixture".into()); }
                 view.editor.set_text(edited);
                 Kind::Model
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -241,7 +245,22 @@ impl Smoke {
                         view.run_model(client);
                         self.phase = 2;
                     }
-                    2 if client.state() == State::Connected && view.model_result.is_some()
+                    2 if self.parameter_model && client.state() == State::Connected && view.model_result.is_some() => {
+                        view.dock.select(Tab::Parameters);
+                        view.set_dark(ctx, true);
+                        self.phase = 3;
+                    }
+                    3 if self.parameter_model && view.parameter_rows_rendered == 5 => {
+                        let snapshot = view.model_result.as_ref().unwrap().parameters.as_ref().unwrap();
+                        if view.parameter_draft.set(snapshot, "width_mm", 90.0).is_err() { return; }
+                        view.set_dark(ctx, false);
+                        self.phase = 4;
+                    }
+                    4 if self.parameter_model && view.parameter_rows_rendered == 5 && view.parameter_draft.dirty() => {
+                        view.parameter_draft.revert();
+                        self.phase = 5;
+                    }
+                    2 | 5 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
                         let Some(trace) = client.trace().snapshot() else { return; };
@@ -260,6 +279,10 @@ impl Smoke {
                                 "design": result.execution.value,
                                 "measurement": result.measurement,
                                 "native_calls": result.native_calls,
+                                "parameter_observation": result.parameters.as_ref().ok().map(|snapshot| snapshot.observation()),
+                                "parameter_draft_verified": self.parameter_model && self.phase == 5 && !view.parameter_draft.dirty(),
+                                "parameter_rows_rendered": view.parameter_rows_rendered,
+                                "parameter_themes_rendered": view.rendered_themes,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
                                 "total_ms": result.elapsed.as_secs_f64() * 1000.0,
                                 "unsaved_source": true,

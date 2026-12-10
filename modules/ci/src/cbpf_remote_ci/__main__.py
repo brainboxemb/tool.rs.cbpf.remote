@@ -76,6 +76,7 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
+                 "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
