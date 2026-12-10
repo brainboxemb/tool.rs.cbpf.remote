@@ -131,6 +131,7 @@ Write a report after every work session. A report records results, not intended 
 | [I046-01](I046-01.md) | Initial Linux-hosted Windows experiment; qualification pending |
 | [I046-02](I046-02.md) | First Linux linker failure corrected; retry and runtime preparation |
 | [I046-03](I046-03.md) | Actual Linux-built Windows PE verified; runtime-only experiment started; SDK setup dominates |
+| [I046-04](I046-04.md) | Windows integration harnesses passed; test-only fixture relocation repaired; exact retry pending |
 
 ## Report format
 
