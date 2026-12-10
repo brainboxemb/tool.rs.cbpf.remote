@@ -4,7 +4,7 @@
 
 Develop Remote without waiting for unrelated builds. Use one build environment locally and on GitHub Actions. Run the tests needed for the change; keep deliberate performance experiments separate.
 
-Status: I005 design, implementation in I006, module and platform alignment in I008. See [build instructions](../build.md) for executable commands.
+Status: I031b aligns configuration ownership with SCPF and the CAD catalog; I005–I008 establish the earlier task runner and platform behavior. See [build instructions](../build.md) for executable commands.
 
 ## 1. Files and responsibilities
 
@@ -14,12 +14,12 @@ Status: I005 design, implementation in I006, module and platform alignment in I0
 | AGENTS.md | Development and integration procedure |
 | docs/dhf/changes/ | Goal, design and acceptance criteria per change |
 | docs/dhf/reports/ | Actual results, timing, failures and remaining work |
-| ci.yml | Permanent tasks, execution order, platform settings and selection policy |
+| ci.yml | Permanent branches, roots, pinned dependencies and runner settings |
 | build.yml | Exact branch, modules and tasks for current work |
 | modules/build/ | Cargo and measured commands; package cbpf_remote_build |
 | modules/verification/ | Product, GUI and desktop checks; package cbpf_remote_verification |
 | modules/ci/ | Task/platform selection and execution; package cbpf_remote_ci |
-| modules/*/ci.yml | Module identity and task ownership |
+| modules/*/ci.yml | Module identity, task ownership, watch and impact |
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
 | containers/build/ | Dependency-only Docker recipe and qualified digest/input pin |
@@ -30,11 +30,11 @@ Use three project-specific Python packages and one Cargo workspace. Verification
 
 | Repository | ci.yml | build.yml |
 | --- | --- | --- |
-| CBPF library, DEV | Active step and verification layers | Branch, steps and layers |
-| CBPF catalog, EXP | Branches, dependencies, roots and execution settings | Branch, modules, models, tasks and verification level |
-| Remote | Branches, settings, task order and policy | Branch, modules and tasks |
+| SCPF, main | Branches, generated outputs, runtimes and qualification policy | Branch, modules, models and tasks |
+| CBPF catalog, main | Branches, dependencies, roots and execution settings | Branch, modules, models, tasks and verification level |
+| Remote | Branches, roots, dependency pins and runners | Branch, modules, tasks and platforms |
 
-Reuse the naming and separation. Remote does not need catalog model selection, native worker pools or step-replay machinery. Comparison based on root configurations inspected on 2026-12-08.
+Reuse the naming and separation. Remote does not need catalog model selection, native worker pools or step-replay machinery. Comparison based on SCPF and catalog root configuration, module discovery and impact selection inspected on 2026-12-10. Remote has Rust application and crate checks rather than model builders.
 
 ## 2. Tasks
 
@@ -60,37 +60,46 @@ The change document defines required checks. A matching build.yml requests the t
 ```yaml
 schema: 1
 branch: issue/123-cad-command
-modules: [ci, build, verification]
+modules: all
 tasks: [build, test, control]
 platforms: [linux]
 ```
 
-The root ci.yml defines minimum checks using an explicit path-to-task map. Known Rust source and tests use build/test, including existing TCP stub tests. The GUI entrypoint also selects gui. Unknown paths or unavailable change evidence retain the conservative full product scope. Use the union for mixed changes. Missing reliable path evidence means full product checks, not a documentation-only assumption.
+The CI package discovers each `modules/*/ci.yml` as in SCPF and the catalog. Each module implicitly watches its own directory, can declare external paths, and declares self/full impact and owned tasks. The runner defines task order and prerequisites once; duplicate or incomplete ownership is rejected. All three current tooling modules are required when the branch lists them explicitly, or use `modules: all`. Ordinary Cargo commands and dependency checks are implemented by the owning build and verification modules, not in root YAML.
+
+The selection flow is:
+
+```mermaid
+flowchart TD
+    A[Checkout and event] --> B[Changed paths and exact branch]
+    B --> C[Discover module metadata and watch]
+    C --> D[Resolve required task and platform scope]
+    D --> E[Union matching build.yml request]
+    E --> F[Validate prerequisites and select runner]
+    F --> G[Build and verification modules]
+    G --> H[Evidence and report]
+```
+
+Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. Changes to verification module implementation qualify the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
 
 | Change or event | Required tasks |
 | --- | --- |
-| Documentation only (docs/**, AGENTS.md) | No product tasks; record documentation-only plan |
-| build.yml only | Resolver tests and selection validation |
-| Ordinary product code | build, test |
-| Transport production source | build, test, transport, control |
-| Transport test source | transport |
-| Standalone execution production source | build, test, execution, cbpf-source (Linux; manifest or Windows-specific changes add Windows) |
-| Arithmetic fixture tests | execution |
-| Actual CBPF source test | execution, cbpf-source |
-| GUI production/editor code | build, test, gui, control |
-| GUI tests | build, test, gui |
-| Native connection/model-run behavior | build, test, control |
-| Connection or model-run unit tests | build, test (TCP stubs) |
-| Shared GUI entry point | build, test, gui, control |
-| Unknown product impact | build, test, transport, execution, cbpf-source, gui, control |
-| Shared build tooling, dependencies or CI policy | All product tasks; no repeated performance benchmark |
-| Tooling tests only | Python module tests, no product tasks |
-| GUI verifier | build, gui (both platforms) |
-| CAD verifier | build, gui, control (both platforms) |
-| Prepared build image recipe | build, test |
-| DEV product push | Required checks for changed paths; ignore stale build.yml |
-| PR to main / main product push | All eight tasks |
-| Explicit full run | All eight tasks |
+| Documentation only (docs/**, AGENTS.md, README.md) | No product or module tests |
+| build.yml only, module tests only, independent image maintenance helpers | Module tests; no product tasks |
+| Ordinary application source/tests | build, test |
+| Transport crate production | build, test, transport, control |
+| Transport crate test-only | transport |
+| Standalone execution crate production | build, test, execution, cbpf-source; CAD-facing execution also control |
+| Execution test-only | execution; actual CBPF source tests also cbpf-source |
+| GUI source | build, test, gui, control; GUI tests retain GUI, editor subtree retains control |
+| CAD connection/model-run production and parameter code | build, test, control |
+| Shared entrypoint | build, test, gui, control |
+| Shared tooling, verification implementation or unknown impact | All seven product tasks, both platforms |
+| Prepared image recipe | build, test |
+| DEV push | Required checks by changed responsibilities; ignore stale build.yml |
+| PR to main / main product push / explicit full run | All eight tasks |
+
+Linux is the ordinary platform. Windows-specific files, embedded engine, crate manifests, source fixture test, source pin, shared tooling, verification implementation and unknown impact retain both-platform checks. A matched temporary selection may add Windows. Module tests and image maintenance keep their existing isolated qualification.
 
 A matching build.yml may add tasks and platforms but cannot remove required checks. A stale selection is ignored and recorded. Unknown tasks, duplicates, unsupported schema or missing prerequisites fail validation. Documentation-only combined with build.yml must still validate selection; an explicit request to run product tasks is honored on temporary branches. On DEV/main do not use a previous issue branch's selection. Do not rely on labels or commit messages to determine scope.
 
@@ -145,7 +154,7 @@ A benchmark report includes initial target/cache state, cold or existing-target 
 | Local build,test selection | Same task functions as CI |
 | Stale branch selection | Ignored; correct permanent or local default recorded |
 | Invalid selection | Error before product commands |
-| GUI-only or CAD-only change | GUI smoke or stub tests respectively, real CAD only when explicitly selected |
+| GUI-only or CAD-only change | GUI and CAD-facing production source selects the real CAD fixture; ordinary application tests use stubs |
 | Shared/unknown or mixed paths | Union or safe full product scope; unknown uses both platforms |
 | Documentation-only push while DEV product run is active | No Cargo/desktop; product run not cancelled |
 | Build configuration change | Required product tasks, performance only when requested or full |

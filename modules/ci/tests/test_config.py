@@ -214,7 +214,7 @@ class ConfigTests(unittest.TestCase):
         for path in ("modules/verification/src/cbpf_remote_verification/report.py",
                      "modules/verification/src/cbpf_remote_verification/portable.py"):
             result = self.hosted([path])
-            self.assertEqual(result["tasks"], ["build", "gui", "control"])
+            self.assertEqual(result["tasks"], self.product)
             self.assertEqual(result["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(["src/model_run/runtime.rs"])["tasks"],
                          ["build", "test", "control"])
@@ -252,6 +252,18 @@ class ConfigTests(unittest.TestCase):
                 read_config(self.root)
             path.write_text(original, encoding="utf-8")
         read_config(self.root)
+
+    def test_discovered_watch_and_ownership(self):
+        items = self.config["module_items"]
+        self.assertEqual(set(items), {"ci", "build", "verification"})
+        self.assertIn("modules/verification/**", items["verification"]["watch"])
+        self.assertEqual(items["verification"]["impact"], "self")
+        self.select("[build, test]", modules="all")
+        self.assertEqual(self.hosted(["docs/plan.md"])["tasks"], ["build", "test"])
+        self.assertEqual(self.hosted(["src/gui/editor/state/tests.rs"])["tasks"],
+                         ["build", "test", "gui", "control"])
+        self.assertEqual(self.hosted(["src/parameters.rs"])["tasks"],
+                         ["build", "test", "control"])
 
     def test_module_metadata(self):
         self.owner.write_text("schema: 1\nid: wrong\nkind: python\n", encoding="utf-8")
