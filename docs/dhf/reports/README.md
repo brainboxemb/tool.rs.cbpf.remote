@@ -96,6 +96,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I031b-01](I031b-01.md) | Root CI aligned with SCPF/catalog; complete product PR qualification green; DEV pending |
 
+| [I031b-02](I031b-02.md) | Permanent DEV qualified after targeted Linux retry |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
