@@ -8,6 +8,9 @@ publish = false
 eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 
 serde_json = "=1.0.154"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_yaml_ng = "=0.10.0"
+tempfile = "=3.27.0"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
 

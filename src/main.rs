@@ -4,6 +4,7 @@ mod cli;
 mod connection;
 mod gui;
 mod explorer;
+mod project;
 mod model_run;
 mod verification;
 
