@@ -76,7 +76,7 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
-    if identifier == "UI-006":
+    if identifier in ("UI-006", "UI-007"):
         return "I031"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
@@ -258,9 +258,18 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and parameter_gui.get("parameter_draft_verified") is True
          and parameter_gui.get("parameter_rows_rendered") == 5 and parameter_gui.get("parameter_themes_rendered") == 3
          and all(parameter_gui.get(k) is True for k in ("source_file_unchanged","previous_documents_preserved","new_tab_active"))
-         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
+         and geometry_matches(parameter_gui,68000,[-40,-42.5,-5],[40,42.5,5],.001,.001,calls=6)
          and all(models.get(name,{}).get("parameter_observation_verified") is True for name in ("parameter_box","flex_bench_dog")),
          "gui-parameter-check.json / representative-models.json", "control")
+    parameter_docs = parameter_gui.get("parameter_documents", [])
+    case("UI-007", "Apply width and wall together, then change wall again retaining the earlier width. Both new CAD tabs are distinct; earlier confirmed parameter values, geometry and Python source remain unchanged.",
+         parameter_gui, parameter_gui.get("parameter_apply_verified") is True
+         and len(parameter_docs) == 3 and len({doc.get("document_id") for doc in parameter_docs}) == 3
+         and all(doc.get("measurement") == doc.get("independent_measurement") and
+                 near((doc.get("measurement",{}).get("bodies") or [{}])[0].get("volume_mm3"), volume,.001)
+                 for doc,volume in zip(parameter_docs,(56980,70520,68000)))
+         and parameter_gui.get("previous_documents_preserved") is True and parameter_gui.get("source_file_unchanged") is True,
+         "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
     smoke_error = root / "gui-error.txt"

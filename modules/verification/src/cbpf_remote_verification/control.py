@@ -158,7 +158,41 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert target not in original_ids
     after = execute("document.list", {})
     assert after["active_document_id"] == target and after["start_page"] is False
-    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
+    new_ids = {target}
+    if parameter_model:
+        documents = observed["parameter_documents"]
+        assert len(documents) == 3
+        new_ids = {doc["document_id"] for doc in documents}
+        assert len(new_ids) == 3 and not new_ids & original_ids and documents[-1]["document_id"] == target
+        expected = [(80,3,74,56980), (90,4,82,70520), (90,5,80,68000)]
+        for index, (doc, (width, wall, inner, volume)) in enumerate(zip(documents, expected, strict=True)):
+            identifier = doc["document_id"]
+            independent = execute("inspect.measure", {}, identifier)
+            assert independent == doc["measurement"] and independent["body_count"] == 1
+            body = independent["bodies"][0]
+            assert body["closed"] is True and abs(body["volume_mm3"] - volume) <= .001
+            low, high = [-inner/2,-(width-wall)/2,-5], [inner/2,(width-wall)/2,5]
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],low,strict=True))
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],high,strict=True))
+            table = execute("parameters.list", {"filter":"all"}, identifier)
+            revision = execute("document.revision", {}, identifier)
+            assert doc["parameter_observation"] == {**revision,"table":table}
+            assert {r["name"]:r["value"] for r in table["parameters"] if r["source"] == "user"} == {
+                "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
+            assert table["cycles"] == [] and all(r["error"] is None for r in table["parameters"])
+            assert next(r["expression"] for r in table["parameters"] if r["name"]=="inner_mm") == "(width_mm - (2 * wall_mm))"
+            assert next(row for row in after["documents"] if row["document_id"] == identifier)["path"] is None
+            if index:
+                applied = doc["applied_parameters"]
+                assert applied["source_document"] == documents[index-1]["document_id"]
+                assert applied["source_revision"] == documents[index-1]["parameter_observation"]["revision"]
+                assert applied["changes"] == ({"width_mm":90,"wall_mm":4} if index==1 else {"wall_mm":5})
+                assert applied["native_batch"] == {"width_mm":width,"wall_mm":wall}
+            else:
+                assert doc["applied_parameters"] is None
+            doc["independent_measurement"] = independent
+        observed["parameter_apply_verified"] = True
+    assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids
     row = next(row for row in after["documents"] if row["document_id"] == target)
     assert row["path"] is None and row["active"] is True
     geometry = execute("inspect.measure", {}, target)
@@ -361,7 +395,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(path)]
     try:
-        result = measured("Actual GUI parameter table" if parameter_model else "Actual GUI model command", args, capture_output=True, timeout=60,
+        result = measured("Actual GUI parameter Apply" if parameter_model else "Actual GUI model command", args, capture_output=True, timeout=60,
                           env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
     except subprocess.CalledProcessError as error:
         (EVIDENCE / f"{prefix}-out.txt").write_bytes(
@@ -393,10 +427,10 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     geometry = execute("inspect.measure", {}, target)
     assert geometry == observed["measurement"] and geometry["body_count"] == 1
     body = geometry["bodies"][0]
-    assert body["closed"] is True and abs(body["volume_mm3"] - (56980 if parameter_model else 18000)) <= 0.001
-    for actual, expected in zip(body["bbox"]["min"], [-37, -38.5, -5] if parameter_model else [-22.5, -20, 20], strict=True):
+    assert body["closed"] is True and abs(body["volume_mm3"] - (68000 if parameter_model else 18000)) <= 0.001
+    for actual, expected in zip(body["bbox"]["min"], [-40, -42.5, -5] if parameter_model else [-22.5, -20, 20], strict=True):
         assert abs(actual - expected) <= 0.001
-    for actual, expected in zip(body["bbox"]["max"], [37, 38.5, 5] if parameter_model else [22.5, 20, 30], strict=True):
+    for actual, expected in zip(body["bbox"]["max"], [40, 42.5, 5] if parameter_model else [22.5, 20, 30], strict=True):
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["bodies"] == [body["name"]]
     assert observed["native_calls"] == (6 if parameter_model else 1)
@@ -407,7 +441,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
         assert observed["parameter_draft_verified"] and observed["parameter_rows_rendered"] == 5
         assert observed["parameter_themes_rendered"] == 3
         assert {r["name"]:r["value"] for r in table["parameters"] if r["source"] == "user"} == {
-            "width_mm":80,"wall_mm":3,"inner_mm":74,"height_mm":10,"scale_ratio":2}
+            "width_mm":90,"wall_mm":5,"inner_mm":80,"height_mm":10,"scale_ratio":2}
         observed["parameter_observation_verified"] = True
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
