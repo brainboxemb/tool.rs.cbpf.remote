@@ -94,6 +94,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rendered_close_control_targets_inactive_tab_in_both_themes() {
+        fn close_positions(shape: &egui::Shape, positions: &mut Vec<egui::Pos2>) {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == "×" => {
+                    positions.push(text.pos + text.galley.size() / 2.0);
+                }
+                egui::Shape::Vec(shapes) => for shape in shapes { close_positions(shape, positions); },
+                _ => {}
+            }
+        }
+        for dark in [false, true] {
+            let ctx = egui::Context::default();
+            crate::gui::theme::apply(&ctx, dark);
+            let mut editor = Editor::default();
+            let first = editor.active_id();
+            editor.new_buffer().unwrap();
+            let active = editor.active_id();
+            let mut requested = None;
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.set_max_width(360.0);
+                ui.set_max_height(300.0);
+                requested = editor.draw_source(ui);
+            });
+            assert!(requested.is_none());
+            let mut positions = Vec::new();
+            for shape in &output.shapes { close_positions(&shape.shape, &mut positions); }
+            assert_eq!(positions.len(), 2, "each source tab must render a close button");
+            positions.sort_by(|a, b| a.x.total_cmp(&b.x));
+            let pos = positions[0];
+            for pressed in [true, false] {
+                let input = egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                        pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                    }],
+                    ..Default::default()
+                };
+                let _ = ctx.run_ui(input, |ui| {
+                    ui.set_max_width(360.0);
+                    ui.set_max_height(300.0);
+                    requested = editor.draw_source(ui);
+                });
+            }
+            assert_eq!(requested, Some(first));
+            assert_eq!(editor.active_id(), active);
+            editor.close_tab(requested.unwrap(), false).unwrap();
+            assert_eq!(editor.tab_count(), 1);
+            assert_eq!(editor.active_id(), active);
+        }
+    }
+
+    #[test]
     fn rendered_gutter_matches_source_rows_in_both_themes() {
         fn collect(shape: &egui::Shape, texts: &mut Vec<(String, Vec<f32>)>) {
             match shape {

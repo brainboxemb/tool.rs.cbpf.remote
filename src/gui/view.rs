@@ -845,3 +845,34 @@ impl View {
         }
     }
 }
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn dirty_close_prompt_cancel_and_discard_preserve_the_other_tab() {
+        let mut view = View::default();
+        let first = view.editor.active_id();
+        view.editor.set_text("dirty first".into());
+        view.editor.new_buffer().unwrap();
+        let active = view.editor.active_id();
+        view.editor.set_text("dirty active".into());
+        view.request_tab_close(first);
+        assert!(view.modal_open());
+        assert_eq!(view.tab_close_prompt, Some(first));
+        assert_eq!(view.editor.active_id(), active);
+        assert_eq!(view.editor.tab_count(), 2);
+        // Cancelling the modal performs no editor mutation.
+        view.tab_close_prompt = None;
+        assert!(view.editor.contains_dirty_source("dirty first"));
+        assert!(!view.modal_open());
+        view.request_tab_close(first);
+        view.finish_tab_close(first, true);
+        assert!(view.tab_close_prompt.is_none());
+        assert_eq!(view.editor.active_id(), active);
+        assert_eq!(view.editor.text(), "dirty active");
+        assert!(view.editor.dirty());
+        assert_eq!(view.editor.tab_count(), 1);
+    }
+}
