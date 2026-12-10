@@ -162,6 +162,16 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.hosted(["docs/plan.md"])
 
+    def test_cross_build_is_explicit_and_never_adds_windows(self):
+        self.select("[cross-windows]")
+        result = self.hosted(["build.yml"])
+        self.assertEqual(result["tasks"], ["cross-windows"])
+        self.assertEqual(result["platforms"], ["linux"])
+        self.assertEqual(result["prepared_image"], "")
+        self.assertEqual(resolve(self.root, self.config, explicit=["cross-windows"])["tasks"], ["cross-windows"])
+        self.assertNotIn("cross-windows", self.hosted(["src/main.rs"], branch="dev")["tasks"])
+        self.assertNotIn("cross-windows", self.hosted(["docs/plan.md"], target="main", branch="issue/2")["tasks"])
+
     def test_platform_scope(self):
         for path in ("src/solidcraft.rs", "src/connection.rs", "src/gui.rs", "src/python/worker.rs"):
             result = self.hosted([path])

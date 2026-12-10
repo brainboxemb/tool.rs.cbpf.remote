@@ -73,6 +73,8 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
 | I044 | [Shared document revisions](dhf/changes/0044-document-revisions.md) | Extract the existing document owner; invalidate stale source captures even after text is restored. |
 
+| I046 | [Linux-hosted Windows build](dhf/changes/0046-linux-cross-windows.md) | Prove actual Windows cross-compilation and exact binary verification before changing runner policy. |
+
 ### Sandbox migration priority
 
 The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.

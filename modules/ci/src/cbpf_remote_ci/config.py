@@ -7,7 +7,8 @@ import yaml
 from .environment import prepared_image
 
 # The runner defines execution order and prerequisites.
-TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance")
+TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance", "cross-windows")
+EXPERIMENTAL_TASKS = {"cross-windows"}
 APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
 LOCAL_DEFAULT = ("build", "test", "transport")
 
@@ -139,7 +140,7 @@ def product_scope(path):
 
 
 def required_scope(config, paths):
-    full_product = set(config["tasks"]) - {"performance"}
+    full_product = set(config["tasks"]) - {"performance"} - EXPERIMENTAL_TASKS
     if paths is None:
         return full_product, set(config["platforms"]), True, "changed paths unavailable; safe product scope"
     required = set()
@@ -190,17 +191,19 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
             raise ValueError("Local task override is not CI acceptance evidence")
         required, platforms, module_tests, reason = required_scope(config, paths)
         if event == "workflow_dispatch" or target == config["branches"]["stable"]:
-            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "full or stable promotion"
+            required, platforms, module_tests, reason = set(tasks) - EXPERIMENTAL_TASKS, set(config["platforms"]), True, "full or stable promotion"
         elif branch == config["branches"]["stable"] and (required or paths is None):
-            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "stable product push"
+            required, platforms, module_tests, reason = set(tasks) - EXPERIMENTAL_TASKS, set(config["platforms"]), True, "stable product push"
         if chosen is not None:
             required.update(chosen["tasks"])
             platforms.update(chosen["platforms"])
+            if "cross-windows" in chosen["tasks"]:
+                platforms.add("linux")
             module_tests |= bool(chosen["tasks"])
     else:
         reason = "local development"
         if full:
-            required = set(tasks)
+            required = set(tasks) - EXPERIMENTAL_TASKS
         elif explicit is not None:
             required = set(validate_tasks(explicit, tasks))
         elif chosen is not None:
@@ -211,6 +214,8 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         platforms = set()
         module_tests = False
     selected = [task for task in tasks if task in required]
+    # An experimental cross-build must be requested explicitly. No Windows host
+    # is added for this task; normal required platform checks remain intact.
     image, image_reason = prepared_image(root, selected) if hosted and "linux" in platforms else (
         "", "local or native-only environment")
     return {

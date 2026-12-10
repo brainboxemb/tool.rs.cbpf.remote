@@ -2,7 +2,7 @@ schema: 1
 id: build
 kind: python
 impact: full
-tasks: [build, performance]
+tasks: [build, performance, cross-windows]
 watch:
   - containers/build/**
   - .github/workflows/build-environment.yml

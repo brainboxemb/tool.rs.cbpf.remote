@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
+from cbpf_remote_build.cross_windows import cross_windows
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
@@ -141,6 +142,9 @@ def main():
         selected_image = resolved["prepared_image"] if host == "linux" else ""
         if os.getenv("CBPF_CI_IMAGE", "") != selected_image:
             raise ValueError("Runner environment does not match the hosted plan")
+        # Cross-compilation is a Linux-only experiment, not a Windows test.
+        if host == "windows":
+            tasks = [task for task in tasks if task != "cross-windows"]
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
@@ -158,6 +162,13 @@ def main():
         revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
         os.environ["CBPF_REFERENCE_REVISION"] = revision
         build("performance" in tasks)
+
+    def compile_windows():
+        record_rustc()
+        get_source()
+        revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
+        os.environ["CBPF_REFERENCE_REVISION"] = revision
+        cross_windows(head, revision)
 
     def verify_transport():
         record_rustc()
@@ -202,6 +213,7 @@ def main():
                                    get_gui() if "gui" in tasks else None,
                                    rustpython_revision=dependencies["rustpython"]["revision"]),
         "performance": performance,
+        "cross-windows": compile_windows,
     }
     def unit():
         failed = []

@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/137-i044-document-revisions
+branch: issue/141-i046-linux-cross-windows
 modules: all
-tasks: [build, test, gui, control]
-platforms: [linux, windows]
+tasks: [cross-windows]
+platforms: [linux]
