@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/83-i020a-compiled-dependencies
+branch: issue/83-i020a-qualified-image
 modules: [ci, build, verification]
-tasks: [build, test, transport, execution, cbpf-source, gui, control, performance]
-platforms: [linux, windows]
+tasks: [build, test]
+platforms: [linux]
