@@ -1,6 +1,6 @@
 # CBPF Remote — product purpose and architecture baseline
 
-**Status:** Product architecture baseline after I026. The maintainer confirmed the Windows ZIP works on 10 December 2026. The current supported modeling scope is limited to basic primitives. I028 restores the established workbench layout and diagnostics; later functional extensions are listed in the plan.
+**Status:** Product architecture baseline after I029 integration. I026 established the qualified single-executable delivery, I028 restored the workbench and diagnostics, and I029 restored local Explorer and project settings. The current qualified modeling scope remains basic primitives. I029 automated PR checks passed on Linux and Windows; physical Windows dialog interaction remains manual acceptance. See the [user guide](../user-guide.md) and [development plan](../plan.md).
 
 ## 1. Purpose
 
@@ -29,16 +29,16 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 
 | Workbench area | Established behavior to retain | New repository baseline |
 | --- | --- | --- |
-| Menu, toolbar and editor | File actions, source editing, Run, theme and status | Basic window, toolbar and source editor exist. Full parity has not been assessed. |
+| Menu, toolbar and editor | File actions, source editing, Run, theme and status | I028 integrates the menus, toolbar, source editor, status bar, two themes and diagnostics. Full visual parity remains manual acceptance. |
 | Documents | Multiple tabs, dirty state, guarded open/save/close | Independent editor tabs are integrated through I026. |
-| Explorer and projects | Browse local model files and open project descriptors | Not yet integrated; previous implementation is the reference. |
+| Explorer and projects | Browse local model files and open project descriptors | I029 integrates a bounded local inventory, independent editor open actions and typed project settings. Configured project imports are not executed. |
 | Model execution | Execute selected source, preserve existing CAD work, show result | Box, Sphere and Cylinder verified through the single executable on Linux and Windows. |
-| Problems and output | Source-linked diagnostics, execution output and communication | Basic output exists. I028 integrates Problems, Output and Communication as part of the workbench, not as a later extension. |
+| Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
 | Runs and parameters | Run history, confirmed values and pending edits | Not yet integrated. |
 | API reference | Search the matching CBPF modeling API | Not yet integrated. |
 | Assistant | Optional docked or separate window, explicit model access | Later scope; prior preview had separate qualification limits. |
 
-This table is a source and documentation inventory, not a completed visual inspection or code-reuse assessment. The previous interface is the reference; the target feature scope and acceptance order need review. No new layout or toolkit is proposed here.
+This table records integrated scope, not a completed manual visual inspection. The previous interface is the reference; the target feature scope and acceptance order need review. No new layout or toolkit is proposed here.
 
 ## 4. Proposed software responsibilities
 
@@ -115,7 +115,7 @@ Keep independent state, protocol and execution tests fast. Use the actual SolidC
 
 ## 7. Development sequence
 
-I026 established the working single-executable baseline. Preserve that implementation and its qualification. I027 completes the documentation baseline. I028 restores the existing workbench layout, including functional Problems, Output and Communication panels, using the previous workbench as the reference. The central [development plan](../plan.md) defines the subsequent milestones.
+I026 established the working single-executable baseline. Preserve that implementation and its qualification. I027 completes the documentation baseline. I028 restores the existing workbench layout, including functional Problems, Output and Communication panels. I029 restores local Explorer and project settings without granting import execution. The central [development plan](../plan.md) defines the subsequent milestones.
 
 The diagnostics panels belong to the workbench. Problems must display actual errors associated with the relevant action or model. Output must present actual execution results and progress. Communication must present observed SolidCraft exchanges, without authentication data. These panels must not imply that unavailable information has been collected.
 
