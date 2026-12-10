@@ -16,7 +16,7 @@ COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo /usr/local/cargo
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config git ca-certificates \
+    && apt-get install -y --no-install-recommends gcc libc6-dev libffi-dev pkg-config git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
     && rustc --version && cargo --version
