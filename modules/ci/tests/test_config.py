@@ -162,15 +162,20 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.hosted(["docs/plan.md"])
 
-    def test_cross_build_is_explicit_and_never_adds_windows(self):
+    def test_cross_build_is_explicit_and_keeps_windows_verification_without_native_build(self):
         self.select("[cross-windows]")
         result = self.hosted(["build.yml"])
-        self.assertEqual(result["tasks"], ["cross-windows"])
-        self.assertEqual(result["platforms"], ["linux"])
+        self.assertEqual(result["tasks"], self.product + ["cross-windows"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
+        self.assertEqual([r["platform"] for r in matrix(self.config, result)], ["linux"])
         self.assertEqual(result["prepared_image"], "")
         self.assertEqual(resolve(self.root, self.config, explicit=["cross-windows"])["tasks"], ["cross-windows"])
-        self.assertNotIn("cross-windows", self.hosted(["src/main.rs"], branch="dev")["tasks"])
+        ordinary = self.hosted(["Cargo.lock"], branch="dev")
+        self.assertNotIn("cross-windows", ordinary["tasks"])
+        self.assertEqual([r["platform"] for r in matrix(self.config, ordinary)], ["linux", "windows"])
         self.assertNotIn("cross-windows", self.hosted(["docs/plan.md"], target="main", branch="issue/2")["tasks"])
+        with self.assertRaisesRegex(ValueError, "own timing checks"):
+            self.hosted(["build.yml"], target="main")
 
     def test_platform_scope(self):
         for path in ("src/solidcraft.rs", "src/connection.rs", "src/gui.rs", "src/python/worker.rs"):

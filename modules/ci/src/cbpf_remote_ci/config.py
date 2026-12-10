@@ -197,9 +197,15 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         if chosen is not None:
             required.update(chosen["tasks"])
             platforms.update(chosen["platforms"])
-            if "cross-windows" in chosen["tasks"]:
-                platforms.add("linux")
             module_tests |= bool(chosen["tasks"])
+        if "cross-windows" in required:
+            # Explicit equivalence run: Linux builds both targets and Windows
+            # runs the downloaded product and test harnesses.
+            if "performance" in required:
+                raise ValueError("Cross-build experiment has its own timing checks")
+            required.update(set(tasks) - {"performance"} - EXPERIMENTAL_TASKS)
+            platforms.update(config["platforms"])
+            module_tests = True
     else:
         reason = "local development"
         if full:
@@ -214,8 +220,6 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         platforms = set()
         module_tests = False
     selected = [task for task in tasks if task in required]
-    # An experimental cross-build must be requested explicitly. No Windows host
-    # is added for this task; normal required platform checks remain intact.
     image, image_reason = prepared_image(root, selected) if hosted and "linux" in platforms else (
         "", "local or native-only environment")
     return {
@@ -233,4 +237,5 @@ def matrix(config, resolved):
         return []
     return [{"platform": name, **config["runners"][name],
              "image": resolved["prepared_image"] if name == "linux" else ""}
-            for name in resolved["platforms"]]
+            for name in resolved["platforms"]
+            if name != "windows" or "cross-windows" not in resolved["tasks"]]
