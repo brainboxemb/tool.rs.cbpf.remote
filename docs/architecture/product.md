@@ -1,6 +1,6 @@
 # CBPF Remote — product purpose and architecture baseline
 
-**Status:** Product architecture baseline after I029 integration. I026 established the qualified single-executable delivery, I028 restored the workbench and diagnostics, and I029 restored local Explorer and project settings. The current qualified modeling scope remains basic primitives. I029 automated PR checks passed on Linux and Windows; physical Windows dialog interaction remains manual acceptance. See the [user guide](../user-guide.md) and [development plan](../plan.md).
+**Status:** Product architecture baseline after I029 integration. I026 established the qualified single-executable delivery, I028 restored the workbench and diagnostics, and I029 restored local Explorer and project settings. I030 extends the basic primitive scope with single-target box cut, join and intersect. Automated PR checks passed on Linux and Windows; physical Windows dialog interaction remains manual acceptance. See the [user guide](../user-guide.md) and [development plan](../plan.md).
 
 ## 1. Purpose
 
@@ -32,7 +32,7 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Menu, toolbar and editor | File actions, source editing, Run, theme and status | I028 integrates the menus, toolbar, source editor, status bar, two themes and diagnostics. Full visual parity remains manual acceptance. |
 | Documents | Multiple tabs, dirty state, guarded open/save/close | Independent editor tabs are integrated through I026. |
 | Explorer and projects | Browse local model files and open project descriptors | I029 integrates a bounded local inventory, independent editor open actions and typed project settings. Configured project imports are not executed. |
-| Model execution | Execute selected source, preserve existing CAD work, show result | Box, Sphere and Cylinder verified through the single executable on Linux and Windows. |
+| Model execution | Execute selected source, preserve existing CAD work, show result | Box, Sphere, Cylinder and single-target box cut, join and intersect verified through the single executable on Linux and Windows. |
 | Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
 | Runs and parameters | Run history, confirmed values and pending edits | Not yet integrated. |
 | API reference | Search the matching CBPF modeling API | Not yet integrated. |
@@ -115,7 +115,7 @@ Keep independent state, protocol and execution tests fast. Use the actual SolidC
 
 ## 7. Development sequence
 
-I026 established the working single-executable baseline. Preserve that implementation and its qualification. I027 completes the documentation baseline. I028 restores the existing workbench layout, including functional Problems, Output and Communication panels. I029 restores local Explorer and project settings without granting import execution. The central [development plan](../plan.md) defines the subsequent milestones.
+I026 established the working single-executable baseline. Preserve that implementation and its qualification. I027 completes the documentation baseline. I028 restores the existing workbench layout, including functional Problems, Output and Communication panels. I029 restores local Explorer and project settings without granting import execution. I030 extends the actual model execution path without adding a CAD translation layer. The central [development plan](../plan.md) defines the subsequent milestones.
 
 The diagnostics panels belong to the workbench. Problems must display actual errors associated with the relevant action or model. Output must present actual execution results and progress. Communication must present observed SolidCraft exchanges, without authentication data. These panels must not imply that unavailable information has been collected.
 
