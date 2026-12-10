@@ -10,13 +10,14 @@ import traceback
 
 
 def read():
-    line=sys.stdin.readline()
+    line=sys.stdin.buffer.readline()
     assert line, "client closed early"
-    return json.loads(line)
+    return json.loads(line.decode("utf-8"))
 
 
 def send(message):
-    print(json.dumps(message,separators=(",",":")),flush=True)
+    sys.stdout.buffer.write((json.dumps(message,separators=(",",":"),ensure_ascii=False)+"\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
 
 
 def reply(request,result):
@@ -101,12 +102,14 @@ def main():
         text=params["prompt"][0]["text"]
         prefix="CBPF context (JSON):\n"
         assert text.startswith(prefix)
-        assert json.loads(text[len(prefix):])==json.loads(context.read_text(encoding="utf-8"))
+        actual=json.loads(text[len(prefix):])
+        expected=json.loads(context.read_text(encoding="utf-8"))
+        assert actual==expected, "Synthetic context differs: "+repr(actual)
         update("agent_message_chunk",content={"type":"text","text":"Context received"})
         reply(third,{"stopReason":"end_turn"})
         path.with_suffix(".context_verified").write_text("exact context received",encoding="utf-8")
     path.with_suffix(".complete").write_text("expected turns, config and cancel",encoding="utf-8")
-    assert sys.stdin.read()==""
+    assert sys.stdin.buffer.read()==b""
 
 
 if __name__=="__main__":

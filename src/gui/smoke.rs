@@ -211,6 +211,7 @@ impl Smoke {
                 let root=self.project_root.as_ref().unwrap();
                 let result:Result<(),String>=(||{
                     let snapshot=view.assistant.snapshot();
+                    if root.join("peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
                     if view.editor.text()!=ASSISTANT_SOURCE||!view.editor.dirty()||client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){

@@ -77,3 +77,7 @@ Keep one ACP text block. With no context, preserve the question exactly. With co
 The next checkpoint adds the independently testable draft and reference selection. Native GUI and peer tests must follow before I035 is accepted.
 
 The size preview uses the empty next ACP request length supplied by the session worker, plus the exact JSON string encoding length of the composed text. The worker repeats its request-size check before committing any session state. The browser's public example fields (name, description, code) are included; expected-result and source-file metadata are excluded. The deterministic peer checks the complete selected payload against independently projected fields from the actual embedded catalog and the unsaved source; plain chat and the previous cancellation sequence remain unchanged.
+
+## Windows qualification correction
+
+Run 48577598321 passed Linux. Windows passed the main application tests (93/93), CAD control, build and package tests, but the synthetic peer rejected the context after the Rust GUI preview had matched the independently generated expected JSON. The fixture used Python text-mode stdin with an implicit platform encoding, which can misdecode UTF-8 on Windows. Use explicit UTF-8 binary pipe framing for fixture input and output, preserving the existing product protocol and exact comparison. Detect a synthetic peer failure promptly rather than waiting for the GUI deadline. Repeat full qualification on both platforms before merge; the root cause remains provisional until the new run passes.
