@@ -37,7 +37,7 @@ pub enum Mode {
     ModelSmoke { input: ModelInput },
     ProjectSmoke { root: PathBuf },
     #[cfg(any(target_os="linux",windows))]
-    AssistantSmoke { python:PathBuf, root:PathBuf },
+    AssistantSmoke { python:PathBuf, root:PathBuf, run_model:bool },
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +52,7 @@ pub(super) struct Smoke {
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
     parameter_model: bool,
+    assistant_model: bool,
     parameter_documents: Vec<serde_json::Value>,
     background_tab: u64,
     history_tab: u64,
@@ -67,6 +68,7 @@ impl Smoke {
         let background_tab = view.editor.active_id();
         let mut project_root = None;
         let mut parameter_model = false;
+        let mut assistant_model = false;
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
@@ -81,7 +83,8 @@ impl Smoke {
                 Kind::Project
             }
             #[cfg(any(target_os="linux",windows))]
-            Mode::AssistantSmoke { python,root } => {
+            Mode::AssistantSmoke { python,root,run_model } => {
+                assistant_model=run_model;
                 let root=root.canonicalize().map_err(|error|error.to_string())?;
                 view.assistant.configure_fixture(python,root.clone())?;
                 view.editor.set_text("# Unshared background source".into());
@@ -109,7 +112,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new() }))
     }
 
@@ -222,8 +225,11 @@ impl Smoke {
                     if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
                     let expected_source=if self.phase>=13{PROPOSAL_A}else{ASSISTANT_SOURCE};
                     if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
-                        ||view.editor.tab_count()!=2||client.state()!=State::Disconnected||client.pending()
-                        ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                        ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
+                        return Err("Assistant changed an unrelated source tab".into());
+                    }
+                    if self.phase<=17&&(client.state()!=State::Disconnected||client.pending()
+                        ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
                         return Err("Assistant changed model or CAD state".into());
                     }
                     // Use the snapshot actually rendered, with its command acknowledgement gate.
@@ -335,6 +341,7 @@ impl Smoke {
                             if view.apply_assistant_proposal(client,ctx,approval+1).is_ok(){
                                 return Err("Wrong approval identity accepted".into());
                             }
+                            view.fixture_check_approval_guards(client,ctx,approval)?;
                             let tab=view.editor.active_id();
                             let path=view.editor.path().to_owned();
                             view.apply_assistant_proposal(client,ctx,approval)?;
@@ -368,6 +375,61 @@ impl Smoke {
                             if view.assistant.proposal_text(&view.editor).is_some(){return Err("Proposal survived disconnect".into());}
                             view.assistant.close();self.phase=17;
                         }
+                        17 if !view.assistant.open&&view.assistant.rendered.is_none()&&self.assistant_model=>{
+                            // This test mode executes only the exact fixed fixture, never arbitrary agent output.
+                            if view.editor.text()!=PROPOSAL_A||view.history.records(view.editor.active_id()).next().is_some(){
+                                return Err("Unexpected source or prior Run before explicit CAD connection".into());
+                            }
+                            view.connect(client);self.phase=18;
+                        }
+                        18 if client.state()==State::Connected&&!client.pending()=>{
+                            let trace=client.trace().snapshot().ok_or("Connection trace missing")?;
+                            let ops:Vec<_>=trace.rows.iter().map(|row|row.operation).collect();
+                            if ops!=["document.revision","document.list","document.revision"]||trace.omitted!=0
+                                ||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success)
+                                ||view.model_result.is_some()||view.history.records(view.editor.active_id()).next().is_some()
+                                ||view.editor.text()!=PROPOSAL_A||view.assistant.open||view.assistant.busy(){
+                                return Err("Unexpected CAD write, source or Assistant activity before explicit Run".into());
+                            }
+                            self.history_trace=Some(trace_signature(&trace));
+                            // Separate user-equivalent action, after the peer is disconnected.
+                            view.run_model(client);self.phase=19;
+                        }
+                        19 if client.state()==State::Connected&&!client.pending()&&view.model_result.is_some()=>{
+                            let result=view.model_result.as_ref().unwrap();
+                            let tab=view.editor.active_id();
+                            let records:Vec<_>=view.history.records(tab).collect();
+                            let record=records.first().ok_or("Explicit Run history missing")?;
+                            if records.len()!=1||record.kind!=super::history::Kind::Run
+                                ||!view.editor.matches_run(&record.source)||record.source.text()!=PROPOSAL_A
+                                ||record.result().map(|r|r.document_id.as_str())!=Some(result.document_id.as_str())
+                                ||view.history.records(self.background_tab).next().is_some(){
+                                return Err("Run result not bound to the exact accepted source".into());
+                            }
+                            let trace=client.trace().snapshot().ok_or("Run trace missing")?;
+                            let operations:Vec<_>=trace.rows.iter().filter(|row|row.action_id==record.id).map(|row|row.operation).collect();
+                            if trace.omitted!=0||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success)
+                                ||operations.iter().filter(|op|**op=="file.new").count()!=1
+                                ||operations.iter().filter(|op|**op=="solid.box").count()!=1
+                                ||!operations.contains(&"inspect.measure")||!operations.contains(&"document.activate"){
+                                return Err("Expected one ordinary model Run with actual CAD commands".into());
+                            }
+                            println!("{}",json!({"assistant_disconnected":true,"no_cad_before_connect":true,
+                                "pre_run_read_only":self.history_trace.is_some(),"history_source_matches":true,
+                                "approved_source":view.editor.text(),"run_action_id":record.id,
+                                "document_id":result.document_id,"measurement":result.measurement,"design":result.execution.value,
+                                "native_calls":result.native_calls,"total_ms":result.elapsed.as_secs_f64()*1000.0,
+                                "background_source_preserved":true,"source_tabs":view.editor.tab_count(),
+                                "dirty_source_tabs":view.editor.dirty_count(),
+                                "communication":trace.rows.iter().map(|row|json!({"action_id":row.action_id,
+                                    "request_id":row.request_id,"operation":row.operation,"status":row.status.label(),
+                                    "duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()}));
+                            self.completed.set(true);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        18 | 19 if client.state()==State::Failed||(client.state()==State::Disconnected&&!view.message.is_empty())=>{
+                            return Err(format!("Reviewed model workflow failed: {}",view.message));
+                        }
                         17 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
                             println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
                                 "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
@@ -376,7 +438,8 @@ impl Smoke {
                                 "proposal_reviewed":true,"proposal_alternate_selected":true,"proposal_stale_detected":true,
                                 "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true,
                                 "proposal_applied":true,"approval_stale_refused":true,"approval_wrong_id_refused":true,
-                                "approval_replay_refused":true,"background_source_preserved":true,"cancelled_context_refused":true}));
+                                "approval_replay_refused":true,"background_source_preserved":true,"cancelled_context_refused":true,
+                                "approval_modal_refused":true,"approval_parameter_draft_refused":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
