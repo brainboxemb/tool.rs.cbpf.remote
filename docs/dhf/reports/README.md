@@ -94,6 +94,8 @@ Write a report after every work session. A report records results, not intended 
 | [I031-03](I031-03.md) | Apply merged; both permanent platforms passed after Linux retry |
 | [I031a-01](I031a-01.md) | Direct tab close merged; Windows scoped test ZIP; permanent DEV pending |
 
+| [I031b-01](I031b-01.md) | Root CI aligned with SCPF/catalog; complete product PR qualification green; DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
