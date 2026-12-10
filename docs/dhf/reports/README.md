@@ -91,6 +91,9 @@ Write a report after every work session. A report records results, not intended 
 
 | [I031-02](I031-02.md) | Apply implemented; repeated real Linux GUI/CAD verification green; Windows pending |
 
+| [I031-03](I031-03.md) | Apply merged; both permanent platforms passed after Linux retry |
+| [I031a-01](I031a-01.md) | Direct tab close merged; Windows scoped test ZIP; permanent DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
