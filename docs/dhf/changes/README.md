@@ -94,7 +94,9 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
-| I049 | [Standard editing actions](0049-editor-actions.md) |
+| I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
+| I048 | [Compact Assistant setup](0048-assistant-layout.md) |
+| I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
 
 ## Evidence
 

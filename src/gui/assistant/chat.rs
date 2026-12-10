@@ -114,8 +114,7 @@ impl Chat {
         ui.horizontal(|ui|{
             let label=match snap.phase{Phase::Prompting=>"Working",Phase::Ready=>"Ready",Phase::Failed=>"Connection failed",Phase::Cancelling=>"Stopping",Phase::Configuring=>"Updating settings",Phase::Disconnected=>"Disconnected",_=>"Connecting"};
             ui.label(label);
-            let r=ui.add_enabled(active,egui::Button::new("Disconnect"));
-            if r.clicked(){self.disconnect();}
+            if active&&ui.button("Disconnect").clicked(){self.disconnect();}
         });
         if let Some(error)=snap.error.as_ref().or(self.message.as_ref()){
             ui.colored_label(ui.visuals().error_fg_color,error);
