@@ -3,7 +3,7 @@
 mod discovery;
 pub use discovery::discover;
 
-use cbpf_remote_control::Connection;
+use cbpf_remote_control::{Connection, Trace};
 pub use crate::verification::box_fixture::{BoxFailure, BoxResult};
 use crate::verification::box_fixture::first_box;
 use crate::model_run::{self, ModelInput, ModelResult};
@@ -102,6 +102,7 @@ pub struct Client {
     pending: Option<u64>,
     next_id: u64,
     unavailable: bool,
+    trace: Trace,
     stop: Arc<AtomicBool>,
 }
 
@@ -109,6 +110,8 @@ impl Client {
     pub fn state(&self) -> State {
         self.state
     }
+
+    pub fn trace(&self) -> &Trace { &self.trace }
 
     pub fn pending(&self) -> bool {
         self.pending.is_some()
@@ -224,11 +227,13 @@ impl Worker {
         let (results, events) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = Arc::clone(&stop);
+        let trace = Trace::default();
+        let worker_trace = trace.clone();
         let thread = thread::Builder::new().name("solidcraft-connection".into())
-            .spawn(move || run(requests, results, &worker_stop))?;
+            .spawn(move || run(requests, results, &worker_stop, &worker_trace))?;
         let client = Client {
             commands: commands.clone(), events, state: State::Disconnected,
-            pending: None, next_id: 1, unavailable: false, stop: Arc::clone(&stop),
+            pending: None, next_id: 1, unavailable: false, trace, stop: Arc::clone(&stop),
         };
         Ok((client, Self { commands, stop, thread: Some(thread) }))
     }
@@ -314,7 +319,7 @@ fn snapshot(connection: &mut Connection, stop: &AtomicBool, connect_ms: Option<f
     Ok(Snapshot { before, documents, after, connect_ms, revision_ms, documents_ms, final_revision_ms })
 }
 
-fn open(config: Config, stop: &AtomicBool) -> io::Result<(Connection, Snapshot)> {
+fn open(config: Config, stop: &AtomicBool, trace: &Trace, id: u64) -> io::Result<(Connection, Snapshot)> {
     running(stop)?;
     if config.port == 0 {
         return Err(io::Error::other("Invalid control port"));
@@ -324,23 +329,25 @@ fn open(config: Config, stop: &AtomicBool) -> io::Result<(Connection, Snapshot)>
     let start = Instant::now();
     let mut connection = Connection::connect(config.port, value)?;
     let connect_ms = start.elapsed().as_secs_f64() * 1000.0;
+    connection.set_trace(trace.clone(), id);
     let result = snapshot(&mut connection, stop, Some(connect_ms))?;
     Ok((connection, result))
 }
 
-fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBool) {
-    let mut connection = None;
+fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBool, trace: &Trace) {
+    let mut connection: Option<Connection> = None;
     while running(stop).is_ok() {
         let Ok(Request::Run(id, command)) = requests.recv() else { break };
         if running(stop).is_err() {
             break;
         }
+        if let Some(client) = connection.as_mut() { client.set_trace(trace.clone(), id); }
         let outcome = match command {
             Command::Connect(config) => {
                 if connection.is_some() {
                     Outcome::Failed("Connection already open".into())
                 } else {
-                    match open(config, stop) {
+                    match open(config, stop, trace, id) {
                         Ok((client, state)) => {
                             connection = Some(client);
                             Outcome::Connected(state)
