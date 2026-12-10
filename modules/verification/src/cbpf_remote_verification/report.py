@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-012":
+        return "I036"
     if identifier in ("UI-011", "MAN-005"):
         return "I035"
     if identifier == "UI-010":
@@ -313,6 +315,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "assistant-check.json", "gui")
     case("UI-011", "Explicit source and version-matched API context preview matches the deterministic peer payload; stale and oversized submissions are refused; accepted context clears without changing editor, saved file or CAD.",
          assistant, all(assistant.get(key) is True for key in ("oversize_refused", "stale_context_refused", "context_preview_verified", "context_peer_verified", "context_cleared", "saved_source_unchanged", "source_unchanged", "no_cad")),
+         "assistant-check.json", "gui")
+    case("UI-012", "Select and render one exact complete Python replacement from a normally finished source-bound Assistant reply, refuse ineligible and duplicate selections, detect changed source and dismiss without mutation.",
+         assistant, all(assistant.get(key) is True for key in ("proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed", "source_unchanged", "saved_source_unchanged", "no_cad", "context_peer_verified")),
          "assistant-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
