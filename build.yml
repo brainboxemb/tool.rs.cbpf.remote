@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/83-i020a-qualified-image
+branch: issue/82-i029-project-explorer
 modules: [ci, build, verification]
-tasks: [build, test]
-platforms: [linux]
+tasks: [build, test, transport, execution, cbpf-source, gui, control]
+platforms: [linux, windows]

@@ -1,11 +1,14 @@
 //! Connection controls and observed model results.
 
 use super::editor::{Editor, RunSource};
-use super::{diagnostics::{Dock, Tab}, theme};
+use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
 use eframe::egui;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy)]
+pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
 #[derive(Default)]
 pub(super) struct View {
@@ -18,6 +21,10 @@ pub(super) struct View {
     pub(super) editor: Editor,
     run_source: Option<RunSource>,
     pub(super) dock: Dock,
+    pub(super) explorer: ExplorerPane,
+    pub(super) project: ProjectPane,
+    #[cfg(not(windows))]
+    workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
     theme_ready: bool,
     pub(super) rendered_panels: u8,
@@ -82,6 +89,11 @@ impl View {
 
     pub(super) fn run_model(&mut self, client: &mut Client) {
         if client.state() != State::Connected { return; }
+        if let Err(error) = self.project_run_ready() {
+            self.message = error;
+            self.dock.record("Run", &self.message, true);
+            return;
+        }
         match self.editor.capture_run() {
             Ok((input, source)) => {
                 match client.submit(Command::RunModel(input)) {
@@ -204,23 +216,141 @@ impl View {
         else { self.dock.record(action, &self.editor.notice, true); }
     }
 
+    fn project_descriptor(&self) -> Result<Option<PathBuf>, String> {
+        let Some(source) = self.editor.identity() else { return Ok(None); };
+        crate::project::associated(source, self.explorer.root())
+    }
+
+    pub(super) fn project_run_ready(&self) -> Result<(), String> {
+        let Some(path) = self.project_descriptor()? else { return Ok(()); };
+        if self.project.path() == Some(path.as_path()) && self.project.dirty() {
+            return Err("Save or revert the project settings before Run".into());
+        }
+        let project = crate::project::Project::load(&path)?;
+        if !project.settings.import_paths.is_empty() {
+            return Err("Project import execution is not yet supported; no model was run".into());
+        }
+        let source = self.editor.identity().ok_or("Project entry has no saved source identity")?;
+        if project.entry()?.as_path() != source { return Err("Select the project entry script before Run".into()); }
+        Ok(())
+    }
+
+    fn workspace_feedback(&mut self, action: &str, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.dock.record(action, "Completed", false),
+            Err(error) => self.dock.record(action, &error, true),
+        }
+    }
+
+    pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
+        let result = match dialog {
+            WorkspaceDialog::Folder => self.explorer.start(path, ctx),
+            WorkspaceDialog::Project => self.project.open(path, true, ctx),
+            WorkspaceDialog::ImportFolder(index) => self.project.set_folder(index, &path),
+        };
+        if let Err(error) = result { self.dock.record("Workspace", &error, true); }
+    }
+
+    fn workspace_dialog(&mut self, dialog: WorkspaceDialog, ctx: &egui::Context) {
+        #[cfg(windows)]
+        {
+            let selected = match dialog {
+                WorkspaceDialog::Project => super::windows::choose_project().map(|path| path.map(PathBuf::from)),
+                _ => super::windows::choose_folder(),
+            };
+            match selected {
+                Ok(Some(path)) => self.workspace_path(dialog, path, ctx),
+                Ok(None) => {},
+                Err(error) => self.dock.record("Workspace dialog", &error, true),
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = ctx;
+            self.workspace_prompt = Some((dialog, String::new()));
+        }
+    }
+
+    fn create_project(&mut self, ctx: &egui::Context) {
+        let result = if self.editor.path().is_empty() { Err("Save the Python file before creating a project".into()) }
+        else { self.project.create(PathBuf::from(self.editor.path()), ctx) };
+        if let Err(error) = result { self.dock.record("Create project", &error, true); }
+    }
+
+    fn open_project_settings(&mut self, ctx: &egui::Context) {
+        let result = match self.project_descriptor() {
+            Ok(Some(path)) => self.project.open(path, false, ctx),
+            Ok(None) => Err("No proj.yml associated with the selected source".into()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result { self.dock.record("Project settings", &error, true); }
+    }
+
+    fn poll_workspace(&mut self, ctx: &egui::Context) {
+        if let Some(result) = self.explorer.poll() { self.workspace_feedback("Explorer scan", result); }
+        if let Some(result) = self.project.poll() {
+            match result {
+                Ok(entry) => {
+                    self.dock.record("Project", "Descriptor loaded or saved", false);
+                    if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
+                        if !self.explorer.busy() {
+                            let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
+                            let result = self.explorer.start(root, ctx);
+                            if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
+                        }
+                    }
+                    if !self.close_prompt && !self.close_approved {
+                        if let Some(path) = entry {
+                            if let Some(path) = path.to_str() { self.use_path(false, path); }
+                            else { self.dock.record("Open project entry", "Non-UTF-8 path", true); }
+                        }
+                    }
+                }
+                Err(error) => self.dock.record("Project", &error, true),
+            }
+        }
+    }
+
+    pub(super) fn explorer_action(&mut self, action: ExplorerAction, ctx: &egui::Context) {
+        match action {
+            ExplorerAction::OpenFolder => self.workspace_dialog(WorkspaceDialog::Folder, ctx),
+            ExplorerAction::Refresh => {
+                if let Some(root) = self.explorer.root().map(Path::to_owned) {
+                    let result = self.explorer.start(root, ctx);
+                    if let Err(error) = result { self.dock.record("Explorer refresh", &error, true); }
+                }
+            }
+            ExplorerAction::OpenSource(path) => {
+                match self.explorer.source_path(&path).and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 source path".into())) {
+                    Ok(path) => self.use_path(false, &path),
+                    Err(error) => self.dock.record("Open source", &error, true),
+                }
+            }
+            ExplorerAction::OpenProject(path) => {
+                let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, false, ctx));
+                if let Err(error) = result { self.dock.record("Open project", &error, true); }
+            }
+        }
+    }
+
     fn modal_open(&self) -> bool {
         #[cfg(not(windows))]
-        if self.path_prompt.is_some() { return true; }
+        if self.path_prompt.is_some() || self.workspace_prompt.is_some() { return true; }
         self.close_prompt || self.settings_open
     }
 
     fn can_edit(&self, client: &Client) -> bool {
-        !self.modal_open() && !client.pending()
+        !self.modal_open() && !client.pending() && !self.project.busy()
     }
 
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
         let ctx = root.ctx().clone();
+        self.poll_workspace(&ctx);
         if !self.theme_ready { theme::apply(&ctx, self.dark); self.theme_ready = true; }
         self.rendered_themes |= if ctx.global_style().visuals.dark_mode { 2 } else { 1 };
         if let Some(trace) = client.trace().snapshot() { self.dock.trace = trace; }
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
-            && (self.editor.any_dirty() || client.pending()) {
+            && (self.editor.any_dirty() || self.project.dirty() || self.project.busy() || client.pending()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_prompt = true;
         }
@@ -243,6 +373,9 @@ impl View {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
                         if ui.button("New     Ctrl+N").clicked() { ui.close(); self.new_file(); }
                         if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
+                        if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
+                        if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
+                        if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
                         if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
                         if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
@@ -261,6 +394,8 @@ impl View {
                     }
                 });
                 ui.menu_button("View", |ui| {
+                    if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
+                    if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
                     }
@@ -326,6 +461,9 @@ impl View {
                 });
             });
         });
+        let active = self.editor.identity().map(Path::to_owned);
+        let can_edit = self.can_edit(client);
+        if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) { self.explorer_action(action, &ctx); }
         let expanded = self.dock.expanded;
         let panel = egui::Panel::bottom("diagnostics").resizable(expanded);
         let panel = if expanded { panel.default_size(180.0) } else { panel.exact_size(38.0) };
@@ -378,6 +516,25 @@ impl View {
             ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui));
         });
 
+        let project_enabled = self.can_edit(client);
+        match self.project.draw(&ctx, project_enabled) {
+            Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
+            Ok(None) => {},
+            Err(error) => self.dock.record("Project settings", &error, true),
+        }
+        #[cfg(not(windows))]
+        if let Some((dialog, mut path)) = self.workspace_prompt.take() {
+            let mut open = true;
+            let mut accepted = false;
+            egui::Window::new("Select workspace path").id(egui::Id::new("workspace-path-dialog"))
+                .open(&mut open).collapsible(false).show(&ctx, |ui| {
+                    ui.label(match dialog { WorkspaceDialog::Project => "Enter the full proj.yml filename", _ => "Enter the folder path" });
+                    ui.text_edit_singleline(&mut path);
+                    accepted = ui.add_enabled(!client.pending() && !self.close_prompt && !path.trim().is_empty(), egui::Button::new("Open")).clicked();
+                });
+            if accepted { self.workspace_path(dialog, PathBuf::from(path), &ctx); }
+            else if open { self.workspace_prompt = Some((dialog, path)); }
+        }
         if self.settings_open {
             let mut open = true;
             egui::Window::new("Connection settings").id(egui::Id::new("remote-settings"))
@@ -411,11 +568,11 @@ impl View {
         if self.close_prompt {
             egui::Window::new("Close CBPF Remote?").collapsible(false).resizable(false)
                 .show(&ctx, |ui| {
-                    if client.pending() {
-                        ui.label("A CAD operation is running. Wait for it to finish before closing.");
+                    if client.pending() || self.project.busy() {
+                        ui.label("An operation is running. Wait for it to finish before closing.");
                     } else {
-                        let dirty = self.editor.any_dirty();
-                        ui.label(if dirty { "One or more source tabs contain unsaved changes." } else { "The CAD operation has finished." });
+                        let dirty = self.editor.any_dirty() || self.project.dirty();
+                        ui.label(if dirty { "One or more source tabs or project settings contain unsaved changes." } else { "The CAD operation has finished." });
                         if ui.button(if dirty { "Discard and close" } else { "Close" }).clicked() {
                             self.close_approved = true;
                             self.close_prompt = false;

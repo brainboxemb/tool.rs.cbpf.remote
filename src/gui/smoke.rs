@@ -1,6 +1,7 @@
 //! Automated checks exercise the same View actions as ordinary users.
 
-use super::{view::View, diagnostics::Tab};
+use super::{view::{View, WorkspaceDialog}, diagnostics::Tab, explorer::Action as ExplorerAction};
+use std::path::PathBuf;
 use crate::connection::{Client, Command, State};
 use crate::model_run::{ModelInput, ModelSource};
 use eframe::egui;
@@ -25,10 +26,11 @@ pub enum Mode {
     Normal,
     ConnectionSmoke,
     ModelSmoke { input: ModelInput },
+    ProjectSmoke { root: PathBuf },
 }
 
 #[derive(Clone, Copy)]
-enum Kind { Connection, Model }
+enum Kind { Connection, Model, Project }
 
 pub(super) struct Smoke {
     kind: Kind,
@@ -37,12 +39,14 @@ pub(super) struct Smoke {
     completed: Rc<Cell<bool>>,
     external_clipboard: bool,
     last_frame: Option<u64>,
+    project_root: Option<PathBuf>,
 }
 
 impl Smoke {
     pub(super) fn prepare(
         mode: Mode, view: &mut View, completed: Rc<Cell<bool>>,
     ) -> Result<Option<Self>, String> {
+        let mut project_root = None;
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
@@ -50,6 +54,11 @@ impl Smoke {
                 view.port = "1".into();
                 view.token_file = std::env::temp_dir().to_string_lossy().into_owned();
                 Kind::Connection
+            }
+            Mode::ProjectSmoke { root } => {
+                project_root = Some(root.canonicalize().map_err(|error| error.to_string())?);
+                view.editor.set_text("# unsaved first tab".into());
+                Kind::Project
             }
             Mode::ModelSmoke { input } => {
                 // Use the ordinary automatic discovery path and bundled runtime.
@@ -68,7 +77,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -78,7 +87,7 @@ impl Smoke {
         if self.last_frame == Some(frame) { return; }
         self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45, Kind::Project => 20 };
         if elapsed >= Duration::from_secs(limit) {
             eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
                 self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
@@ -145,6 +154,77 @@ impl Smoke {
                     println!("GUI smoke passed");
                     println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard,"palettes":{"light":view.observed_palettes[0],"dark":view.observed_palettes[1]}}));
                     self.completed.set(true);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            Kind::Project => {
+                let root = self.project_root.as_ref().unwrap();
+                let result: Result<(), String> = (|| {
+                    match self.phase {
+                        0 => { view.workspace_path(WorkspaceDialog::Folder, root.clone(), ctx); self.phase = 1; }
+                        1 if !view.explorer.busy() && view.explorer.root() == Some(root.as_path()) => {
+                            if !view.explorer.contains_entry(&root.join("model.py"))
+                                || !view.explorer.contains_entry(&root.join("helpers/helper.py"))
+                                || !view.explorer.contains_entry(&root.join("proj.yml")) {
+                                return Err("Explorer inventory is missing fixture entries".into());
+                            }
+                            view.explorer_action(ExplorerAction::OpenSource(root.join("model.py")), ctx);
+                            if view.editor.tab_count() != 2 || view.editor.identity() != Some(root.join("model.py").as_path()) {
+                                return Err("Explorer did not open the model in a new tab".into());
+                            }
+                            view.editor.set_text("# unsaved model edit".into());
+                            self.phase = 2;
+                        }
+                        2 => { view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx); self.phase = 3; }
+                        3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                            view.project.set_folder(None, &root.join("helpers"))?;
+                            if !view.project.dirty() { return Err("Project draft was not changed".into()); }
+                            view.project.save(ctx)?;
+                            self.phase = 4;
+                        }
+                        4 if !view.project.busy() && !view.project.dirty() && !view.explorer.busy() => {
+                            if !view.project_run_ready().is_err_and(|error| error.contains("Project import execution")) {
+                                return Err("Project Run was not refused for configured import paths".into());
+                            }
+                            view.explorer_action(ExplorerAction::OpenSource(root.join("helpers/helper.py")), ctx);
+                            if view.editor.tab_count() != 3 || !view.editor.contains_dirty_source("# unsaved first tab")
+                                || !view.editor.contains_dirty_source("# unsaved model edit") {
+                                return Err("Explorer lost an independent dirty source".into());
+                            }
+                            let marker = root.join("refresh-marker.txt");
+                            if view.explorer.contains_entry(&marker) {
+                                return Err("Refresh marker already in inventory".into());
+                            }
+                            std::fs::OpenOptions::new().write(true).create_new(true).open(&marker)
+                                .map_err(|error| error.to_string())?;
+                            view.explorer_action(ExplorerAction::Refresh, ctx);
+                            self.phase = 5;
+                        }
+                        5 if !view.explorer.busy() => {
+                            if !view.explorer.contains_entry(&root.join("refresh-marker.txt")) {
+                                return Err("Explicit refresh did not show the new file".into());
+                            }
+                            view.workspace_path(WorkspaceDialog::Folder, root.join("missing"), ctx);
+                            self.phase = 6;
+                        }
+                        6 if !view.explorer.busy() => {
+                            if view.explorer.root() != Some(root.as_path())
+                                || !view.explorer.contains_entry(&root.join("refresh-marker.txt"))
+                                || !view.dock.problem_text().contains("Explorer scan") {
+                                return Err("Failed scan did not preserve the inventory and report a problem".into());
+                            }
+                            println!("{}", json!({"source_tabs":view.editor.tab_count(),
+                                "dirty_tabs":view.editor.dirty_count(),"project_saved":true,
+                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
+                            self.completed.set(true);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    eprintln!("Project GUI smoke: {error}");
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
