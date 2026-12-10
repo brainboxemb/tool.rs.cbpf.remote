@@ -228,7 +228,7 @@ impl Smoke {
                         ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
                         return Err("Assistant changed an unrelated source tab".into());
                     }
-                    if self.phase<=17&&(client.state()!=State::Disconnected||client.pending()
+                    if (!self.assistant_model||self.phase<=17)&&(client.state()!=State::Disconnected||client.pending()
                         ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
                         return Err("Assistant changed model or CAD state".into());
                     }
@@ -276,7 +276,7 @@ impl Smoke {
                             view.assistant.capture_source(&view.editor)?;
                             view.assistant.set_prompt("context question");
                             view.editor.set_text("Changed after capture".into());
-                            let rejected=view.assistant.submit_current_prompt(&view.editor);
+                            let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
                             view.editor.set_text(ASSISTANT_SOURCE.into());
                             if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context(){
                                 return Err("Stale source context was not rejected and retained".into());
@@ -294,7 +294,7 @@ impl Smoke {
                             let expected:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(root.join("peer.context"))
                                 .map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
                             if actual!=expected{return Err("Context preview differs from the independent expected payload".into());}
-                            view.assistant.submit_current_prompt(&view.editor)?;
+                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
                             self.phase=10;
                         }
                         10 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==3)
@@ -355,7 +355,7 @@ impl Smoke {
                         13 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
                             view.assistant.capture_source(&view.editor)?;
                             view.assistant.set_prompt("cancel context");
-                            view.assistant.submit_current_prompt(&view.editor)?;
+                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
                             self.phase=14;
                         }
                         14 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==4
@@ -363,11 +363,60 @@ impl Smoke {
                             view.assistant.submit(Acp::Cancel)?;self.phase=15;
                         }
                         15 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==4)
-                            &&root.join("peer.complete").is_file()=>{
+                            &&root.join("peer.context_cancelled").is_file()=>{
                             let turn=snapshot.turns.last().ok_or("Cancelled context turn missing")?;
                             if !turn.completion.as_ref().is_some_and(|c|c.locally_cancelled&&c.stop_reason=="end_turn"&&!c.normal())
                                 ||view.assistant.has_context()||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok(){
                                 return Err("Locally cancelled context became an eligible proposal".into());
+                            }
+                            if self.assistant_model{
+                                view.assistant.disconnect();self.phase=16;
+                            }else{
+                                // Test-only retained failure records; no actual CAD is connected here.
+                                let source=Rc::new(view.editor.capture_source());
+                                let kind=super::history::Kind::Run;
+                                view.history.start(101,source.clone(),kind,Default::default());
+                                view.history.fail(101,"Unselected failure");
+                                view.history.start(102,source.clone(),kind,Default::default());
+                                view.history.fail(102,"Synthetic failure: café");
+                                view.history.start(103,source,kind,Default::default());
+                                if view.add_run_result_to_assistant(103).is_ok(){
+                                    return Err("Pending result was accepted".into());
+                                }
+                                view.history.select(view.editor.active_id(),Some(102));
+                                view.dock.select(Tab::Runs);
+                                view.assistant.set_prompt("Explain failed run");
+                                self.phase=21;
+                            }
+                        }
+                        21 if view.history_rendered==Some(102)&&rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
+                            view.add_run_result_to_assistant(102)?;
+                            view.editor.set_text("Changed after result selection".into());
+                            let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
+                            view.editor.set_text(PROPOSAL_A.into());
+                            if !rejected.is_err_and(|e|e.contains("Selected Run result no longer matches"))||!view.assistant.has_context(){
+                                return Err("Stale retained result was not rejected and preserved".into());
+                            }
+                            self.phase=22;
+                        }
+                        22 if view.assistant.rendered_prompt().is_some()=>{
+                            let preview=view.assistant.rendered_prompt().unwrap().strip_prefix("CBPF context (JSON):\n")
+                                .ok_or("Run context preview prefix missing")?;
+                            let actual:serde_json::Value=serde_json::from_str(preview).map_err(|e|e.to_string())?;
+                            let expected:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(root.join("peer.run_context"))
+                                .map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+                            if actual!=expected{return Err("Run context preview differs from expected selection".into());}
+                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
+                            self.phase=23;
+                        }
+                        23 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==5)
+                            &&root.join("peer.run_context_verified").is_file()&&root.join("peer.complete").is_file()=>{
+                            let turn=snapshot.turns.last().ok_or("Run context turn missing")?;
+                            if view.assistant.has_context()||!turn.events.contains(&Event::Text("Run context received".into()))
+                                ||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok()
+                                ||view.history.records(view.editor.active_id()).count()!=3
+                                ||view.history.selected(view.editor.active_id()).map(|r|r.id)!=Some(102){
+                                return Err("Run context changed retained history or remained attached".into());
                             }
                             view.assistant.disconnect();self.phase=16;
                         }
@@ -439,7 +488,9 @@ impl Smoke {
                                 "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true,
                                 "proposal_applied":true,"approval_stale_refused":true,"approval_wrong_id_refused":true,
                                 "approval_replay_refused":true,"background_source_preserved":true,"cancelled_context_refused":true,
-                                "approval_modal_refused":true,"approval_parameter_draft_refused":true}));
+                                "approval_modal_refused":true,"approval_parameter_draft_refused":true,
+                                "run_result_selected":true,"run_result_pending_refused":true,"run_result_stale_refused":true,
+                                "run_result_preview_verified":true,"run_result_cleared":true,"run_history_unchanged":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

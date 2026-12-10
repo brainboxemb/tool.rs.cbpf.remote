@@ -9,7 +9,7 @@ mod transcript;
 
 use crate::assistant::{connection::{self, Launch, Command, Snapshot}, discovery::{self,Candidate}};
 use eframe::egui;
-use super::editor::{Editor,RunSource};
+use super::{editor::{Editor,RunSource},history::History};
 use std::path::PathBuf;
 use std::sync::{Arc,mpsc::{self,Receiver,TryRecvError}};
 
@@ -56,9 +56,13 @@ impl Setup {
         let result=if self.open{self.chat.add_reference(id)}else{Err("Assistant is closed".into())};
         self.message=result.as_ref().err().cloned();result
     }
+    pub(super) fn add_run_result(&mut self,history:&History,editor:&Editor,id:u64)->Result<(),String>{
+        let result=if self.open{self.chat.add_run_result(history,editor,id)}else{Err("Assistant is closed".into())};
+        self.message=result.as_ref().err().cloned();result
+    }
     pub(super) fn capture_source(&mut self,editor:&Editor)->Result<(),String>{self.chat.capture_source(editor)}
     pub(super) fn set_prompt(&mut self,text:&str){self.chat.set_prompt(text);}
-    pub(super) fn submit_current_prompt(&mut self,editor:&Editor)->Result<(),String>{self.chat.submit_current_prompt(editor)}
+    pub(super) fn submit_current_prompt(&mut self,editor:&Editor,history:&History)->Result<(),String>{self.chat.submit_current_prompt(editor,history)}
     pub(super) fn rendered_prompt(&self)->Option<&str>{self.chat.rendered_prompt.as_deref()}
     pub(super) fn has_context(&self)->bool{self.chat.has_context()}
     pub(super) fn select_proposal(&mut self,editor:&Editor,id:u64,section:usize)->Result<(),String>{self.chat.select_proposal(editor,id,section)}
@@ -124,7 +128,7 @@ impl Setup {
             }
         }
     }
-    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,editor:&Editor,can_edit:bool)->Option<u64>{
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,editor:&Editor,history:&History,can_edit:bool)->Option<u64>{
         let mut approval=None;
         self.poll();
         self.chat.repaint(ctx);
@@ -136,18 +140,18 @@ impl Setup {
                 egui::ViewportBuilder::default().with_title("CBPF Assistant").with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
                 |ui,_|{
                     if ui.input(|input|input.viewport().close_requested()){self.close();return;}
-                    approval=self.body(ui,true,editor,can_edit);
+                    approval=self.body(ui,true,editor,history,can_edit);
                 });
         }else{
             let available=root.available_width();
             if available<600.0&&!ctx.embed_viewports(){self.native=true;ctx.request_repaint();return None;}
             let max=(available-300.0).max(180.0);
             egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
-                .size_range(180.0..=max).show(root,|ui|{approval=self.body(ui,false,editor,can_edit);});
+                .size_range(180.0..=max).show(root,|ui|{approval=self.body(ui,false,editor,history,can_edit);});
         }
         approval
     }
-    fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor,can_edit:bool)->Option<u64>{
+    fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor,history:&History,can_edit:bool)->Option<u64>{
         ui.horizontal(|ui|{
             ui.strong("Assistant");
             if ui.button("Close").clicked(){self.close();}
@@ -207,7 +211,7 @@ impl Setup {
         }
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());
-        let (snap,approval)=self.chat.show(ui,editor,can_edit);
+        let (snap,approval)=self.chat.show(ui,editor,history,can_edit);
         self.rendered=Some((snap,self.chat.can_submit()));
         approval
     }

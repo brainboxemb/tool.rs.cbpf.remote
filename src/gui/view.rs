@@ -510,6 +510,11 @@ impl View {
     }
 
     #[cfg(any(target_os="linux",windows))]
+    pub(super) fn add_run_result_to_assistant(&mut self,id:u64)->Result<(),String>{
+        self.assistant.add_run_result(&self.history,&self.editor,id)
+    }
+
+    #[cfg(any(target_os="linux",windows))]
     pub(super) fn apply_assistant_proposal(&mut self, client: &Client, ctx: &egui::Context, id: u64) -> Result<(), String> {
         if !self.can_edit(client) || self.close_approved {
             return Err("Finish the pending workbench action before applying source.".into());
@@ -694,8 +699,17 @@ impl View {
             if !expanded || !self.dock.expanded { self.rendered_collapsed = true; return; }
             if !matches!(self.dock.selected, Tab::Parameters | Tab::Runs) { self.rendered_panels |= 1 << (self.dock.selected as u8); }
             if self.dock.selected == Tab::Runs {
-                self.history_rendered = egui::ScrollArea::both().id_salt("run-history-scroll").show(ui, |ui|
-                    self.history.draw(ui, &self.editor, &self.dock.trace)).inner;
+                #[cfg(any(target_os="linux",windows))]
+                let assistant_ready=self.assistant.context_ready();
+                #[cfg(not(any(target_os="linux",windows)))]
+                let assistant_ready=false;
+                let (rendered,attachment)=egui::ScrollArea::both().id_salt("run-history-scroll").show(ui, |ui|
+                    self.history.draw(ui,&self.editor,&self.dock.trace,assistant_ready)).inner;
+                self.history_rendered=rendered;
+                #[cfg(any(target_os="linux",windows))]
+                if let Some(id)=attachment{
+                    if let Err(error)=self.add_run_result_to_assistant(id){self.dock.record("Assistant Run result",&error,true);}
+                }
                 return;
             }
             if self.dock.selected == Tab::Parameters {
@@ -759,7 +773,7 @@ impl View {
             });
         }
         #[cfg(any(target_os="linux",windows))]
-        let approval={let can_edit=self.can_edit(client)&&!self.close_approved;self.assistant.show(root,&ctx,&self.editor,can_edit)};
+        let approval={let can_edit=self.can_edit(client)&&!self.close_approved;self.assistant.show(root,&ctx,&self.editor,&self.history,can_edit)};
         let mut tab_close = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {

@@ -130,7 +130,7 @@ class ReportTests(unittest.TestCase):
                                                "reference_verified":True,"reference_operation":"primitives3d.box",
                                                "reference_signature":"Box(length, width, height, *, anchor=Anchor.CENTER, name=None)",
                                                "reference_source_unchanged":True,"reference_no_cad":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
-            write("assistant-check.json", {key:True for key in ("explicit_connect","configuration_confirmed","stream_rendered","permission_denial_rendered","cancel_drained","disconnected","panel_closed","source_unchanged","no_cad","peer_verified","oversize_refused","stale_context_refused","context_preview_verified","context_peer_verified","context_cleared","saved_source_unchanged","proposal_reviewed","proposal_alternate_selected","proposal_stale_detected","proposal_ineligible_refused","proposal_overwrite_refused","proposal_dismissed","proposal_applied","approval_stale_refused","approval_wrong_id_refused","approval_replay_refused","background_source_preserved","cancelled_context_refused","approval_modal_refused","approval_parameter_draft_refused")})
+            write("assistant-check.json", {key:True for key in ("explicit_connect","configuration_confirmed","stream_rendered","permission_denial_rendered","cancel_drained","disconnected","panel_closed","source_unchanged","no_cad","peer_verified","oversize_refused","stale_context_refused","context_preview_verified","context_peer_verified","context_cleared","saved_source_unchanged","proposal_reviewed","proposal_alternate_selected","proposal_stale_detected","proposal_ineligible_refused","proposal_overwrite_refused","proposal_dismissed","proposal_applied","approval_stale_refused","approval_wrong_id_refused","approval_replay_refused","background_source_preserved","cancelled_context_refused","approval_modal_refused","approval_parameter_draft_refused","run_result_selected","run_result_pending_refused","run_result_stale_refused","run_result_preview_verified","run_result_cleared","run_history_unchanged","run_result_peer_verified")})
             reviewed = model(6, [-.5,-1,-1.5], [.5,1,1.5])
             reviewed.update({key:True for key in ("assistant_disconnected","no_cad_before_connect","pre_run_read_only",
                             "history_source_matches","background_source_preserved","exact_inventory_verified","peer_verified")})
@@ -151,7 +151,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 39)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 40)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
@@ -182,6 +182,12 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-015"), "FAIL")
             reviewed["measurement"]["bodies"][0]["volume_mm3"] = 6
             write("reviewed-model-check.json", reviewed)
+
+            assistant["run_result_peer_verified"] = False
+            write("assistant-check.json", assistant)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-016"), "FAIL")
+            assistant["run_result_peer_verified"] = True
+            write("assistant-check.json", assistant)
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))

@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-016":
+        return "I039"
     if identifier in ("UI-014", "UI-015"):
         return "I038"
     if identifier == "UI-013":
@@ -348,6 +350,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and {"inspect.measure","document.activate"} <= set(reviewed_operations)
          and geometry_matches(reviewed, 6, [-.5,-1,-1.5], [.5,1,1.5], .001,.001),
          "reviewed-model-check.json", "control")
+    case("UI-016", "Explicitly selected retained failed Run context matches the independent peer payload, pending/stale results are refused, accepted selection clears without changing editor, history, saved file or CAD.",
+         assistant, all(assistant.get(key) is True for key in ("run_result_selected", "run_result_pending_refused", "run_result_stale_refused", "run_result_preview_verified", "run_result_cleared", "run_history_unchanged", "run_result_peer_verified", "saved_source_unchanged", "no_cad", "background_source_preserved")),
+         "assistant-check.json", "gui")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
