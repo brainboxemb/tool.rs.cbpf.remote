@@ -178,12 +178,20 @@ mod tests {
         editor.set_text("changed".into());
         assert!(proposals.take_approved(&snapshot, &editor, id).is_err());
         editor.set_text("original".into());
-        let (source, replacement) = proposals.take_approved(&snapshot, &editor, id).unwrap();
+        assert!(proposals.take_approved(&snapshot, &editor, id).is_err());
+        proposals.dismiss();
+        assert!(proposals.select(&snapshot, &editor, 3, 0).is_err());
+        let snapshot = ready(vec![turn(4, "```py\nreplacement\n```", "end_turn", false)]);
+        proposals.bind(4, editor.capture_source(), &snapshot);
+        proposals.select(&snapshot, &editor, 4, 0).unwrap();
+        let fresh_id = proposals.review(&editor).unwrap().approval_id;
+        assert_ne!(fresh_id, id);
+        let (source, replacement) = proposals.take_approved(&snapshot, &editor, fresh_id).unwrap();
         assert!(editor.matches_run(&source));
         assert_eq!(replacement, "replacement\n");
         assert_eq!(editor.text(), "original");
-        assert!(proposals.take_approved(&snapshot, &editor, id).is_err());
-        assert!(proposals.select(&snapshot, &editor, 3, 0).is_err());
+        assert!(proposals.take_approved(&snapshot, &editor, fresh_id).is_err());
+        assert!(proposals.select(&snapshot, &editor, 4, 0).is_err());
     }
 
     #[test]
@@ -204,7 +212,10 @@ mod tests {
         proposals.dismiss();
         assert!(proposals.select(&snapshot, &editor, 3, 0).is_err());
         editor.set_text("source".into());
-        proposals.select(&snapshot, &editor, 3, 0).unwrap();
+        assert!(proposals.select(&snapshot, &editor, 3, 0).is_err());
+        let snapshot = ready(vec![turn(4, "```py\nreplacement\n```", "end_turn", false)]);
+        proposals.bind(4, editor.capture_source(), &snapshot);
+        proposals.select(&snapshot, &editor, 4, 0).unwrap();
         editor.close_tab(original, true).unwrap();
         assert!(!proposals.review(&editor).unwrap().current);
         proposals.reconcile(&ready(vec![]));
