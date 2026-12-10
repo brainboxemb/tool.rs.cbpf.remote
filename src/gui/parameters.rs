@@ -10,17 +10,19 @@ pub(super) struct Filter {
 }
 
 pub(super) fn draw(ui: &mut egui::Ui, snapshot: &Snapshot, draft: &mut Draft,
-                   filter: &mut Filter, enabled: bool) -> usize {
+                   filter: &mut Filter, enabled: bool, busy: bool) -> (usize, bool) {
     ui.label(format!("Observed document {} · revision {}", snapshot.document_id, snapshot.revision));
     if !enabled { ui.label("Source or connection changed; Run again before editing."); }
+    let mut apply = false;
     ui.horizontal_wrapped(|ui| {
         let named = snapshot.rows.iter().filter(|r| r.named).count();
         ui.selectable_value(&mut filter.dimensions, false, format!("Named ({named})"));
         ui.selectable_value(&mut filter.dimensions, true, format!("Dimensions ({})", snapshot.rows.len()-named));
         ui.checkbox(&mut filter.favorites, "Key");
         ui.add(egui::TextEdit::singleline(&mut filter.search).hint_text("Filter").desired_width(120.0));
-        if ui.add_enabled(draft.dirty(), egui::Button::new("Revert pending")).clicked() { draft.revert(); }
-        ui.label("Local draft only — Apply not available yet.");
+        apply = ui.add_enabled(enabled && draft.dirty(), egui::Button::new("Apply to new CAD tab")).clicked();
+        if ui.add_enabled(!busy && draft.dirty(), egui::Button::new("Revert pending")).clicked() { draft.revert(); }
+        ui.label("Apply leaves the Python source and earlier CAD tabs unchanged.");
     });
     let query = filter.search.trim().to_lowercase();
     let mut rendered = 0;
@@ -51,5 +53,5 @@ pub(super) fn draw(ui: &mut egui::Ui, snapshot: &Snapshot, draft: &mut Draft,
         }
     });
     if rendered == 0 { ui.label("No matching parameters."); }
-    rendered
+    (rendered, apply)
 }
