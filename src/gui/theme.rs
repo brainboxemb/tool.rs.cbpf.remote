@@ -38,8 +38,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
 }
 
 // Shared neutral chrome; ordinary controls keep native focus/hover behavior.
-pub(super) fn secondary_button<'a>(text:impl Into<egui::WidgetText>)->egui::Button<'a>{
-    egui::Button::new(text.into()).frame_when_inactive(false)
+pub(super) fn secondary_button<'a>(text:impl egui::IntoAtoms<'a>)->egui::Button<'a>{
+    egui::Button::new(text).frame_when_inactive(false)
 }
 
 pub fn run_colors(dark: bool) -> (Color32, Color32) {

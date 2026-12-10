@@ -16,3 +16,5 @@ Keep ordinary native egui controls and both approved semantic palettes. Give sec
 - Inspect actual dark and light rendered workbench screenshots, including the disconnected toolbar. Manual physical desktop acceptance is separate.
 
 No new dependencies, palette changes or build infrastructure. Reference: I049 and the previous Remote; Lapce flat toolbar interaction.
+
+Review of egui 0.37 TextEditState confirms undoer() clones the complete history. Keep Undo and Redo in the Edit menu and existing keyboard path instead of polling history on every toolbar frame. The first proposed toolbar duplication was removed before qualification; no additional history cache or state owner.

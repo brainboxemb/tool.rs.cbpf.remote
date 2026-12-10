@@ -658,11 +658,6 @@ impl View {
                     if ui.add(theme::secondary_button("New")).on_hover_text("New source (Ctrl+N)").clicked(){self.new_file();}
                     if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked(){self.file_action(false);}
                     if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked(){self.save();}
-                    ui.separator();
-                    for (label,hint,redo) in [("Undo","Undo (Ctrl+Z)",false),("Redo","Redo (Ctrl+Y)",true)]{
-                        if ui.add_enabled(self.editor.history_available(&ctx,redo),theme::secondary_button(label))
-                            .on_hover_text(hint).clicked(){self.editor.history_action(&ctx,redo);}
-                    }
                 });
                 ui.separator();
                 let state=client.state();
