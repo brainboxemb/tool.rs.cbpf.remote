@@ -6,6 +6,31 @@ use eframe::egui;
 impl Editor {
     pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.active_id())) }
 
+    pub(super) fn history_available(&self,ctx:&egui::Context,redo:bool)->bool {
+        let Some(state)=egui::TextEdit::load_state(ctx,self.widget_id()) else{return false;};
+        let Some(cursor)=state.cursor.char_range() else{return false;};
+        let current=(cursor,self.text().to_owned());
+        let undo=state.undoer();
+        if redo{undo.has_redo(&current)}else{undo.has_undo(&current)}
+    }
+
+    pub(super) fn history_action(&mut self,ctx:&egui::Context,redo:bool) {
+        let id=self.widget_id();
+        let Some(mut state)=egui::TextEdit::load_state(ctx,id) else{return;};
+        let Some(cursor)=state.cursor.char_range() else{return;};
+        let current=(cursor,self.text().to_owned());
+        let mut undo=state.undoer();
+        let next=(if redo{undo.redo(&current)}else{undo.undo(&current)}).cloned();
+        if let Some((selection,text))=next{
+            self.set_text(text);
+            state.cursor.set_char_range(Some(selection));
+            state.set_undoer(undo);
+            state.store(ctx,id);
+            ctx.memory_mut(|m|m.request_focus(id));
+            ctx.request_repaint();
+        }
+    }
+
     /// One exact-source replacement, using the existing editor undoer.
     pub(super) fn replace_captured_source(&mut self, ctx: &egui::Context, capture: &RunSource,
                                          replacement: String) -> Result<(), String> {
@@ -55,7 +80,7 @@ impl Editor {
                                 .on_hover_text(tab.path()).clicked() {
                                 requested = Some(tab.id());
                             }
-                            if ui.small_button("×").on_hover_text("Close tab").clicked() {
+                            if ui.add(egui::Button::new("×").frame(false).min_size(egui::vec2(20.0,20.0))).on_hover_text("Close tab").clicked() {
                                 close_requested = Some(tab.id());
                             }
                         });
@@ -167,8 +192,10 @@ mod tests {
             ..Default::default()
         };
         draw(&mut editor, egui::RawInput::default());
-        draw(&mut editor, key(egui::Modifiers::COMMAND));
+        assert!(editor.history_available(&ctx,false));
+        editor.history_action(&ctx,false);
         assert_eq!(editor.text(), original);
+        assert!(editor.history_available(&ctx,true));
         assert!(!editor.matches_run(&capture), "Undo must not revive the original capture");
         let undone = editor.capture_source();
         assert!(editor.dirty());

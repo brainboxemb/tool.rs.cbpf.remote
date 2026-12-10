@@ -15,3 +15,7 @@ Expose Edit > Undo and Redo with standard shortcut labels and disabled state bas
 - Menu Redo after keyboard Undo; independent tab histories and new edit invalidates Redo.
 - Existing source editor, GUI, Assistant and real CAD checks on Linux and Windows.
 - Visual acceptance of toolbar and Edit menu in both themes; actual Windows screenshot required before visual acceptance is claimed.
+
+## Additional visual feedback
+
+Restore the previous Remote's visible two-line diagnostics grip, drag and double-click collapse/expand, with bounded height. Use a frameless close control on each editor tab, retaining its hit target and save guard. Actual visual acceptance is pending.

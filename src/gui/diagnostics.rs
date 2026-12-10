@@ -11,6 +11,7 @@ pub(super) enum Tab { Problems, #[default] Output, Communication, Parameters, Ru
 pub(super) struct Dock {
     pub(super) selected: Tab,
     pub(super) expanded: bool,
+    preferred_height: f32,
     pub(super) trace: TraceSnapshot,
     output: VecDeque<String>,
     problems: VecDeque<String>,
@@ -18,7 +19,7 @@ pub(super) struct Dock {
 
 impl Default for Dock {
     fn default() -> Self {
-        Self { selected: Tab::Output, expanded: true, trace: TraceSnapshot::default(),
+        Self { selected: Tab::Output, expanded: true, preferred_height: 180.0, trace: TraceSnapshot::default(),
             output: VecDeque::new(), problems: VecDeque::new() }
     }
 }
@@ -60,6 +61,28 @@ impl Dock {
         lines.extend(self.trace.rows.iter().map(|row| format!("{} | {} | {} | {} | {:.3}",
             row.action_id, row.request_id, row.operation, row.status.label(), row.elapsed.as_secs_f64()*1000.0)));
         lines.join("\n")
+    }
+
+    pub(super) fn height(&self,maximum:f32)->f32{
+        if self.expanded{self.preferred_height.clamp(155.0,maximum.max(155.0))}else{54.0}
+    }
+
+    // Visible resize grip from the previous Remote's workbench.
+    pub(super) fn grip(&mut self,ui:&mut egui::Ui,maximum:f32){
+        let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),12.0),egui::Sense::click_and_drag());
+        let response=response.on_hover_cursor(egui::CursorIcon::ResizeVertical)
+            .on_hover_text("Drag to resize; double-click to collapse or expand");
+        if response.double_clicked(){self.expanded=!self.expanded;ui.ctx().request_repaint();}
+        else if response.dragged(){
+            let delta=response.drag_delta().y;
+            if self.expanded{self.preferred_height=(self.height(maximum)-delta).clamp(155.0,maximum);}
+            else if delta < -3.0{self.expanded=true;}
+            ui.ctx().request_repaint();
+        }
+        let color=if response.hovered()||response.dragged(){ui.visuals().text_color()}else{ui.visuals().weak_text_color()};
+        for offset in [-2.0,2.0]{
+            ui.painter().line_segment([rect.center()+egui::vec2(-20.0,offset),rect.center()+egui::vec2(20.0,offset)],egui::Stroke::new(1.0,color));
+        }
     }
 
     pub(super) fn header(&mut self, ui: &mut egui::Ui) {
