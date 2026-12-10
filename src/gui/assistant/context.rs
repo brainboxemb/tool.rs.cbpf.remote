@@ -46,6 +46,11 @@ impl Draft {
 
     pub(super) fn remove_source(&mut self) { self.source = None; }
 
+    /// Move the local identity only after the composed prompt was accepted.
+    pub(super) fn take_source(&mut self) -> Option<RunSource> {
+        self.source.take().map(|source| source.capture)
+    }
+
     pub(super) fn add_reference(&mut self, id: &str) -> Result<(), String> {
         let catalog = Catalog::load()?;
         catalog.detail(id).ok_or("Unknown CBPF API entry")?;

@@ -37,6 +37,13 @@ pub struct Turn {
     pub finished:Option<Instant>,
     pub completion:Option<Completion>,
 }
+impl Turn {
+    pub fn answer_text(&self)->String {
+        self.events.iter().filter_map(|event|match event {
+            Event::Text(text)=>Some(text.as_str()), _=>None,
+        }).collect()
+    }
+}
 #[derive(Clone,Default)]
 pub struct Snapshot {
     pub phase:Phase,

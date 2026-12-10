@@ -2,6 +2,8 @@
 // Source: 6a236ac32bbc6cfce22b17c67fce7bf1191732b3; see LICENSES/forge-cad-remote-MIT.txt.
 mod chat;
 mod context;
+mod fences;
+mod proposal;
 mod transcript;
 
 use crate::assistant::{connection::{self, Launch, Command, Snapshot}, discovery::{self,Candidate}};
