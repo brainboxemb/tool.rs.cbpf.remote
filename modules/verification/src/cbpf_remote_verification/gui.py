@@ -140,7 +140,14 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         if ci and os.name != "nt":
             args = ["xvfb-run", "-a", *args]
         with (EVIDENCE / "assistant-out.txt").open("wb") as out, (EVIDENCE / "assistant-error.txt").open("wb") as err:
-            measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
+            try:
+                measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
+            finally:
+                # Preserve synthetic peer startup evidence before the temporary directory is removed.
+                for name in ("started", "launched", "complete", "failure"):
+                    marker = root / f"peer.{name}"
+                    if marker.is_file():
+                        shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
         assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
         keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
                 "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad")

@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import traceback
 
 
 def read():
@@ -35,6 +36,7 @@ def options(current):
 
 def main():
     path=Path(__file__).resolve()
+    path.with_suffix(".started").write_text("fixture entered",encoding="utf-8")
     marker=path.with_suffix(".expected_cwd")
     expected=Path(marker.read_text(encoding="utf-8")).resolve() if marker.exists() else path.parent
     assert Path.cwd().resolve()==expected
@@ -91,4 +93,9 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # Synthetic fixture only; never retain real agent stderr or payloads.
+        Path(__file__).with_suffix(".failure").write_text(traceback.format_exc(),encoding="utf-8")
+        raise
