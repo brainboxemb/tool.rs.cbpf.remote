@@ -25,7 +25,7 @@ pub struct ModelResult {
     pub elapsed: Duration,
 }
 
-use operations::validate_native;
+use operations::{observed_bodies, validate_native};
 
 pub fn execute(
     client: &mut Connection, input: ModelInput, stop: &AtomicBool,
@@ -35,6 +35,7 @@ pub fn execute(
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
+    let mut observed = Vec::new();
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
@@ -45,7 +46,7 @@ pub fn execute(
             if stop.load(Ordering::Acquire) {
                 return Err("Worker stopping".into());
             }
-            validate_native(name, params)?;
+            validate_native(name, params, &observed)?;
             let callback_deadline = deadline.min(Instant::now() + left);
             if target.is_none() {
                 target = Some(NewDocument::create(client, callback_deadline, stop)?);
@@ -55,6 +56,7 @@ pub fn execute(
             let response = command(client, name, params.clone(), Some(document), callback_deadline, stop, true)?;
             native_duration += clock.elapsed();
             native_calls += 1;
+            observed = observed_bodies(&response)?;
             Ok(response)
         },
     ).map_err(|error| {

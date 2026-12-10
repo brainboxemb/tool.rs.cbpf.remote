@@ -79,6 +79,8 @@ def main():
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
+                 "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
+                 "linked-booleans.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)

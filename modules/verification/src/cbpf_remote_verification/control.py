@@ -210,14 +210,20 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
         large.write_text("# " + "é🧰" * 8192 + "\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
         assert 32768 < large.stat().st_size < 128 * 1024
         cases = [
-            ("large_box", large, [-10, -15, -20], [10, 15, 20], 24000),
-            ("centered_box", centered, [-10, -15, -20], [10, 15, 20], 24000),
+            ("large_box", large, [-10, -15, -20], [10, 15, 20], 24000, 1),
+            ("centered_box", centered, [-10, -15, -20], [10, 15, 20], 24000, 1),
             ("absolute_sphere", cbpf_source / "examples/absolute_sphere/model.py",
-             [-5, -4, 0], [15, 16, 20], 4000 * math.pi / 3),
+             [-5, -4, 0], [15, 16, 20], 4000 * math.pi / 3, 1),
             ("cylinder_z", cbpf_source / "examples/cylinder_z/model.py",
-             [-5, -5, -10], [5, 5, 10], 500 * math.pi),
+             [-5, -5, -10], [5, 5, 10], 500 * math.pi, 1),
+            ("cut", cbpf_source / "examples/cut/model.py",
+             [-30, -20, -5], [30, 20, 5], 22000, 2),
+            ("join", cbpf_source / "examples/join/model.py",
+             [-10, -10, -2.5], [10, 10, 10.5], 3700, 2),
+            ("intersect", cbpf_source / "examples/intersect/model.py",
+             [-10, -5, -5], [10, 5, 5], 2000, 2),
         ]
-        for name, path, low, high, volume in cases:
+        for name, path, low, high, volume, calls in cases:
             inventory = execute("document.list", {})
             previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
                         for row in inventory["documents"]}
@@ -248,7 +254,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["min"], low, strict=True))
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["max"], high, strict=True))
             assert observed["design"]["backend"] == "solidcraft"
-            assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == 1
+            assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == calls
             for document, preserved in previous.items():
                 assert execute("inspect.measure", {}, document) == preserved
             execute("document.activate", {"document_id": original})
@@ -260,7 +266,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             results[name] = observed
             # Retain earlier successful cases even if a later case fails.
             (EVIDENCE / "primitive-check.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-            print("I018_PRIMITIVE_EVIDENCE", name, json.dumps(observed), flush=True)
+            print("MODEL_GEOMETRY_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
