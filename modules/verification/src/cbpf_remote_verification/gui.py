@@ -60,7 +60,7 @@ def prepare_gui(settings: dict, binary: Path, ci: bool):
             record("GUI setup", time.monotonic() - started)
         yield prepared
 
-def prepare_assistant_fixture(root: Path) -> bytes:
+def prepare_assistant_fixture(root: Path, run_context: bool = False) -> bytes:
     """Prepare a fresh deterministic peer and independent expected context.
 
     Used by the disconnected GUI check and the separately connected model check.
@@ -85,6 +85,11 @@ def prepare_assistant_fixture(root: Path) -> bytes:
                 "cbpf_reference": {"revision": provenance["source_sha"],
                                    "entries": [public_box]}}
     (root / "peer.context").write_text(json.dumps(expected), encoding="utf-8")
+    if run_context:
+        expected_result = {"question": "Explain failed run", "run_result": {"kind": "Run",
+            "outcome": "failed_outcome_uncertain", "geometry": {"available": False},
+            "parameters": {"available": False}, "diagnostic": "Synthetic failure: café"}}
+        (root / "peer.run_context").write_text(json.dumps(expected_result), encoding="utf-8")
     return saved_source
 
 
@@ -162,7 +167,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     # Separate actual Assistant window, using the same supervised peer as Rust tests.
     with tempfile.TemporaryDirectory(prefix="cbpf-assistant-smoke-") as directory:
         root = Path(directory)
-        saved_source = prepare_assistant_fixture(root)
+        saved_source = prepare_assistant_fixture(root, run_context=True)
         args = [str(prepared), "--gui-assistant-smoke", sys.executable, str(root)]
         if ci and os.name != "nt":
             args = ["xvfb-run", "-a", *args]
@@ -171,7 +176,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                 measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
             finally:
                 # Preserve synthetic peer startup evidence before the temporary directory is removed.
-                for name in ("started", "launched", "complete", "failure", "context_verified"):
+                for name in ("started", "launched", "complete", "failure", "context_verified", "context_cancelled", "run_context_verified"):
                     marker = root / f"peer.{name}"
                     if marker.is_file():
                         shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
@@ -181,13 +186,17 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                 "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
                 "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed",
                 "proposal_applied", "approval_stale_refused", "approval_wrong_id_refused", "approval_replay_refused", "background_source_preserved", "cancelled_context_refused",
-                "approval_modal_refused", "approval_parameter_draft_refused")
+                "approval_modal_refused", "approval_parameter_draft_refused",
+                "run_result_selected", "run_result_pending_refused", "run_result_stale_refused", "run_result_preview_verified", "run_result_cleared", "run_history_unchanged")
         if not all(assistant.get(key) is True for key in keys):
             raise ValueError("Assistant GUI acceptance failed")
         if not (root / "peer.complete").is_file() or (root / "not-granted.txt").exists():
             raise ValueError("Assistant peer did not verify denial and cancellation")
         if not (root / "peer.context_verified").is_file() or (root / "model.py").read_bytes() != saved_source:
             raise ValueError("Assistant context or saved source verification failed")
+        if not (root / "peer.run_context_verified").is_file():
+            raise ValueError("Selected retained Run context was not independently verified")
+        assistant["run_result_peer_verified"] = True
         assistant["context_peer_verified"] = True
         assistant["saved_source_unchanged"] = True
         assistant["peer_verified"] = True

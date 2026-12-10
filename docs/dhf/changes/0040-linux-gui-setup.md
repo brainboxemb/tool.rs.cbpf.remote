@@ -20,3 +20,6 @@ Extract the existing SolidCraft installation sequence into a shared verification
 | Real Linux GUI and control | Existing full checks pass; no test assertion removed. |
 
 The deterministic subprocess tests prove the bounded recovery path, not availability of a live package mirror. Record actual hosted behavior separately. I039's same-revision retry remains separate.
+
+## Implementation checkpoint
+Initial plan run 48595267428 refused the temporary scope because product checks require build. Corrected the branch selection to include build and integrated qualified I039 before the next attempt; no change to the resolver or test expectations.
