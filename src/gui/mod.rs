@@ -4,6 +4,7 @@ mod diagnostics;
 mod editor;
 mod explorer;
 mod project;
+mod parameters;
 mod theme;
 mod smoke;
 mod view;

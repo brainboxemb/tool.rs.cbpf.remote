@@ -20,6 +20,9 @@ pub(super) struct View {
     pub(super) model_result: Option<ModelResult>,
     pub(super) editor: Editor,
     run_source: Option<RunSource>,
+    pub(super) parameter_draft: crate::parameters::Draft,
+    parameter_filter: super::parameters::Filter,
+    pub(super) parameter_rows_rendered: usize,
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
@@ -66,6 +69,12 @@ impl View {
     }
 
     pub(super) fn submit(&mut self, client: &mut Client, command: Command) {
+        if self.parameter_draft.dirty() {
+            self.message = "Revert pending parameter edits before changing the CAD context".into();
+            self.dock.record("Parameters", &self.message, true);
+            self.dock.select(Tab::Parameters);
+            return;
+        }
         let action = match &command { Command::Connect(_) => "Connect", Command::Check => "Check", Command::CreateBox => "Create box", Command::RunModel(_) => "Run", Command::Disconnect => "Disconnect" };
         self.message = match client.submit(command) {
             Ok(id) => {
@@ -89,6 +98,7 @@ impl View {
 
     pub(super) fn run_model(&mut self, client: &mut Client) {
         if client.state() != State::Connected { return; }
+        if self.parameter_draft.dirty() { self.dock.select(Tab::Parameters); return; }
         if let Err(error) = self.project_run_ready() {
             self.message = error;
             self.dock.record("Run", &self.message, true);
@@ -117,6 +127,8 @@ impl View {
     pub(super) fn apply(&mut self, event: Event) {
         let action = self.pending_action.take().unwrap_or_else(|| format!("Action #{}", event.id));
         self.model_result = None;
+        self.parameter_draft.revert();
+        self.parameter_rows_rendered = 0;
         match event.outcome {
             Outcome::Connected(snapshot) | Outcome::Checked(snapshot) => {
                 self.dock.record(&action, &format!("Document {}, revision {}, {} open documents", snapshot.document_id(), snapshot.revision(), snapshot.document_count()), false);
@@ -135,8 +147,13 @@ impl View {
                 self.box_result = None;
                 self.dock.record(&action, &format!("Created document {}, {} measured bodies, {:.0} ms", result.document_id, result.measurement["body_count"], result.elapsed.as_secs_f64()*1000.0), false);
                 if !result.execution.diagnostic.is_empty() { self.dock.record(&action, &result.execution.diagnostic, false); }
+                if let Err(error) = &result.parameters {
+                    self.message = format!("Model created; parameter read failed: {error}");
+                    self.dock.record(&action, &self.message, true);
+                } else {
+                    self.message.clear();
+                }
                 self.model_result = Some(result);
-                self.message.clear();
             }
             Outcome::BoxFailed(error) => {
                 self.snapshot = None;
@@ -340,7 +357,7 @@ impl View {
     }
 
     fn can_edit(&self, client: &Client) -> bool {
-        !self.modal_open() && !client.pending() && !self.project.busy()
+        !self.modal_open() && !client.pending() && !self.project.busy() && !self.parameter_draft.dirty()
     }
 
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
@@ -350,7 +367,7 @@ impl View {
         self.rendered_themes |= if ctx.global_style().visuals.dark_mode { 2 } else { 1 };
         if let Some(trace) = client.trace().snapshot() { self.dock.trace = trace; }
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
-            && (self.editor.any_dirty() || self.project.dirty() || self.project.busy() || client.pending()) {
+            && (self.editor.any_dirty() || self.project.dirty() || self.parameter_draft.dirty() || self.project.busy() || client.pending()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.close_prompt = true;
         }
@@ -396,7 +413,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
-                    for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication)] {
+                    for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
                     }
                     if ui.button(if self.dock.expanded { "Collapse diagnostics" } else { "Expand diagnostics" }).clicked() {
@@ -454,6 +471,11 @@ impl View {
                 if client.pending() { ui.spinner(); }
                 else if state == State::Connected { ui.colored_label(theme::connected_color(self.dark), "●"); }
                 ui.label(format!("{state:?}"));
+                if self.parameter_draft.dirty() {
+                    if ui.button(format!("{} pending parameter edits", self.parameter_draft.pending().len())).clicked() {
+                        self.dock.select(Tab::Parameters);
+                    }
+                }
                 ui.separator();
                 if ui.button(format!("Problems ({})", self.dock.problem_count())).clicked() { self.dock.select(Tab::Problems); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -470,13 +492,26 @@ impl View {
         panel.show(root, |ui| {
             self.dock.header(ui);
             if !expanded || !self.dock.expanded { self.rendered_collapsed = true; return; }
-            self.rendered_panels |= 1 << (self.dock.selected as u8);
+            if self.dock.selected != Tab::Parameters { self.rendered_panels |= 1 << (self.dock.selected as u8); }
+            if self.dock.selected == Tab::Parameters {
+                let enabled = client.state() == State::Connected && !client.pending() && !self.modal_open()
+                    && self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source));
+                egui::ScrollArea::both().id_salt("parameter-scroll").show(ui, |ui| {
+                    self.parameter_rows_rendered = match self.model_result.as_ref().map(|r| &r.parameters) {
+                        Some(Ok(snapshot)) => super::parameters::draw(ui, snapshot, &mut self.parameter_draft, &mut self.parameter_filter, enabled),
+                        Some(Err(error)) => { ui.label(format!("Parameter observation unavailable: {error}")); 0 },
+                        None => { ui.label("Run a model to inspect its confirmed parameters."); 0 },
+                    };
+                });
+                return;
+            }
             ui.horizontal(|ui| {
                 if ui.button("Copy").clicked() {
                     let text = match self.dock.selected {
                         Tab::Problems => self.dock.problem_text(),
                         Tab::Output => self.dock.output_text(),
                         Tab::Communication => self.dock.communication_text(),
+                        Tab::Parameters => String::new(),
                     };
                     ctx.copy_text(text);
                 }
@@ -495,6 +530,7 @@ impl View {
                     }
                     Tab::Output => { self.draw_output(ui, client); ui.separator(); ui.label(self.dock.output_text()); }
                     Tab::Communication => self.dock.draw_communication(ui),
+                    Tab::Parameters => {},
                 }
             });
         });
@@ -571,7 +607,7 @@ impl View {
                     if client.pending() || self.project.busy() {
                         ui.label("An operation is running. Wait for it to finish before closing.");
                     } else {
-                        let dirty = self.editor.any_dirty() || self.project.dirty();
+                        let dirty = self.editor.any_dirty() || self.project.dirty() || self.parameter_draft.dirty();
                         ui.label(if dirty { "One or more source tabs or project settings contain unsaved changes." } else { "The CAD operation has finished." });
                         if ui.button(if dirty { "Discard and close" } else { "Close" }).clicked() {
                             self.close_approved = true;
