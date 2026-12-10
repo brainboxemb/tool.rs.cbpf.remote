@@ -37,12 +37,12 @@ python -m cbpf_remote_ci --full
 python -m cbpf_remote_ci --plan
 ```
 
-The root ci.yml defines permanent branch roles, module roots, build tasks and settings. Each of build, verification and ci owns its metadata in modules/<name>/ci.yml. A root build.yml selects work for an exact temporary branch:
+The root ci.yml defines permanent branches, module roots, dependency pins and runner settings. The CI package discovers module metadata, watch, impact and task ownership from modules/<name>/ci.yml. Build and verification functions own their commands. A root build.yml selects work for an exact temporary branch:
 
 ```yaml
 schema: 1
 branch: issue/123-example
-modules: [ci, build, verification]
+modules: all
 tasks: [build, test]
 platforms: [linux]
 ```
@@ -77,7 +77,7 @@ The app remains the default Cargo workspace member. Since I016b it uses the exec
 
 ## Real CBPF source experiment (I014)
 
-`python -m cbpf_remote_ci --tasks cbpf-source` acquires the exact S125 public source revision in ci.yml into a temporary directory, then runs the explicit source test through the independent execution crate. No wheel or app build. Ordinary `execution` tests do not acquire CBPF. The real source fixture verifies full backend-neutral ModelIR, not native CAD geometry. Production execution changes select both tasks. Prioritize incremental builds and targeted checks; cold build is a reference measurement.
+`python -m cbpf_remote_ci --tasks cbpf-source` uses the exact pinned CBPF submodule revision from ci.yml, then runs the explicit source test through the independent execution crate. No wheel or app build. Ordinary `execution` tests do not acquire CBPF. The real source fixture verifies full backend-neutral ModelIR, not native CAD geometry. Production execution changes select both tasks. Prioritize incremental builds and targeted checks; cold build is a reference measurement.
 
 ## Historical trusted real-model CLI (I016b, superseded by I023)
 

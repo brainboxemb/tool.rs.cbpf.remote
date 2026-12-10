@@ -6,6 +6,17 @@ from cbpf_remote_build.build import EVIDENCE, measured
 from .product import package_names
 
 
+def package_settings(package: str, *test_args: str) -> dict:
+    """Independent libraries must not pull in the application or embedded engine."""
+    return {"package": package,
+            "allowed_packages": [package, "serde_json", "serde_core", "itoa", "memchr", "zmij"],
+            "command": ["cargo", "test", "--locked", "-p", package, *test_args]}
+
+
+def transport(ci: bool) -> None:
+    verify_package(package_settings("cbpf-remote-control"), ci, name="transport", source="crates/control")
+
+
 def verify_package(settings: dict, ci: bool, *, name: str, source: str, env=None) -> None:
     tree = subprocess.check_output(
         ["cargo", "tree", "--locked", "-p", settings["package"], "--prefix", "none",

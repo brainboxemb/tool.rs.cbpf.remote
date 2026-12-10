@@ -3,4 +3,13 @@ id: ci
 kind: python
 impact: full
 tasks: []
-watch: [.github/workflows/ci.yml, ci.yml, build.yml]
+watch:
+  - ci.yml
+  - build.yml
+  - .github/workflows/ci.yml
+  - Cargo.toml
+  - Cargo.lock
+  - rust-toolchain
+  - rust-toolchain.toml
+  - .cargo/**
+  - build.rs

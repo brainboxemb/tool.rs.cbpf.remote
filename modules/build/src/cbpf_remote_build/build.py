@@ -8,6 +8,7 @@ import subprocess
 import time
 
 EVIDENCE = Path("build-evidence")
+BUILD_COMMAND = ("cargo", "build", "--locked")
 
 
 def target_directory() -> Path:
@@ -110,16 +111,16 @@ def cargo_command(label, command, evidence_name, **kwargs) -> bytes:
     return human.encode("utf-8")
 
 
-def build(settings: dict, benchmark: bool = False) -> None:
+def build(benchmark: bool = False) -> None:
     warm_target = (target_directory() / "debug/deps").exists()
-    command = settings["timed_command"] if benchmark else settings["command"]
+    command = [*BUILD_COMMAND, "--timings"] if benchmark else list(BUILD_COMMAND)
     cargo_command("Existing-target build" if warm_target else "Cold build", command, "build")
     if benchmark:
         shutil.copyfile(target_directory() / "cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
 
 
-def performance(settings: dict) -> None:
-    command = settings["command"]
+def performance() -> None:
+    command = list(BUILD_COMMAND)
     cargo_command("Warm unchanged build", command, "warm")
     source = Path("src/main.rs")
     original = source.read_bytes()

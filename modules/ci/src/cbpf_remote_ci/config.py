@@ -6,7 +6,10 @@ import yaml
 
 from .environment import prepared_image
 
+# The runner defines execution order and prerequisites.
+TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance")
 APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
+LOCAL_DEFAULT = ("build", "test", "transport")
 
 
 def validate_list(chosen, allowed, label, *, allow_empty=False):
@@ -24,39 +27,46 @@ def validate_tasks(chosen, tasks, *, allow_empty=False):
     return chosen
 
 
+def discover_modules(root: Path, modules_root: str) -> dict:
+    """Discover module metadata and implicit directory watch, as in SCPF."""
+    result = {}
+    owned = set()
+    for path in sorted((root / modules_root).glob("*/ci.yml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Invalid module metadata: {path}")
+        name = data.get("id")
+        watch = data.get("watch", [])
+        tasks = data.get("tasks")
+        if (data.get("schema") != 1 or name != path.parent.name or name in result
+                or data.get("kind") != "python" or data.get("impact") not in ("self", "full")
+                or not isinstance(watch, list)
+                or any(not isinstance(item, str) or not item for item in watch)):
+            raise ValueError(f"Invalid module metadata: {path}")
+        validate_list(tasks, TASK_ORDER, "task ownership", allow_empty=True)
+        if owned.intersection(tasks):
+            raise ValueError(f"Duplicate task ownership: {path}")
+        owned.update(tasks)
+        result[name] = {**data, "watch": [path.parent.relative_to(root).as_posix() + "/**", *watch]}
+    if "ci" not in result or owned != set(TASK_ORDER):
+        raise ValueError("Incomplete module task ownership")
+    return result
+
+
 def read_config(root: Path) -> dict:
     config = yaml.safe_load((root / "ci.yml").read_text(encoding="utf-8"))
     if config["schema"] != 1:
         raise ValueError("Unsupported CI schema")
-    modules, tasks = config["modules"], config["tasks"]
-    if modules != ["ci", "build", "verification"] or tasks != ["build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance"]:
-        raise ValueError("Unsupported project module or task configuration")
-    owners = {"ci": [], "build": ["build", "performance"], "verification": ["test", "transport", "execution", "cbpf-source", "gui", "control"]}
-    for module in modules:
-        owner = yaml.safe_load(
-            (root / config["roots"]["modules"] / module / "ci.yml").read_text(encoding="utf-8")
-        )
-        if (owner.get("schema") != 1 or owner.get("id") != module or owner.get("kind") != "python"
-                or owner.get("tasks") != owners[module]):
-            raise ValueError(f"Invalid {module} module metadata or task ownership")
-    platforms = config["platforms"]
-    if platforms != ["linux", "windows"] or set(config["runners"]) != set(platforms):
+    items = discover_modules(root, config["roots"]["modules"])
+    config["module_items"] = items
+    config["modules"] = list(items)
+    config["tasks"] = list(TASK_ORDER)
+    config["platforms"] = list(config["runners"])
+    if config["platforms"] != ["linux", "windows"]:
         raise ValueError("Invalid platform configuration")
     for runner in config["runners"].values():
         if set(runner) != {"os", "binary"} or not all(isinstance(v, str) and v for v in runner.values()):
             raise ValueError("Invalid runner configuration")
-    policy = config["policy"]
-    for key in ("local_default", "unknown"):
-        validate_tasks(policy[key], tasks)
-    for key in ("default_platforms", "unknown_platforms"):
-        validate_list(policy[key], platforms, "platform")
-    for rule in policy["paths"]:
-        validate_tasks(rule["tasks"], tasks, allow_empty=True)
-        validate_list(rule.get("platforms", []), platforms, "platform", allow_empty=True)
-        if (not isinstance(rule["paths"], list) or not rule["paths"]
-                or any(not isinstance(path, str) or not path for path in rule["paths"])
-                or not isinstance(rule["module_tests"], bool)):
-            raise ValueError("Invalid path policy")
     return config
 
 
@@ -75,32 +85,100 @@ def branch_selection(root, config, branch):
         return None, "stale build.yml ignored"
     if selection.get("schema") != 1 or set(selection) != {"schema", "branch", "modules", "tasks", "platforms"}:
         raise ValueError("Invalid matching build.yml")
-    if selection["modules"] != config["modules"]:
-        raise ValueError("Unknown module selection")
+    modules = selection["modules"]
+    if modules != "all":
+        validate_list(modules, config["modules"], "module")
+        if set(modules) != set(config["modules"]):
+            raise ValueError("All current tooling modules are required")
     validate_tasks(selection["tasks"], config["tasks"], allow_empty=True)
     validate_list(selection["platforms"], config["platforms"], "platform")
     return selection, "matching build.yml"
 
 
+def product_scope(path):
+    """Classify Rust responsibilities; do not enumerate implementation files."""
+    test = path.endswith("/tests.rs") or "/tests/" in path
+    windows = any(part in ("windows", "windows.rs") for part in path.split("/"))
+    manifest = path.endswith("/Cargo.toml")
+    both = windows or manifest
+
+    if path == ".gitmodules" or path == "vendor/cbpf" or path.startswith("vendor/cbpf/"):
+        return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
+
+    if path.startswith("crates/control/"):
+        tasks = {"transport"}
+        if not test:
+            tasks.update(("build", "test", "control"))
+        return tasks, both
+
+    if path.startswith("crates/model-execution/"):
+        if path.endswith("/build.rs"):
+            return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
+        tasks = {"execution"}
+        if test:
+            if path.endswith("/cbpf_source.rs") or "/fixtures/" in path:
+                tasks.add("cbpf-source")
+            return tasks, both or path.endswith("/cbpf_source.rs")
+        tasks.update(("build", "test", "cbpf-source"))
+        if path.startswith(tuple(f"crates/model-execution/src/{part}/"
+                                 for part in ("embedded", "callback", "model", "process", "python"))):
+            tasks.add("control")
+        return tasks, both or "/embedded/" in path
+
+    if path.startswith(("src/", "tests/")):
+        tasks = {"build", "test"}
+        if path.startswith("src/gui/") or path in ("src/gui.rs", "src/main.rs") or windows:
+            tasks.add("gui")
+        if (path.startswith("src/gui/editor/")
+                or (not test and (path.startswith(("src/gui/", "src/model_run/", "src/connection/"))
+                                  or path in ("src/main.rs", "src/cli.rs", "src/parameters.rs",
+                                              "src/verification/box_fixture.rs")))):
+            tasks.add("control")
+        return tasks, both
+    return None
+
+
 def required_scope(config, paths):
-    policy = config["policy"]
+    full_product = set(config["tasks"]) - {"performance"}
     if paths is None:
-        return set(policy["unknown"]), set(policy["unknown_platforms"]), True, "changed paths unavailable; safe product scope"
+        return full_product, set(config["platforms"]), True, "changed paths unavailable; safe product scope"
     required = set()
-    platforms = set(policy["default_platforms"])
+    platforms = {"linux"}
     module_tests = False
     for path in paths:
-        matches = [rule for rule in policy["paths"]
-                   if any(fnmatchcase(path, pattern) for pattern in rule["paths"])]
-        if not matches:
-            required.update(policy["unknown"])
-            platforms.update(policy["unknown_platforms"])
-            module_tests = True
-        for rule in matches:
-            required.update(rule["tasks"])
-            platforms.update(rule.get("platforms", []))
-            module_tests |= rule["module_tests"]
-    return required, platforms, module_tests, "changed-path policy"
+        if path.startswith("docs/") or path in ("AGENTS.md", "README.md"):
+            continue
+        module_tests = True
+        owners = [item for item in config["module_items"].values()
+                  if any(fnmatchcase(path, watch) for watch in item["watch"])]
+        if path == "build.yml" or (owners and path.startswith("modules/") and "/tests/" in path):
+            continue
+        # Image maintenance is independently verified.
+        if (path == ".github/workflows/build-environment.yml"
+                or path.startswith("modules/build/src/cbpf_remote_build/image_")):
+            continue
+        if path.startswith("containers/build/"):
+            required.update(("build", "test"))
+            continue
+        if any(item["impact"] == "full" for item in owners) or not owners:
+            required.update(full_product)
+            platforms.update(config["platforms"])
+            continue
+        scope = product_scope(path)
+        if scope is None:
+            # Changes to shared verification code qualify its owned checks
+            # and the application prerequisite together.
+            for item in owners:
+                required.update(item["tasks"])
+            if required.intersection(APP_DEPENDENT_TASKS):
+                required.add("build")
+            platforms.update(config["platforms"])
+        else:
+            tasks, both = scope
+            required.update(tasks)
+            if both:
+                platforms.update(config["platforms"])
+    return required, platforms, module_tests, "module watch and product responsibility"
 
 
 def resolve(root, config, branch="", target="", *, hosted=False, event="",
@@ -128,7 +206,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         elif chosen is not None:
             required = set(chosen["tasks"])
         else:
-            required = set(config["policy"]["local_default"])
+            required = set(LOCAL_DEFAULT)
         # Local execution uses the current host, never launches other platforms.
         platforms = set()
         module_tests = False

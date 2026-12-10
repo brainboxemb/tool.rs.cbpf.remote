@@ -22,6 +22,10 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def gui_settings(mesa: dict) -> dict:
+    return {"linux": {"packages": ["libxkbcommon-x11-0"]}, "windows": mesa}
+
+
 @contextmanager
 def prepare_gui(settings: dict, binary: Path, ci: bool):
     """Prepare one executable/driver copy shared by GUI checks."""

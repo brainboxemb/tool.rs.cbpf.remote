@@ -10,7 +10,9 @@ from pathlib import Path
 
 from cbpf_remote_build.build import measured
 
-from .package import verify_package
+from .package import package_settings, verify_package
+
+EXECUTION_PACKAGE = "cbpf-remote-model-execution"
 
 
 def interpreter_env(ci: bool) -> dict:
@@ -21,7 +23,8 @@ def interpreter_env(ci: bool) -> dict:
     return dict(os.environ, CBPF_TEST_PYTHON=sys.executable)
 
 
-def execution(settings: dict, ci: bool) -> None:
+def execution(ci: bool) -> None:
+    settings = package_settings(EXECUTION_PACKAGE, "--", "--test-threads=1", "--nocapture")
     verify_package(settings, ci, name="execution", source="crates/model-execution",
                    env=interpreter_env(ci))
 
@@ -53,4 +56,5 @@ def cbpf_source(settings: dict, ci: bool, root: Path | None = None) -> None:
             return cbpf_source(settings, ci, checkout)
     env = interpreter_env(ci)
     env["CBPF_TEST_SOURCE"] = str(root)
+    settings = package_settings(EXECUTION_PACKAGE, "--test", "cbpf_source", "--", "--ignored", "--nocapture")
     verify_package(settings, ci, name="cbpf-source", source="crates/model-execution", env=env)
