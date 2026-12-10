@@ -42,12 +42,18 @@ pub(super) struct Smoke {
     project_root: Option<PathBuf>,
     parameter_model: bool,
     parameter_documents: Vec<serde_json::Value>,
+    background_tab: u64,
+    history_tab: u64,
+    history_source: String,
+    history_trace: Option<(usize, usize, Option<u64>)>,
+    history_documents: Vec<serde_json::Value>,
 }
 
 impl Smoke {
     pub(super) fn prepare(
         mode: Mode, view: &mut View, completed: Rc<Cell<bool>>,
     ) -> Result<Option<Self>, String> {
+        let background_tab = view.editor.active_id();
         let mut project_root = None;
         let mut parameter_model = false;
         let kind = match mode {
@@ -82,7 +88,8 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, parameter_documents: Vec::new() }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, parameter_documents: Vec::new(), background_tab,
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -277,7 +284,56 @@ impl Smoke {
                         self.parameter_documents.push(parameter_document(view.model_result.as_ref().unwrap()));
                         self.phase = 7;
                     }
-                    2 | 7 if client.state() == State::Connected && view.model_result.is_some()
+                    7 if self.parameter_model && !client.pending() => {
+                        let tab = view.editor.active_id();
+                        let Some(trace) = client.trace().snapshot() else { return; };
+                        let documents: Vec<_> = view.history.records(tab).map(|record| {
+                            record.result().map(parameter_document)
+                        }).collect();
+                        if documents.len() != 3 || documents.iter().any(Option::is_none) { return; }
+                        self.history_documents = documents.into_iter().rev().flatten().collect();
+                        if self.history_documents != self.parameter_documents { return; }
+                        let Some(first) = view.history.records(tab).last().map(|record| record.id) else { return; };
+                        self.history_tab = tab;
+                        self.history_source = view.editor.text().to_owned();
+                        self.history_trace = Some(trace_signature(&trace));
+                        view.history.select(tab, Some(first));
+                        view.dock.select(Tab::Runs);
+                        self.phase = 8;
+                    }
+                    8 if self.parameter_model => {
+                        let Some(record) = view.history.selected(self.history_tab) else { return; };
+                        if view.history_rendered != Some(record.id)
+                            || record.kind != super::history::Kind::Run
+                            || !view.editor.matches_run(&record.source)
+                            || record.result().map(parameter_document).as_ref() != self.parameter_documents.first() { return; }
+                        if view.editor.select(self.background_tab).is_ok() { self.phase = 9; }
+                    }
+                    9 if self.parameter_model && view.history_rendered.is_none() => {
+                        if view.history.records(self.background_tab).next().is_some() { return; }
+                        if view.editor.select(self.history_tab).is_err() { return; }
+                        view.editor.set_text(format!("{}\n# Later edit", self.history_source));
+                        self.phase = 10;
+                    }
+                    10 if self.parameter_model => {
+                        let Some(record) = view.history.selected(self.history_tab) else { return; };
+                        if view.history_rendered != Some(record.id)
+                            || record.kind != super::history::Kind::Apply
+                            || view.editor.matches_run(&record.source)
+                            || record.result().map(parameter_document).as_ref() != self.parameter_documents.last() { return; }
+                        view.editor.set_text(self.history_source.clone());
+                        self.phase = 11;
+                    }
+                    11 if self.parameter_model => {
+                        let Some(record) = view.history.selected(self.history_tab) else { return; };
+                        if view.history_rendered != Some(record.id) || !view.editor.matches_run(&record.source) { return; }
+                        let Some(trace) = client.trace().snapshot() else { return; };
+                        if self.history_trace != Some(trace_signature(&trace)) || client.pending()
+                            || view.model_result.as_ref().map(|r| parameter_document(r)).as_ref() != self.parameter_documents.last()
+                            || view.parameter_draft.dirty() { return; }
+                        self.phase = 12;
+                    }
+                    2 | 12 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
                         let Some(trace) = client.trace().snapshot() else { return; };
@@ -297,8 +353,10 @@ impl Smoke {
                                 "measurement": result.measurement,
                                 "native_calls": result.native_calls,
                                 "parameter_observation": result.parameters.as_ref().ok().map(|snapshot| snapshot.observation()),
-                                "parameter_draft_verified": self.parameter_model && self.phase == 7 && !view.parameter_draft.dirty(),
+                                "parameter_draft_verified": self.parameter_model && self.phase == 12 && !view.parameter_draft.dirty(),
                                 "parameter_documents": self.parameter_documents,
+                                "run_history_verified": self.parameter_model && self.phase == 12,
+                                "run_history_documents": self.history_documents,
                                 "parameter_rows_rendered": view.parameter_rows_rendered,
                                 "parameter_themes_rendered": view.rendered_themes,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
@@ -326,4 +384,8 @@ fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Val
     json!({"document_id":result.document_id,"measurement":result.measurement,
         "parameter_observation":result.parameters.as_ref().ok().map(|snapshot|snapshot.observation()),
         "applied_parameters":result.applied_parameters})
+}
+
+fn trace_signature(trace: &cbpf_remote_control::TraceSnapshot) -> (usize, usize, Option<u64>) {
+    (trace.rows.len(), trace.omitted, trace.rows.last().map(|row| row.request_id))
 }

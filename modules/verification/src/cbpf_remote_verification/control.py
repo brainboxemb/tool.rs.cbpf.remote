@@ -391,6 +391,8 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     if parameter_model:
         documents = observed["parameter_documents"]
         assert len(documents) == 3
+        assert observed["run_history_verified"] is True
+        assert observed["run_history_documents"] == documents
         new_ids = {doc["document_id"] for doc in documents}
         assert len(new_ids) == 3 and not new_ids & original_ids and documents[-1]["document_id"] == target
         expected = [(80,3,74,56980), (90,4,82,70520), (90,5,80,68000)]

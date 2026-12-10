@@ -70,6 +70,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I031b | [CI configuration alignment](0031b-ci-alignment.md) |
 
+| I032 | [Read-only source run history](0032-run-history.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -59,7 +59,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I031 | [Parameters](dhf/changes/0031-parameters.md) | Read, edit and apply confirmed parameter values into a new CAD tab. |
 | I031a | [Close editor tabs](dhf/changes/0031a-tab-close.md) | Direct close controls and explicit dirty-source decision. |
 | I031b | [CI configuration alignment](dhf/changes/0031b-ci-alignment.md) | Restore SCPF/catalog conventions before Run History. |
-| I032 | Run history | Present model runs and results. |
+| I032 | [Run history](dhf/changes/0032-run-history.md) | Read-only retained Run and Apply observations for the active source tab. |
 | I033 | API reference | Integrate matching CBPF API documentation. |
 | I034 | Assistant | Restore the existing optional AI workflow. |
 

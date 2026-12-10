@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the integrated I029 workbench and the corrected I030r model execution path. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the workbench, model execution, parameter editing and session run history through I032. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -58,11 +58,15 @@ After Run, select **View > Parameters** or the Parameters tab in the bottom dock
 
 Independent numeric user parameters have a New value control. Derived formulas, text and driven dimensions are read-only. Pending changes are not CAD values. **Revert pending** discards them. **Apply to new CAD tab** runs the same captured source into a distinct tab and applies the desired numeric values together. The original source, previous CAD tabs and earlier applied values are retained. Apply refuses stale source/document observations and reports failed rebuilds; a failed Apply can leave a partial new tab. Pending changes block unrelated source/connection actions until applied or reverted. A normal new Run uses the Python defaults.
 
-## 6. Diagnostics and appearance
+## 6. Runs
+
+Choose **View > Runs** or the Runs tab in the bottom dock. The active source tab's retained Run and Apply submissions appear newest first. Select an earlier entry to see its recorded geometry, confirmed parameters, requested and confirmed changes, diagnostic and available communication rows. Current or older source refers to exact captured text and path, not to the current CAD document. Failed or pending entries have unavailable observations. A parameter read failure can coexist with a successful measured model. Browsing does not execute the source or change the editable Parameters panel. History retains up to 16 accepted actions across the session; older entries are omitted. Closing a source tab or restarting Remote removes access to those entries. Communication rows can be cleared or omitted independently.
+
+## 7. Diagnostics and appearance
 
 Use **View > Problems**, **Output** or **Communication**, or select the diagnostics tab. Problems shows recorded action failures, not automatic syntax analysis. Output shows the actual source action and run result. Communication shows observed CAD request IDs, operations, results and durations, not credentials. The panels can be collapsed, expanded, copied or cleared. Use the Light/Dark button to change the theme.
 
-## 7. Current limits and verification
+## 8. Current limits and verification
 
 - I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports, API reference and Assistant features remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
 - Run trusted local Python only. The interpreter is not a security sandbox.
