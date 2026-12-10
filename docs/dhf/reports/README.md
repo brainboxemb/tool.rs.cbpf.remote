@@ -83,6 +83,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I030a-01](I030a-01.md) | Parameter declaration implementation, Linux qualified; Windows pending at cutoff |
 
+| [I030r-01](I030r-01.md) | Generic execution merged and permanent qualification passed, including FlexBenchDog |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
