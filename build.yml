@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/114-i032a-control-evidence
+branch: issue/117-i034-assistant
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
