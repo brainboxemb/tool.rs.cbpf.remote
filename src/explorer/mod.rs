@@ -1,5 +1,8 @@
 //! Local folder inventory, independent of GUI and CAD execution.
 //! Adapted from the previous Remote inventory at revision 6a236ac3.
+mod scan;
+pub use scan::Scan;
+
 use std::{fs, path::{Path, PathBuf}};
 
 pub const PROJECT_FILENAME: &str = "proj.yml";

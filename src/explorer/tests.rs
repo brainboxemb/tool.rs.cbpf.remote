@@ -90,3 +90,40 @@ fn symlink_cycles_and_outside_files_are_excluded() {
     assert!(tree.incomplete);
     assert!(tree.source_path(&dir.0.join("linked.py")).is_err());
 }
+
+#[test]
+fn asynchronous_refresh_preserves_inventory_on_failure() {
+    use std::time::{Duration, Instant};
+    let dir = Folder::new();
+    let root = &dir.0;
+    fs::write(root.join("model.py"), "").unwrap();
+    let mut scan = Scan::default();
+
+    fn complete(scan: &mut Scan) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(result) = scan.poll() { return result; }
+            assert!(Instant::now() < deadline, "Folder scan did not finish");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    let (wake, called) = std::sync::mpsc::channel();
+    scan.start(root.clone(), move || { let _ = wake.send(()); }).unwrap();
+    assert!(scan.busy());
+    assert!(scan.start(root.clone(), || {}).is_err());
+    complete(&mut scan).unwrap();
+    called.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(!scan.busy());
+    assert_eq!(scan.inventory().unwrap().entries.len(), 1);
+    fs::write(root.join("second.py"), "").unwrap();
+    scan.start(root.clone(), || {}).unwrap();
+    complete(&mut scan).unwrap();
+    assert_eq!(scan.inventory().unwrap().entries.len(), 2);
+
+    scan.start(root.join("missing"), || {}).unwrap();
+    assert!(complete(&mut scan).is_err());
+    assert!(!scan.busy());
+    assert_eq!(scan.inventory().unwrap().root, *root);
+    assert_eq!(scan.inventory().unwrap().entries.len(), 2);
+}
