@@ -417,7 +417,7 @@ impl Smoke {
                             println!("{}",json!({"assistant_disconnected":true,"no_cad_before_connect":true,
                                 "pre_run_read_only":self.history_trace.is_some(),"history_source_matches":true,
                                 "approved_source":view.editor.text(),"run_action_id":record.id,
-                                "document_id":result.document_id,"measurement":result.measurement,
+                                "document_id":result.document_id,"measurement":result.measurement,"design":result.execution.value,
                                 "native_calls":result.native_calls,"total_ms":result.elapsed.as_secs_f64()*1000.0,
                                 "background_source_preserved":true,"source_tabs":view.editor.tab_count(),
                                 "dirty_source_tabs":view.editor.dirty_count(),

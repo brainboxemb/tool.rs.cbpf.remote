@@ -135,7 +135,10 @@ class ReportTests(unittest.TestCase):
             reviewed.update({key:True for key in ("assistant_disconnected","no_cad_before_connect","pre_run_read_only",
                             "history_source_matches","background_source_preserved","exact_inventory_verified","peer_verified")})
             reviewed.update(approved_source="from cbpf import Box\nmodel = Box(1, 2, 3)\n",
-                            source_tabs=2, dirty_source_tabs=2)
+                            source_tabs=2, dirty_source_tabs=2, run_action_id=2,
+                            communication=[{"action_id":1 if i<3 else 2,"operation":op,"status":"Success"}
+                                           for i,op in enumerate(("document.revision","document.list","document.revision",
+                                               "file.new","solid.box","inspect.measure","document.activate"))])
             write("reviewed-model-check.json", reviewed)
             write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)

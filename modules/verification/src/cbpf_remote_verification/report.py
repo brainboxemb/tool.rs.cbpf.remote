@@ -330,12 +330,22 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          assistant, all(assistant.get(key) is True for key in ("approval_modal_refused","approval_parameter_draft_refused")),
          "assistant-check.json", "gui")
     reviewed = read("reviewed-model-check.json")
+    reviewed_trace = reviewed.get("communication", [])
+    reviewed_id = reviewed.get("run_action_id")
+    reviewed_operations = [row.get("operation") for row in reviewed_trace if row.get("action_id") == reviewed_id]
+    reviewed_before = [row.get("operation") for row in reviewed_trace if row.get("action_id") != reviewed_id]
     case("UI-015", "Separate ordinary Run of the exact reviewed fixture creates one new unsaved CAD document, with independently measured centered 1 x 2 x 3 mm box and preserved earlier documents, source file and history binding.",
          reviewed, all(reviewed.get(key) is True for key in ("assistant_disconnected","no_cad_before_connect","pre_run_read_only",
                   "history_source_matches","background_source_preserved","source_file_unchanged","previous_documents_preserved",
                   "new_tab_active","exact_inventory_verified","peer_verified"))
          and reviewed.get("approved_source") == "from cbpf import Box\nmodel = Box(1, 2, 3)\n"
          and reviewed.get("source_tabs") == reviewed.get("dirty_source_tabs") == 2
+         and type(reviewed_id) is int and reviewed_id > 0
+         and 0 < len(reviewed_trace) <= 256 and all(row.get("status") == "Success" for row in reviewed_trace)
+         and reviewed_before == ["document.revision","document.list","document.revision"]
+         and [row.get("operation") for row in reviewed_trace[:3]] == reviewed_before
+         and reviewed_operations.count("file.new") == reviewed_operations.count("solid.box") == 1
+         and {"inspect.measure","document.activate"} <= set(reviewed_operations)
          and geometry_matches(reviewed, 6, [-.5,-1,-1.5], [.5,1,1.5], .001,.001),
          "reviewed-model-check.json", "control")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",

@@ -194,6 +194,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     assert observed["design"]["backend"] == "solidcraft"
     assert observed["design"]["bodies"] == [body["name"]]
     assert observed["native_calls"] == 1
+    assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
     for document, preserved in previous.items():
         assert execute("inspect.measure", {}, document) == preserved
     assert execute("inspect.measure", {}, original) == original_geometry
