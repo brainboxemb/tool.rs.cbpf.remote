@@ -19,3 +19,6 @@ The independent Python verifier compares the exact received JSON with a projecti
 | Physical UI and real provider | Manual acceptance, not claimed by synthetic peer. |
 
 Use the same real SolidCraft process; no additional fixture framework or dependency. Record separate acceptance case UI-017 using the existing evidence file. The I040 package setup correction is independent.
+
+## Implementation checkpoint
+The second peer is separate from the original proposal peer and records only the exact synthetic fixture payload. The verifier derives the expected fixed-box result from independent SolidCraft measurement and parameter listing, using integral display values specific to this fixture. Actual diagnostic is compared with the recorded result; no general diagnostic redaction claim. Existing report case UI-015 remains, and UI-017 checks the feedback evidence separately.

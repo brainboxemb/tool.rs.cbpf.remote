@@ -80,6 +80,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-017":
+        return "I041"
     if identifier == "UI-016":
         return "I039"
     if identifier in ("UI-014", "UI-015"):
@@ -353,6 +355,13 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-016", "Explicitly selected retained failed Run context matches the independent peer payload, pending/stale results are refused, accepted selection clears without changing editor, history, saved file or CAD.",
          assistant, all(assistant.get(key) is True for key in ("run_result_selected", "run_result_pending_refused", "run_result_stale_refused", "run_result_preview_verified", "run_result_cleared", "run_history_unchanged", "run_result_peer_verified", "saved_source_unchanged", "no_cad", "background_source_preserved")),
          "assistant-check.json", "gui")
+    case("UI-017", "Actual retained successful Run is sent alone to a separate deterministic peer; exact preview and independent geometry/parameter projection agree; no additional CAD commands or source proposal authority.",
+         reviewed, all(reviewed.get(key) is True for key in ("feedback_preview_verified", "feedback_trace_unchanged", "feedback_history_unchanged", "feedback_no_proposal_authority", "feedback_context_cleared", "feedback_disconnected", "feedback_peer_verified", "feedback_parameter_observation_verified", "source_file_unchanged", "previous_documents_preserved", "exact_inventory_verified"))
+         and bool(reviewed.get("feedback_received"))
+         and reviewed.get("feedback_received") == reviewed.get("feedback_expected")
+         and set(reviewed.get("feedback_received", {})) == {"question","run_result"}
+         and reviewed.get("feedback_received", {}).get("run_result", {}).get("outcome") == "succeeded",
+         "reviewed-model-check.json", "control")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
