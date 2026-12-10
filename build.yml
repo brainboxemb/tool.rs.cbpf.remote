@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/104-i031-apply
+branch: issue/107-i031a-tab-close
 modules: [ci, build, verification]
 tasks: [build, test, gui, control]
 platforms: [linux, windows]

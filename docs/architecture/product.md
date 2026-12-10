@@ -30,7 +30,7 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Workbench area | Established behavior to retain | New repository baseline |
 | --- | --- | --- |
 | Menu, toolbar and editor | File actions, source editing, Run, theme and status | I028 integrates the menus, toolbar, source editor, status bar, two themes and diagnostics. Full visual parity remains manual acceptance. |
-| Documents | Multiple tabs, dirty state, guarded open/save/close | Independent editor tabs are integrated through I026. |
+| Documents | Multiple tabs, dirty state, guarded open/save/close | Independent editor tabs are integrated through I026; I031a adds direct per-tab close with explicit dirty-source decisions. |
 | Explorer and projects | Browse local model files and open project descriptors | I029 integrates a bounded local inventory, independent editor open actions and typed project settings. Configured project imports are not executed. |
 | Model execution | Execute selected source, preserve existing CAD work, show result | Generic document-scoped CBPF callbacks; representative model execution (including FlexBenchDog) verified through the single executable on Linux and Windows. |
 | Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
@@ -94,6 +94,8 @@ Forward CAD commands to SolidCraft
         v
 Report success or failure for that source revision
 ```
+
+I031 parameter observation is bound to the exact generated document and captured source revision. Apply checks the original document revision and rows, executes the captured source into a distinct new CAD document through the same worker, applies the confirmed and pending literal inputs as one targeted batch and independently reads back the result. The original source and earlier CAD documents are not written. A stale binding is refused before creation; failure after creation may leave a partial tab. See [I031](../dhf/changes/0031-parameters.md) for the detailed behavior.
 
 File operations, validation, execution, CAD publication, parameter editing and Assistant access have different effects. Their contracts must be described separately. In particular, syntax validation is not model execution, and a timed-out CAD write may already have taken effect.
 
