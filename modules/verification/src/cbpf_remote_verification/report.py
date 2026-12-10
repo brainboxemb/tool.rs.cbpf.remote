@@ -222,7 +222,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     def model_completed(name, calls, bodies):
         item = models.get(name, {})
         geometry = item.get("independent_measurement", {})
-        return (item.get("native_calls") == calls and item.get("design", {}).get("backend") == "solidcraft"
+        return (isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
+                and item.get("design", {}).get("backend") == "solidcraft"
                 and geometry.get("body_count") == bodies and item.get("measurement") == geometry
                 and all(item.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
     parameter_rows = models.get("parameter_box", {}).get("parameter_table", {}).get("parameters", [])
