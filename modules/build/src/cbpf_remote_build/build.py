@@ -1,5 +1,6 @@
 """Run Cargo and record the time of each command."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -36,26 +37,99 @@ def measured(label, command, **kwargs):
     return result
 
 
+def compiler_observations(output: str, workspace: set[str]) -> tuple[dict, str]:
+    """Collect actual Cargo freshness records and retain human diagnostics."""
+    artifacts = []
+    messages = []
+    for line in output.splitlines(keepends=True):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            messages.append(line)
+            continue
+        if not isinstance(row, dict):
+            messages.append(line)
+            continue
+        reason = row.get("reason")
+        if reason == "compiler-artifact":
+            package = row["package_id"]
+            artifacts.append({"package_id": package, "workspace": package in workspace,
+                              "fresh": row["fresh"],
+                              "target": row.get("target", {}).get("name"),
+                              "features": row.get("features", [])})
+        elif reason == "compiler-message":
+            message = row.get("message", {})
+            messages.append(message.get("rendered") or message.get("message", "") + "\n")
+        elif reason not in ("build-script-executed", "build-finished"):
+            messages.append(line)
+    fresh = [row for row in artifacts if row["fresh"]]
+    return {"artifact_count": len(artifacts), "fresh_artifacts": len(fresh),
+            "workspace_rebuilt": sorted({row["package_id"] for row in artifacts if row["workspace"] and not row["fresh"]}),
+            "external_rebuilt": sorted({row["package_id"] for row in artifacts if not row["workspace"] and not row["fresh"]}),
+            "external_fresh": sorted({row["package_id"] for row in fresh if not row["workspace"]}),
+            "artifacts": artifacts}, "".join(messages)
+
+
+def cargo_command(label, command, evidence_name, **kwargs) -> bytes:
+    """One Cargo build/test, including compiler evidence even on failure."""
+    metadata_command = ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"]
+    if "--offline" in command:
+        metadata_command.append("--offline")
+    metadata = json.loads(subprocess.check_output(metadata_command, encoding="utf-8"))
+    actual = [*command, "--message-format=json"]
+    # Preserve flags after Cargo's separator for test commands.
+    if "--" in command:
+        index = command.index("--")
+        actual = [*command[:index], "--message-format=json", *command[index:]]
+    output = b""
+    code = -1
+    try:
+        result = measured(label, actual, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+        output = result.stdout
+        code = result.returncode
+    except subprocess.CalledProcessError as error:
+        code = error.returncode
+        output = error.stdout or b""
+        raise
+    except subprocess.TimeoutExpired as error:
+        code = 124
+        output = error.stdout or b""
+        raise
+    finally:
+        evidence, human = compiler_observations(output.decode("utf-8", errors="replace"),
+                                                set(metadata["workspace_members"]))
+        evidence.update(command=actual, exit_code=code,
+                        cache_hit=os.environ.get("CBPF_CI_CACHE_HIT", ""))
+        EVIDENCE.mkdir(exist_ok=True)
+        (EVIDENCE / f"{evidence_name}-compiler.json").write_text(json.dumps(evidence, indent=2)+"\n", encoding="utf-8")
+        (EVIDENCE / f"{evidence_name}-output.txt").write_text(human, encoding="utf-8")
+        print(human, flush=True)
+        print("CARGO_FRESHNESS", json.dumps({key: value for key, value in evidence.items() if key != "artifacts"}), flush=True)
+    if not evidence["artifact_count"]:
+        raise ValueError(f"{label} produced no compiler artifact evidence")
+    return human.encode("utf-8")
+
+
 def build(settings: dict, benchmark: bool = False) -> None:
     warm_target = (target_directory() / "debug/deps").exists()
     command = settings["timed_command"] if benchmark else settings["command"]
-    measured("Existing-target build" if warm_target else "Cold build", command)
+    cargo_command("Existing-target build" if warm_target else "Cold build", command, "build")
     if benchmark:
         shutil.copyfile(target_directory() / "cargo-timings/cargo-timing.html", EVIDENCE / "cargo-timing.html")
 
 
 def performance(settings: dict) -> None:
     command = settings["command"]
-    measured("Warm unchanged build", command)
-    source = Path(settings.get("source", "src/main.rs"))
+    cargo_command("Warm unchanged build", command, "warm")
+    source = Path("src/main.rs")
     original = source.read_bytes()
     edited = original + b"\n// Measure a source edit.\n"
     try:
         source.write_bytes(edited)
-        measured("Source-edit build", command)
+        cargo_command("Source-edit build", command, "gui-edit")
     finally:
         if source.read_bytes() != edited:
             raise RuntimeError("Source changed during benchmark; not overwriting it")
         source.write_bytes(original)
-    measured("Restored-source build", command)
+    cargo_command("Restored-source build", command, "restored")
 

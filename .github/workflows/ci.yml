@@ -67,10 +67,26 @@ jobs:
       - name: Install external Python dependency
         if: matrix.image == ''
         run: python -m pip install --disable-pip-version-check PyYAML==6.0.2
+      # Fresh hosted runners reuse external Cargo artifacts. Workspace binaries
+      # are rebuilt and verified; the dependency-only Docker path is unchanged.
+      - name: Restore compiled Rust dependencies
+        id: rust-dependencies
+        if: matrix.image == '' && contains(fromJSON(needs.plan.outputs.binding).tasks, 'build')
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          prefix-key: cbpf-remote-dependencies-v1
+          env-vars: ImageOS ImageVersion
+          cache-bin: "false"
+          cache-workspace-crates: "false"
+          cache-on-failure: "false"
       - name: Build and verify
         if: matrix.image == ''
         env:
           CBPF_CI_PLAN: ${{ needs.plan.outputs.binding }}
+          CBPF_CI_CACHE_HIT: ${{ steps.rust-dependencies.outputs.cache-hit }}
+          # Keep within-job incremental edit measurements; the cache action
+          # removes incremental artifacts when saving external dependencies.
+          CARGO_INCREMENTAL: "1"
           PYTHONPATH: ${{ runner.os == 'Windows' && 'modules/ci/src;modules/build/src;modules/verification/src' || 'modules/ci/src:modules/build/src:modules/verification/src' }}
         run: python -m cbpf_remote_ci --ci
       - name: Pull qualified build image
@@ -94,7 +110,8 @@ jobs:
             -e GITHUB_EVENT_PATH=/event.json -e GITHUB_EVENT_NAME \
             -e GITHUB_HEAD_REF -e GITHUB_BASE_REF -e GITHUB_REF_NAME \
             -e CBPF_CI_PLAN -e CBPF_CI_IMAGE="$IMAGE" -e CARGO_NET_OFFLINE=true \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
+            -e GIT_CONFIG_COUNT=2 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/work \
+            -e GIT_CONFIG_KEY_1=safe.directory -e GIT_CONFIG_VALUE_1=/work/vendor/cbpf \
             "$IMAGE" python -m cbpf_remote_ci --ci
       - uses: actions/upload-artifact@v4
         with:

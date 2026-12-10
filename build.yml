@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/80-i028-workbench
+branch: issue/83-i020a-compiled-dependencies
 modules: [ci, build, verification]
 tasks: [build, test, transport, execution, cbpf-source, gui, control, performance]
 platforms: [linux, windows]

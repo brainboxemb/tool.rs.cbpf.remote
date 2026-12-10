@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from .build import EVIDENCE, measured, target_directory
+from .build import EVIDENCE, measured, target_directory, cargo_command
 
 
 def artifact_evidence(output: str, workspace: set[str]) -> dict:
@@ -23,14 +23,12 @@ def main():
     if shutil.which("solidcraft"):
         raise ValueError("Build image must not contain SolidCraft")
     EVIDENCE.mkdir(exist_ok=True)
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version=1"],
-        text=True))
-    result = measured("Prepared image build",
-                      ["cargo", "build", "--locked", "--offline", "--message-format=json"],
-                      stdout=subprocess.PIPE, text=True)
-    evidence = artifact_evidence(result.stdout, set(metadata["workspace_members"]))
-    measured("Prepared image tests", ["cargo", "test", "--locked", "--offline"])
+    cargo_command("Prepared image build", ["cargo", "build", "--locked", "--offline"], "prepared-build")
+    observed = json.loads((EVIDENCE / "prepared-build-compiler.json").read_text(encoding="utf-8"))
+    if observed["external_rebuilt"] or not observed["external_fresh"] or not observed["workspace_rebuilt"]:
+        raise ValueError(f"Unexpected prepared-image compilation: {observed}")
+    evidence = {"fresh_artifacts":observed["fresh_artifacts"], "rebuilt_packages":observed["workspace_rebuilt"]}
+    cargo_command("Prepared image tests", ["cargo", "test", "--locked", "--offline"], "prepared-test")
     binary = target_directory() / "debug/cbpf-remote"
     result = measured("Prepared image CLI", [str(binary), "--hello"], capture_output=True)
     if result.stdout != b"Hello, world!\n" or result.stderr:

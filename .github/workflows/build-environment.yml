@@ -96,7 +96,8 @@ jobs:
           PYTHONPATH: modules/ci/src
         run: python3 -m cbpf_remote_ci.environment --candidate "$IMAGE" > build-evidence/image.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: qualified-build-image
+          name: ${{ job.status == 'success' && 'qualified-build-image' || 'failed-build-image-check' }}
           path: build-evidence/
-          if-no-files-found: error
+          if-no-files-found: warn

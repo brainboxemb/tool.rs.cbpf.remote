@@ -58,6 +58,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I028 | [Workbench and diagnostics](0028-workbench.md) |
 
+| I020a | [Reuse compiled dependencies](0020a-compiled-dependencies.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
