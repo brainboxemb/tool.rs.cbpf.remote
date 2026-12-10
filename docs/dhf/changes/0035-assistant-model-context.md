@@ -65,3 +65,13 @@ Design proposal only. No implementation or test results for I035 yet. Start impl
 ## First implementation checkpoint
 
 I034 is integrated at e3eb5a71c49302b017524bca03184668b6576158; permanent DEV qualification is tracked independently. Implement V09 first: share the existing 32 KiB request bound between Session and transport, construct the exact request with its next ID and session before mutating phase or prior events, and return a clear local error on overflow. Keep the existing 16 KiB UTF-8 prompt limit and framing. Add tests for escaped text exceeding the frame bound, exact-boundary acceptance, previous reply preservation and successful recovery without reconnecting. This is a prerequisite for the model-context composer, not the full feature. No new dependency or context encoding is introduced at this checkpoint.
+
+## Context composer implementation choice
+
+Reuse the existing editor RunSource capture and comparison; split the capture from run validation so incomplete Python remains available for a question. Keep the capture's tab ID, path and text in the workbench only. The Assistant receives a read-only editor reference during drawing, never a mutable editor or CAD client in the connection worker.
+
+Use the existing API browser to add the selected entry to the Assistant draft. No second catalog or search UI. The selected entry is resolved from the verified embedded catalog. Include its ID, name, syntax, summary and existing public documentation fields (description, parameters, return information, usage, examples or geometry fields/members/values), excluding implementation and qualification evidence. The exact revision accompanies selected entries. The user can remove any entry.
+
+Keep one ACP text block. With no context, preserve the question exactly. With context, encode a text prefix `CBPF context (JSON):\n` followed by a JSON object with `question`, optional `source` (exact text), and optional `cbpf_reference` (revision and selected entries). JSON string encoding keeps delimiters and incomplete source unambiguous. No local paths, tab IDs or implicit data are encoded. The composer displays the exact composed text before Send and reports the UTF-8 byte count. The worker checks the actual serialized request before sending. Keep the same bounded prompt and frame sizes. Reject additions that would exceed the text bound; do not truncate. Disable changes while a prompt is pending; clear the draft only on accepted submission, explicit removal, panel close or new connection.
+
+The next checkpoint adds the independently testable draft and reference selection. Native GUI and peer tests must follow before I035 is accepted.
