@@ -6,6 +6,7 @@ mod transcript;
 
 use crate::assistant::{connection::{self, Launch, Command, Snapshot}, discovery::{self,Candidate}};
 use eframe::egui;
+use super::editor::Editor;
 use std::path::PathBuf;
 use std::sync::{Arc,mpsc::{self,Receiver,TryRecvError}};
 
@@ -42,11 +43,21 @@ pub(super) struct Setup {
 
 impl Setup {
     pub(super) fn open(&mut self){self.open=true;}
-    pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.disconnect();}
+    pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.clear_context();self.chat.disconnect();}
     pub(super) fn disconnect(&self){self.chat.disconnect();}
     pub(super) fn snapshot(&self)->Arc<Snapshot>{self.chat.snapshot()}
     pub(super) fn busy(&self)->bool{self.chat.active()}
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{self.chat.submit(command)}
+    pub(super) fn context_ready(&self)->bool{self.open&&self.chat.context_ready()}
+    pub(super) fn add_reference(&mut self,id:&str)->Result<(),String>{
+        let result=if self.open{self.chat.add_reference(id)}else{Err("Assistant is closed".into())};
+        self.message=result.as_ref().err().cloned();result
+    }
+    pub(super) fn capture_source(&mut self,editor:&Editor)->Result<(),String>{self.chat.capture_source(editor)}
+    pub(super) fn set_prompt(&mut self,text:&str){self.chat.set_prompt(text);}
+    pub(super) fn submit_current_prompt(&mut self,editor:&Editor)->Result<(),String>{self.chat.submit_current_prompt(editor)}
+    pub(super) fn rendered_prompt(&self)->Option<&str>{self.chat.rendered_prompt.as_deref()}
+    pub(super) fn has_context(&self)->bool{self.chat.has_context()}
     fn selected_launch(&self)->Option<Launch>{
         let index=self.selected?;
         let (executable,arguments)=if index<self.candidates.len(){
@@ -101,7 +112,7 @@ impl Setup {
             }
         }
     }
-    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context){
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context,editor:&Editor){
         self.poll();
         self.chat.repaint(ctx);
         self.rendered=None;
@@ -112,17 +123,17 @@ impl Setup {
                 egui::ViewportBuilder::default().with_title("CBPF Assistant").with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
                 |ui,_|{
                     if ui.input(|input|input.viewport().close_requested()){self.close();return;}
-                    self.body(ui,true);
+                    self.body(ui,true,editor);
                 });
         }else{
             let available=root.available_width();
             if available<600.0&&!ctx.embed_viewports(){self.native=true;ctx.request_repaint();return;}
             let max=(available-300.0).max(180.0);
             egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
-                .size_range(180.0..=max).show(root,|ui|self.body(ui,false));
+                .size_range(180.0..=max).show(root,|ui|self.body(ui,false,editor));
         }
     }
-    fn body(&mut self,ui:&mut egui::Ui,native:bool){
+    fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor){
         ui.horizontal(|ui|{
             ui.strong("Assistant");
             if ui.button("Close").clicked(){self.close();}
@@ -131,7 +142,7 @@ impl Setup {
             }
         });
         if !self.open{return;}
-        ui.small("Chat only · no Remote model, file, terminal or CAD access granted.");
+        ui.small("Only explicit prompt/context · no file, terminal or CAD access granted.");
         ui.small("Local agents run with your OS permissions. This is not a sandbox.");
         if !self.busy(){
             egui::CollapsingHeader::new("Agent setup").default_open(true).show(ui,|ui|{
@@ -182,7 +193,7 @@ impl Setup {
         }
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());
-        let snap=self.chat.show(ui);
+        let snap=self.chat.show(ui,editor);
         self.rendered=Some((snap,self.chat.can_submit()));
     }
     fn show_form(&mut self,ctx:&egui::Context){

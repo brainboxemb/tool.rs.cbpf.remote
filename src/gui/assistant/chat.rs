@@ -3,7 +3,8 @@ use eframe::egui;
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 use crate::assistant::{ConfigStatus,Phase,connection::{Command,Connection,Launch,Snapshot}};
 use std::time::Duration;
-use super::transcript;
+use super::{context::Draft, transcript};
+use super::super::editor::Editor;
 
 #[derive(Default)]
 pub(super) struct Chat {
@@ -11,6 +12,8 @@ pub(super) struct Chat {
     prompt:String,
     pending:Option<(u64,bool)>,
     message:Option<String>,
+    context:Draft,
+    pub(super) rendered_prompt:Option<String>,
 }
 impl Chat {
     pub(super) fn active(&self)->bool{
@@ -21,6 +24,7 @@ impl Chat {
         let connection=Connection::start(launch)?;
         self.connection=Some(connection);self.pending=None;self.message=None;
         self.prompt.clear();
+        self.clear_context();
         Ok(())
     }
     pub(super) fn disconnect(&self){
@@ -30,20 +34,44 @@ impl Chat {
         if self.active(){ctx.request_repaint_after(Duration::from_millis(50));}
     }
     pub(super) fn can_submit(&self)->bool{self.active()&&self.pending.is_none()}
+    pub(super) fn context_ready(&self)->bool {
+        self.can_submit() && self.snapshot().phase == Phase::Ready
+    }
+    pub(super) fn clear_context(&mut self) {
+        self.context = Draft::default();
+        self.rendered_prompt = None;
+    }
+    pub(super) fn has_context(&self)->bool { self.context.has_context() }
+    pub(super) fn capture_source(&mut self,editor:&Editor)->Result<(),String>{
+        if !self.context_ready(){return Err("Assistant is not ready".into());}
+        self.context.capture_source(editor)
+    }
+    pub(super) fn add_reference(&mut self,id:&str)->Result<(),String>{
+        if !self.context_ready(){return Err("Assistant is not ready".into());}
+        self.context.add_reference(id)
+    }
+    pub(super) fn set_prompt(&mut self,text:&str){self.prompt=text.to_owned();}
+    pub(super) fn submit_current_prompt(&mut self,editor:&Editor)->Result<(),String>{
+        if !self.context_ready(){return Err("Assistant is not ready".into());}
+        if self.prompt.trim().is_empty(){return Err("Enter a question".into());}
+        let text=self.context.compose(&self.prompt,editor)?;
+        self.submit(Command::Prompt(text))
+    }
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{
         if self.pending.is_some(){return Err("Awaiting agent acknowledgement".into());}
         let clear=matches!(&command,Command::Prompt(_));
         let id=self.connection.as_mut().ok_or("Agent is disconnected")?.submit(command)?;
         self.pending=Some((id,clear)); self.message=None; Ok(())
     }
-    pub(super) fn show(&mut self,ui:&mut egui::Ui)->std::sync::Arc<Snapshot>{
+    pub(super) fn show(&mut self,ui:&mut egui::Ui,editor:&Editor)->std::sync::Arc<Snapshot>{
+        self.rendered_prompt=None;
         self.repaint(ui.ctx());
         let snap=self.snapshot();
         if let Some((id,clear))=self.pending{
             if let Some((ack,ok))=snap.acknowledged{
                 if ack==id{
                     self.pending=None;
-                    if ok&&clear{self.prompt.clear();}
+                    if ok&&clear{self.prompt.clear();self.clear_context();}
                 }
             }
             if !self.active(){self.pending=None;}
@@ -51,6 +79,7 @@ impl Chat {
         let active=self.active();
         ui.separator();
         let mut command=None;
+        let mut send_prompt=false;
         ui.horizontal(|ui|{
             let label=match snap.phase{Phase::Prompting=>"Working",Phase::Ready=>"Ready",Phase::Failed=>"Connection failed",Phase::Cancelling=>"Stopping",Phase::Configuring=>"Updating settings",Phase::Disconnected=>"Disconnected",_=>"Connecting"};
             ui.label(label);
@@ -86,10 +115,46 @@ impl Chat {
         // Like SolidCraft, the composer occupies a bottom panel; only the
         // conversation scrolls. A resize changes available transcript height.
         egui::Panel::bottom("assistant_composer").resizable(false).show(ui,|ui|{
+            ui.add_enabled_ui(ready,|ui|{
+                ui.horizontal_wrapped(|ui|{
+                    if ui.button(if self.context.source_info().is_some(){"Recapture source"}else{"Include active source"}).clicked(){
+                        self.message=self.capture_source(editor).err();
+                    }
+                    if self.context.source_info().is_some()&&ui.small_button("Remove source").clicked(){
+                        self.context.remove_source();self.message=None;
+                    }
+                });
+                if let Some((title,dirty))=self.context.source_info(){
+                    ui.small(format!("Captured: {title}{}",if dirty{" (unsaved)"}else{""}));
+                }
+                let mut remove=None;
+                for (i,id) in self.context.entries().iter().enumerate(){
+                    ui.horizontal_wrapped(|ui|{
+                        ui.small(id);
+                        if ui.small_button("Remove").clicked(){remove=Some(i);}
+                    });
+                }
+                if let Some(i)=remove{self.context.remove_reference(i);self.message=None;}
+                ui.small("Add API entries from Help > CBPF API reference.");
+            });
             let r=ui.add_enabled(ready,egui::TextEdit::multiline(&mut self.prompt).font(egui::FontId::proportional(15.0))
                 .desired_rows(3).desired_width(f32::INFINITY).char_limit(4096).hint_text("Message the Assistant…"));
             let shortcut=r.has_focus()&&ui.input(|i|i.modifiers.command&&i.key_pressed(egui::Key::Enter));
-            let can_send=ready&&!self.prompt.trim().is_empty()&&self.prompt.len()<=16*1024;
+            let composed=self.context.compose(&self.prompt,editor);
+            if self.context.has_context(){
+                match &composed{
+                    Ok(text)=>{
+                        ui.small(format!("Exact message preview · {} / {} UTF-8 bytes",text.len(),crate::assistant::MAX_PROMPT));
+                        egui::ScrollArea::vertical().id_salt("assistant_context_preview").max_height(100.0)
+                            .show(ui,|ui|{
+                                ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap().selectable(true));
+                            });
+                        self.rendered_prompt=Some(text.clone());
+                    }
+                    Err(error)=>{ui.colored_label(ui.visuals().error_fg_color,error);}
+                }
+            }
+            let can_send=ready&&!self.prompt.trim().is_empty()&&composed.is_ok();
             ui.horizontal(|ui|{
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                     if snap.phase==Phase::Prompting||snap.phase==Phase::Cancelling{
@@ -97,13 +162,15 @@ impl Chat {
                         if r.clicked(){command=Some(Command::Cancel);}
                     }else{
                         let r=ui.add_enabled(can_send,egui::Button::new("Send"));
-                        if r.clicked()||(can_send&&shortcut){command=Some(Command::Prompt(self.prompt.clone()));}
+                        if r.clicked()||(can_send&&shortcut){send_prompt=true;}
                     }
                 });
             });
         });
         transcript::show(ui,&snap);
-        if let Some(command)=command{
+        if send_prompt{
+            if let Err(error)=self.submit_current_prompt(editor){self.message=Some(error);}
+        }else if let Some(command)=command{
             if let Err(error)=self.submit(command){self.message=Some(error);}
         }
         snap
