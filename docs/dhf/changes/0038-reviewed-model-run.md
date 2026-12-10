@@ -41,3 +41,7 @@ Design prepared while I037 qualifies. Integrate with qualified I037 DEV before i
 I037 PR #124 passed both platforms and was merged at 299059517f9e5c61f296531a6d15e5ad954f7105. The permanent DEV check is separate. The independent fixture helper is integrated with the exact I037 verification keys; the additional connected test executes only the fixed expected source, after disconnect and after a separate ordinary Run action. Connection itself is allowed only the existing read-only revision/document-list observation before Run.
 
 The existing Assistant smoke is still executed with no CAD connection. Its guard check drives the actual approval owner with a local synthetic parameter observation and the existing Settings modal flag, restores both guards, and verifies that the same candidate can still be approved. UI-014 records that check. The separate control fixture launches the same deterministic peer in an explicit fixed-source model smoke mode, disconnects it before connecting to SolidCraft, verifies only the standard connection reads before ordinary Run, then independently verifies inventory, previous document geometry and the new box. UI-015 records that result. The test mode checks the fixed source before executing; it is not an API for arbitrary Assistant execution.
+
+## Integration
+
+PR #126 and permanent DEV passed both platforms. See [I038-01](../reports/I038-01.md). Manual real-provider acceptance remains separate.

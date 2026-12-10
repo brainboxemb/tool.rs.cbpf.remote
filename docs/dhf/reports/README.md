@@ -118,6 +118,8 @@ Write a report after every work session. A report records results, not intended 
 | [I037-01](I037-01.md) | Guarded approval, changed-range review, Undo/Redo and test corrections |
 | [I037-02](I037-02.md) | PR and permanent DEV qualified; exact Windows package |
 
+| [I038-01](I038-01.md) | Reviewed source to SolidCraft, PR and permanent DEV passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

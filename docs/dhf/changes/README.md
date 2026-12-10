@@ -84,6 +84,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I037 | [Compare and accept Assistant proposal](0037-apply-assistant-proposal.md) |
 
+| I038 | [Reviewed source to SolidCraft](0038-reviewed-model-run.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
