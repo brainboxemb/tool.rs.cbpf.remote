@@ -3,8 +3,8 @@ use eframe::egui;
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 use crate::assistant::{ConfigStatus,Phase,connection::{Command,Connection,Launch,Snapshot}};
 use std::time::Duration;
-use super::{context::Draft, proposal::Proposals, transcript};
-use super::super::editor::Editor;
+use super::{changed_range, context::Draft, proposal::Proposals, transcript};
+use super::super::editor::{Editor,RunSource};
 
 struct Pending {
     id: u64,
@@ -79,7 +79,7 @@ impl Chat {
         let id=self.connection.as_mut().ok_or("Agent is disconnected")?.submit(command)?;
         self.pending=Some(Pending{id,clear_prompt:clear,bind_source}); self.message=None; Ok(())
     }
-    pub(super) fn show(&mut self,ui:&mut egui::Ui,editor:&Editor)->std::sync::Arc<Snapshot>{
+    pub(super) fn show(&mut self,ui:&mut egui::Ui,editor:&Editor,can_edit:bool)->(std::sync::Arc<Snapshot>,Option<u64>){
         self.rendered_prompt=None;
         self.rendered_review=None;
         self.repaint(ui.ctx());
@@ -115,7 +115,7 @@ impl Chat {
         if let Some(error)=snap.error.as_ref().or(self.message.as_ref()){
             ui.colored_label(ui.visuals().error_fg_color,error);
         }
-        if self.connection.is_none(){return snap;}
+        if self.connection.is_none(){return (snap,None);}
         let ready=self.can_submit()&&snap.phase==Phase::Ready;
         if !snap.config.is_empty(){
             ui.add_enabled_ui(ready,|ui|ui.horizontal_wrapped(|ui|{
@@ -207,13 +207,13 @@ impl Chat {
         if let Some((id,section))=selected{
             if let Err(error)=self.select_proposal(editor,id,section){self.message=Some(error);}
         }
-        self.show_review(ui.ctx(),editor);
+        let approval=self.show_review(ui.ctx(),editor,ready&&can_edit);
         if send_prompt{
             if let Err(error)=self.submit_current_prompt(editor){self.message=Some(error);}
         }else if let Some(command)=command{
             if let Err(error)=self.submit(command){self.message=Some(error);}
         }
-        snap
+        (snap,approval)
     }
     pub(super) fn select_proposal(&mut self,editor:&Editor,id:u64,section:usize)->Result<(),String>{
         if !self.context_ready(){return Err("Assistant is not ready.".into());}
@@ -224,14 +224,27 @@ impl Chat {
         self.proposals.review(editor).map(|r|(r.original,r.replacement,r.current))
     }
     pub(super) fn dismiss_proposal(&mut self){self.proposals.dismiss();self.rendered_review=None;}
-    fn show_review(&mut self,ctx:&egui::Context,editor:&Editor){
-        let Some(review)=self.proposals.review(editor) else{return;};
+    pub(super) fn approval_id(&self,editor:&Editor)->Option<u64>{self.proposals.review(editor).map(|r|r.approval_id)}
+    pub(super) fn take_approved(&mut self,editor:&Editor,id:u64)->Result<(RunSource,String),String>{
+        if !self.context_ready(){return Err("Assistant is not ready.".into());}
+        let snap=self.snapshot();
+        let approved=self.proposals.take_approved(&snap,editor,id)?;
+        self.rendered_review=None;
+        Ok(approved)
+    }
+    fn show_review(&mut self,ctx:&egui::Context,editor:&Editor,can_edit:bool)->Option<u64>{
+        let Some(review)=self.proposals.review(editor) else{return None;};
         let identity=(review.turn,review.section,review.current);
-        let mut open=true;let mut dismiss=false;let mut rendered=false;
+        let mut open=true;let mut dismiss=false;let mut rendered=false;let mut approval=None;
         egui::Window::new("Assistant source proposal").id(egui::Id::new("assistant-source-proposal"))
             .open(&mut open).default_width(620.0).resizable(true).show(ctx,|ui|{
                 rendered=true;
-                ui.label("Review only · complete replacement · no changes have been applied.");
+                ui.label("Review before applying. No save or Run follows acceptance.");
+                if editor.dirty(){ui.strong("Applying replaces unsaved text in the active source tab.");}
+                let delta=changed_range::changed_range(review.original,review.replacement);
+                ui.small(format!("Changed range (not a minimal diff): {} identical lines before, {} after; {} old / {} new lines in between.",
+                    changed_range::lines(delta.prefix),changed_range::lines(delta.suffix),
+                    changed_range::lines(delta.original),changed_range::lines(delta.replacement)));
                 if !review.current{
                     ui.colored_label(ui.visuals().warn_fg_color,"The active source differs from the original capture. Dismiss this proposal or return to that exact source.");
                 }
@@ -244,10 +257,16 @@ impl Chat {
                     ui.add(egui::Label::new(egui::RichText::new(review.replacement).monospace()).selectable(true));
                 });
                 ui.separator();
-                if ui.button("Dismiss").clicked(){dismiss=true;}
+                ui.horizontal_wrapped(|ui|{
+                    if ui.button("Dismiss").clicked(){dismiss=true;}
+                    if ui.add_enabled(can_edit&&review.current,egui::Button::new("Apply to editor (without save or run)")).clicked(){
+                        approval=Some(review.approval_id);
+                    }
+                });
             });
         if rendered{self.rendered_review=Some(identity);}
-        if !open||dismiss{self.dismiss_proposal();}
+        if !open||dismiss{self.dismiss_proposal();return None;}
+        approval
     }
     pub(super) fn snapshot(&self)->std::sync::Arc<Snapshot>{
         self.connection.as_ref().map(Connection::snapshot).unwrap_or_default()

@@ -509,6 +509,18 @@ impl View {
         self.close_prompt || self.settings_open || self.tab_close_prompt.is_some()
     }
 
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) fn apply_assistant_proposal(&mut self, client: &Client, ctx: &egui::Context, id: u64) -> Result<(), String> {
+        if !self.can_edit(client) || self.close_approved {
+            return Err("Finish the pending workbench action before applying source.".into());
+        }
+        let (capture,replacement)=self.assistant.take_approved(&self.editor,id)?;
+        self.editor.replace_captured_source(ctx,&capture,replacement)?;
+        self.message="Assistant source applied to editor; not saved or run.".into();
+        self.dock.record("Assistant proposal",&self.message,false);
+        Ok(())
+    }
+
     fn can_edit(&self, client: &Client) -> bool {
         !self.modal_open() && !client.pending() && !self.project.busy() && !self.parameter_draft.dirty()
     }
@@ -715,7 +727,7 @@ impl View {
             });
         }
         #[cfg(any(target_os="linux",windows))]
-        self.assistant.show(root, &ctx, &self.editor);
+        let approval={let can_edit=self.can_edit(client)&&!self.close_approved;self.assistant.show(root,&ctx,&self.editor,can_edit)};
         let mut tab_close = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {
@@ -782,6 +794,13 @@ impl View {
                     self.file_feedback("Save As");
                 } else { self.use_path(save, &path); }
             } else if open { self.path_prompt = Some((save, path)); }
+        }
+        #[cfg(any(target_os="linux",windows))]
+        if let Some(id)=approval {
+            if let Err(error)=self.apply_assistant_proposal(client,&ctx,id){
+                self.message=error;
+                self.dock.record("Assistant proposal",&self.message,true);
+            }
         }
         if self.close_prompt {
             egui::Window::new("Close CBPF Remote?").collapsible(false).resizable(false)

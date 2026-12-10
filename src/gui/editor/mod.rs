@@ -7,6 +7,40 @@ use eframe::egui;
 impl Editor {
     pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.tabs[self.active].id)) }
 
+    /// One exact-source replacement, using the existing editor undoer.
+    pub(super) fn replace_captured_source(&mut self, ctx: &egui::Context, capture: &RunSource,
+                                         replacement: String) -> Result<(), String> {
+        use egui::text::{CCursor, CCursorRange};
+        if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
+        crate::model_run::validate_source(&replacement)?;
+        if self.text() == replacement { return Ok(()); }
+        let id = self.widget_id();
+        let mut state = egui::TextEdit::load_state(ctx, id)
+            .ok_or("The source editor state is unavailable; reopen the review.")?;
+        let original = self.text().to_owned();
+        let old_count = original.chars().count();
+        let new_count = replacement.chars().count();
+        let previous = state.cursor.char_range()
+            .unwrap_or_else(|| CCursorRange::one(CCursor::new(old_count)));
+        let old_selection = CCursorRange::two(
+            CCursor::new(usize::from(previous.secondary.index).min(old_count)),
+            CCursor::new(usize::from(previous.primary.index).min(old_count)));
+        let new_selection = CCursorRange::two(
+            CCursor::new(usize::from(previous.secondary.index).min(new_count)),
+            CCursor::new(usize::from(previous.primary.index).min(new_count)));
+        // Adapted from the previous Remote source_ui.rs (MIT).
+        let mut undo = state.undoer();
+        undo.add_undo(&(old_selection, original));
+        undo.add_undo(&(new_selection, replacement.clone()));
+        state.set_undoer(undo);
+        state.cursor.set_char_range(Some(new_selection));
+        self.set_text(replacement);
+        state.store(ctx, id);
+        ctx.memory_mut(|m| m.request_focus(id));
+        ctx.request_repaint();
+        Ok(())
+    }
+
     pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<u64> {
         let selected = self.tabs[self.active].id;
         let mut requested = None;
@@ -92,6 +126,54 @@ fn logical_line_numbers(rows: impl Iterator<Item = bool>) -> impl Iterator<Item 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_replacement_uses_existing_editor_undo_and_preserves_saved_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("model.py");
+        std::fs::write(&path, "# saved\n").unwrap();
+        let mut editor = Editor::default();
+        editor.set_text("other dirty source".into());
+        editor.open_path(path.to_str().unwrap()).unwrap();
+        let id = editor.active_id();
+        let original = "# Unsaved café 🧰\nmodel = Box(";
+        let replacement = "from cbpf import Box\nmodel = Box(1, 2, 3)\n";
+        editor.set_text(original.into());
+        let capture = editor.capture_source();
+        let ctx = egui::Context::default();
+        let draw = |editor: &mut Editor, input: egui::RawInput| {
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_max_width(500.0); ui.set_max_height(300.0);
+                editor.draw_source(ui);
+            });
+            output.textures_delta.clear(); // Headless input test; no renderer.
+        };
+        draw(&mut editor, egui::RawInput::default());
+        editor.replace_captured_source(&ctx, &capture, replacement.into()).unwrap();
+        assert_eq!(editor.text(), replacement);
+        assert!(editor.dirty());
+        assert_eq!(editor.active_id(), id);
+        assert_eq!(editor.path(), path.to_str().unwrap());
+        assert!(editor.contains_dirty_source("other dirty source"));
+        assert!(editor.replace_captured_source(&ctx, &capture, "stale".into()).is_err());
+        assert_eq!(editor.text(), replacement);
+
+        let key = |modifiers: egui::Modifiers| egui::RawInput {
+            events: vec![egui::Event::Key { key: egui::Key::Z, physical_key: Some(egui::Key::Z),
+                pressed: true, repeat: false, modifiers }],
+            ..Default::default()
+        };
+        draw(&mut editor, egui::RawInput::default());
+        draw(&mut editor, key(egui::Modifiers::COMMAND));
+        assert_eq!(editor.text(), original);
+        assert!(editor.dirty());
+        draw(&mut editor, egui::RawInput::default());
+        draw(&mut editor, key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT));
+        assert_eq!(editor.text(), replacement);
+        assert!(editor.dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
+        assert!(editor.contains_dirty_source("other dirty source"));
+    }
 
     #[test]
     fn rendered_close_control_targets_inactive_tab_in_both_themes() {
