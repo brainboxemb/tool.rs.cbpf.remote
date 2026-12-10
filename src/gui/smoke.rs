@@ -143,7 +143,7 @@ impl Smoke {
                 }
                 if self.phase == 15 && elapsed >= Duration::from_millis(250) {
                     println!("GUI smoke passed");
-                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard}));
+                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard,"palettes":{"light":view.observed_palettes[0],"dark":view.observed_palettes[1]}}));
                     self.completed.set(true);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

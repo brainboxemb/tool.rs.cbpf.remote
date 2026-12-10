@@ -22,6 +22,7 @@ pub(super) struct View {
     theme_ready: bool,
     pub(super) rendered_panels: u8,
     pub(super) rendered_themes: u8,
+    pub(super) observed_palettes: [Option<serde_json::Value>; 2],
     pub(super) rendered_collapsed: bool,
     pending_action: Option<String>,
     about_open: bool,
@@ -232,7 +233,11 @@ impl View {
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
 
-        egui::Panel::top("workbench-toolbar").resizable(false).show(root, |ui| {
+        let bar_frame = theme::bar_frame(root.style(), self.dark);
+        egui::Panel::top("workbench-toolbar").resizable(false).frame(bar_frame).show(root, |ui| {
+            if checking {
+                self.observed_palettes[usize::from(self.dark)] = Some(theme::observe(ui, &bar_frame, self.dark));
+            }
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
@@ -287,7 +292,7 @@ impl View {
                 });
                 ui.separator();
                 let state = client.state();
-                if ui.add_enabled(!self.modal_open() && matches!(state, State::Disconnected | State::Failed), egui::Button::new("Connect")).clicked() {
+                if ui.add_enabled(!self.modal_open() && matches!(state, State::Disconnected | State::Failed), egui::Button::new(egui::RichText::new("Connect").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
                     self.connect(client);
                 }
                 if ui.add_enabled(!self.modal_open() && matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
@@ -301,7 +306,14 @@ impl View {
             });
         });
 
-        egui::Panel::bottom("status").resizable(false).show(root, |ui| {
+        let bar_frame = theme::bar_frame(root.style(), self.dark);
+        egui::Panel::bottom("status").resizable(false).frame(bar_frame).show(root, |ui| {
+            if checking {
+                if let Some(observed) = &mut self.observed_palettes[usize::from(self.dark)] {
+                    let color = bar_frame.fill;
+                    observed["status_bar"] = serde_json::Value::String(format!("#{:02X}{:02X}{:02X}",color.r(),color.g(),color.b()));
+                }
+            }
             ui.horizontal(|ui| {
                 let state = client.state();
                 if client.pending() { ui.spinner(); }
