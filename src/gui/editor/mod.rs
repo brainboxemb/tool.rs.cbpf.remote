@@ -55,7 +55,11 @@ impl Editor {
         // Adapted from the previous Remote source_ui.rs (MIT).
         let mut undo = state.undoer();
         undo.add_undo(&(old_selection, original));
-        undo.add_undo(&(new_selection, replacement.clone()));
+        let next=(new_selection,replacement.clone());
+        // A newly accepted edit replaces the old redo branch, just like typing.
+        // add_undo alone does not clear egui's redo entries.
+        undo.feed_state(ctx.input(|i|i.time),&next);
+        undo.add_undo(&next);
         state.set_undoer(undo);
         state.cursor.set_char_range(Some(new_selection));
         self.set_text(replacement);
@@ -222,6 +226,38 @@ mod tests {
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
         assert!(editor.contains_dirty_source("other dirty source"));
+    }
+
+    #[test]
+    fn new_replacement_after_undo_discards_redo_without_touching_other_tab(){
+        let ctx=egui::Context::default();
+        let mut editor=Editor::default();
+        editor.set_text("# background".into());
+        let background=editor.active_id();
+        editor.new_buffer().unwrap();
+        editor.set_text("# original café".into());
+        let active=editor.active_id();
+        let _=ctx.run_ui(egui::RawInput::default(),|ui|{editor.draw_source(ui);});
+        let initial=editor.capture_source();
+        editor.replace_captured_source(&ctx,&initial,"# first".into()).unwrap();
+        editor.history_action(&ctx,false);
+        assert_eq!(editor.text(),"# original café");
+        assert!(editor.history_available(&ctx,true));
+        let new_capture=editor.capture_source();
+        editor.replace_captured_source(&ctx,&new_capture,"# second".into()).unwrap();
+        assert!(!editor.history_available(&ctx,true));
+        editor.history_action(&ctx,true);
+        assert_eq!(editor.text(),"# second");
+        editor.history_action(&ctx,false);
+        assert_eq!(editor.text(),"# original café");
+        assert!(!editor.matches_run(&new_capture));
+        editor.history_action(&ctx,true);
+        assert_eq!(editor.text(),"# second");
+        editor.select(background).unwrap();
+        assert_eq!(editor.text(),"# background");
+        assert!(!editor.history_available(&ctx,false));
+        editor.select(active).unwrap();
+        assert_eq!(editor.text(),"# second");
     }
 
     #[test]

@@ -67,6 +67,11 @@ impl Dock {
         if self.expanded{self.preferred_height.clamp(155.0,maximum.max(155.0))}else{54.0}
     }
 
+    fn resize_by(&mut self,delta:f32,maximum:f32){
+        if self.expanded{self.preferred_height=(self.height(maximum)-delta).clamp(155.0,maximum.max(155.0));}
+        else if delta < -3.0{self.expanded=true;}
+    }
+
     // Visible resize grip from the previous Remote's workbench.
     pub(super) fn grip(&mut self,ui:&mut egui::Ui,maximum:f32){
         let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),12.0),egui::Sense::click_and_drag());
@@ -74,9 +79,7 @@ impl Dock {
             .on_hover_text("Drag to resize; double-click to collapse or expand");
         if response.double_clicked(){self.expanded=!self.expanded;ui.ctx().request_repaint();}
         else if response.dragged(){
-            let delta=response.drag_delta().y;
-            if self.expanded{self.preferred_height=(self.height(maximum)-delta).clamp(155.0,maximum);}
-            else if delta < -3.0{self.expanded=true;}
+            self.resize_by(response.drag_delta().y,maximum);
             ui.ctx().request_repaint();
         }
         let color=if response.hovered()||response.dragged(){ui.visuals().text_color()}else{ui.visuals().weak_text_color()};
@@ -132,6 +135,21 @@ impl Dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn diagnostic_grip_bounds_height_and_remembers_expanded_size(){
+        let mut dock=Dock::default();
+        assert_eq!(dock.height(400.0),180.0);
+        dock.resize_by(-40.0,400.0);
+        assert_eq!(dock.height(400.0),220.0);
+        dock.expanded=false;
+        assert_eq!(dock.height(400.0),54.0);
+        dock.resize_by(-5.0,400.0);
+        assert_eq!(dock.height(400.0),220.0);
+        dock.resize_by(-1000.0,400.0);
+        assert_eq!(dock.height(400.0),400.0);
+        dock.resize_by(1000.0,400.0);
+        assert_eq!(dock.height(400.0),155.0);
+    }
     #[test]
     fn problems_are_observed_bounded_and_clearable() {
         let mut dock = Dock::default();

@@ -179,6 +179,35 @@ fn show_entry(ui:&mut egui::Ui,entry:&Entry,active:Option<&Path>,enabled:bool,de
 mod tests{
     use super::*;
     #[test]
+    fn flat_rows_keep_width_height_and_nested_indentation_in_both_themes(){
+        for dark in [false,true]{
+            let ctx=egui::Context::default();
+            crate::gui::theme::apply(&ctx,dark);
+            let mut rows=Vec::new();
+            let output=ctx.run_ui(egui::RawInput::default(),|ui|{
+                ui.set_max_width(170.0);
+                ui.spacing_mut().item_spacing.y=0.0;
+                rows.push(tree_row(ui,"components",RowKind::Folder,0,true,false,true).rect);
+                rows.push(tree_row(ui,"a very long Python model filename.py",RowKind::Source,1,false,true,true).rect);
+                rows.push(tree_row(ui,"ci.yml",RowKind::Other,0,false,false,true).rect);
+            });
+            assert_eq!(rows.len(),3);
+            assert!(rows.iter().all(|r|(r.height()-22.0).abs()<0.1));
+            assert!(rows.iter().all(|r|(r.width()-rows[0].width()).abs()<0.1));
+            assert!((rows[1].top()-rows[0].bottom()).abs()<0.1);
+            // Inspect the actual laid-out glyphs, not an estimated indentation.
+            let texts:Vec<_>=output.shapes.iter().filter_map(|s|match &s.shape{
+                egui::Shape::Text(t)=>Some((t.galley.text().to_owned(),t.pos.x,t.galley.elided)),
+                _=>None,
+            }).collect();
+            let folder=texts.iter().find(|t|t.0=="components").unwrap();
+            let source=texts.iter().find(|t|t.0.starts_with("a very long")).unwrap();
+            assert!((source.1-folder.1-12.0).abs()<0.1);
+            assert!(source.2,"long label must be elided");
+        }
+    }
+
+    #[test]
     fn only_source_and_project_rows_are_openable(){
         for (name,expected) in [("model.py",RowKind::Source),("proj.yml",RowKind::Project),("ci.yml",RowKind::Other)]{
             assert_eq!(kind(&Entry{path:PathBuf::from(name),children:None}),expected);
