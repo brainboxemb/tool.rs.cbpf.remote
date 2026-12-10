@@ -48,6 +48,17 @@ pub enum Error { State, Protocol, Limit, Remote, Unsupported }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ConfigStatus { #[default] Idle, Pending, Confirmed, Rejected }
 
+/// Completion belongs to the exact correlated prompt reply, not to streamed text.
+/// An agent can reply end_turn after a local cancellation; that is not normal completion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Completion {
+    pub stop_reason: String,
+    pub locally_cancelled: bool,
+}
+impl Completion {
+    pub fn normal(&self) -> bool { self.stop_reason == "end_turn" && !self.locally_cancelled }
+}
+
 #[derive(Default)]
 pub struct Session {
     phase: Phase,
@@ -56,6 +67,7 @@ pub struct Session {
     session: Option<String>,
     events: Vec<Event>,
     text_bytes: usize,
+    completion: Option<Completion>,
     config: Vec<wire::ConfigOption>,
     pending_config: Option<(String, String)>,
     config_status: ConfigStatus,
@@ -64,6 +76,7 @@ pub struct Session {
 impl Session {
     pub fn phase(&self) -> Phase { self.phase }
     pub fn events(&self) -> &[Event] { &self.events }
+    pub fn completion(&self) -> Option<&Completion> { self.completion.as_ref() }
     pub fn config(&self) -> &[wire::ConfigOption] { &self.config }
     pub fn config_status(&self) -> ConfigStatus { self.config_status }
     /// Only agent-advertised choices. A change is not confirmed until the correlated reply.
@@ -102,6 +115,7 @@ impl Session {
         let request = self.send(Phase::Prompting, "session/prompt", params)?;
         self.events.clear();
         self.text_bytes = 0;
+        self.completion = None;
         Ok(request)
     }
 
@@ -145,6 +159,7 @@ impl Session {
         self.session = None;
         self.events.clear();
         self.text_bytes = 0;
+        self.completion = None;
         self.config.clear(); self.pending_config=None; self.config_status=ConfigStatus::Idle;
     }
 
@@ -222,6 +237,10 @@ impl Session {
             }
             Phase::Prompting | Phase::Cancelling if result["stopReason"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128) => {
                 self.push(Event::Ended)?;
+                self.completion = Some(Completion {
+                    stop_reason: result["stopReason"].as_str().ok_or(Error::Protocol)?.to_owned(),
+                    locally_cancelled: self.phase == Phase::Cancelling,
+                });
                 self.phase = Phase::Ready;
             }
             _ => return Err(Error::Protocol),
@@ -344,6 +363,36 @@ mod tests {
         s.receive(&wire::reply(p["id"].clone(),json!({"stopReason":"cancelled"}))).unwrap();
         assert_eq!(s.events(),&[Event::Text("Hello world".into()),Event::PermissionDenied,Event::Ended]);
         assert_eq!(s.phase(),Phase::Ready);
+    }
+
+    #[test]
+    fn completion_is_correlated_and_cancellation_is_never_normal() {
+        for (reason, cancel, expected) in [
+            ("end_turn", false, true), ("end_turn", true, false),
+            ("cancelled", true, false), ("max_tokens", false, false),
+            ("refusal", false, false), ("other", false, false),
+        ] {
+            let mut s = ready();
+            let request = s.prompt("question").unwrap();
+            assert!(s.completion().is_none());
+            s.receive(&chunk("s", "partial")).unwrap();
+            assert!(s.completion().is_none());
+            if cancel { s.cancel().unwrap(); }
+            s.receive(&wire::reply(request["id"].clone(),json!({"stopReason":reason}))).unwrap();
+            let completed = s.completion().unwrap().clone();
+            assert_eq!(completed.stop_reason, reason);
+            assert_eq!(completed.locally_cancelled, cancel);
+            assert_eq!(completed.normal(), expected);
+            assert_eq!(s.prompt(""), Err(Error::Limit));
+            assert_eq!(s.completion(), Some(&completed));
+            s.prompt("next").unwrap();
+            assert!(s.completion().is_none());
+        }
+        let mut s = ready();
+        let request = s.prompt("question").unwrap();
+        assert_eq!(s.receive(&wire::reply(json!(request["id"].as_u64().unwrap() + 1),
+            json!({"stopReason":"end_turn"}))), Err(Error::Protocol));
+        assert!(s.completion().is_none());
     }
 
     #[test]

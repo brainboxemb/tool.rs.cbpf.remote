@@ -105,7 +105,7 @@ def main():
         actual=json.loads(text[len(prefix):])
         expected=json.loads(context.read_text(encoding="utf-8"))
         assert actual==expected, "Synthetic context differs: "+repr(actual)
-        update("agent_message_chunk",content={"type":"text","text":"Context received"})
+        update("agent_message_chunk",content={"type":"text","text":"Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished"})
         reply(third,{"stopReason":"end_turn"})
         path.with_suffix(".context_verified").write_text("exact context received",encoding="utf-8")
     path.with_suffix(".complete").write_text("expected turns, config and cancel",encoding="utf-8")
