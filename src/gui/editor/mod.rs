@@ -112,11 +112,12 @@ mod tests {
             editor.new_buffer().unwrap();
             let active = editor.active_id();
             let mut requested = None;
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.set_max_width(360.0);
                 ui.set_max_height(300.0);
                 requested = editor.draw_source(ui);
             });
+            output.textures_delta.clear(); // Headless input test; no renderer.
             assert!(requested.is_none());
             let mut positions = Vec::new();
             for shape in &output.shapes { close_positions(&shape.shape, &mut positions); }
@@ -130,11 +131,12 @@ mod tests {
                     }],
                     ..Default::default()
                 };
-                let _ = ctx.run_ui(input, |ui| {
+                let mut output = ctx.run_ui(input, |ui| {
                     ui.set_max_width(360.0);
                     ui.set_max_height(300.0);
                     requested = editor.draw_source(ui);
                 });
+                output.textures_delta.clear();
             }
             assert_eq!(requested, Some(first));
             assert_eq!(editor.active_id(), active);
