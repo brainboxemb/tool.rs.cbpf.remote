@@ -74,6 +74,14 @@ impl Setup {
         if !self.open{return Err("Assistant is closed".into());}
         self.chat.take_approved(editor,id)
     }
+    fn selected_name(&self)->Option<&str>{
+        let index=self.selected?;
+        if index<self.candidates.len(){Some(self.candidates[index].name)}
+        else{self.profiles.get(index-self.candidates.len()).map(|row|row.name.as_str())}
+    }
+    fn supported(row:&Candidate)->bool{
+        row.executable.as_ref().is_some_and(|p|connection::executable_supported(p))
+    }
     fn selected_launch(&self)->Option<Launch>{
         let index=self.selected?;
         let (executable,arguments)=if index<self.candidates.len(){
@@ -119,8 +127,11 @@ impl Setup {
             match scan.try_recv(){
                 Ok(rows)=>{
                     let selected_profile=self.selected.and_then(|i|i.checked_sub(self.candidates.len()));
+                    let selected_agent=self.selected.and_then(|i|self.candidates.get(i)).map(|row|row.id);
                     self.candidates=rows;
-                    self.selected=selected_profile.map(|i|self.candidates.len()+i);
+                    self.selected=selected_profile.filter(|i|*i<self.profiles.len()).map(|i|self.candidates.len()+i)
+                        .or_else(||self.candidates.iter().position(|row|Some(row.id)==selected_agent&&Self::supported(row)))
+                        .or_else(||self.candidates.iter().position(Self::supported));
                     self.scan=None;
                 }
                 Err(TryRecvError::Disconnected)=>{self.scan=None;self.message=Some("Agent discovery failed".into());}
@@ -154,40 +165,46 @@ impl Setup {
     fn body(&mut self,ui:&mut egui::Ui,native:bool,editor:&Editor,history:&History,can_edit:bool)->Option<u64>{
         ui.horizontal(|ui|{
             ui.strong("Assistant");
-            if ui.button("Close").clicked(){self.close();}
-            if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"})).clicked(){
-                self.native=!native;ui.ctx().request_repaint();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                if ui.button("Close").clicked(){self.close();}
+                if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"})).clicked(){
+                    self.native=!native;ui.ctx().request_repaint();
+                }
+            });
         });
         if !self.open{return None;}
-        ui.small("Only explicit prompt/context · no file, terminal or CAD access granted.");
-        ui.small("Local agents run with your OS permissions. This is not a sandbox.");
+        ui.small("Local agents retain OS permissions; not sandboxed.").on_hover_text(
+            "Remote shares only explicitly selected prompt and context. It grants no filesystem, terminal or CAD access. The external agent retains your ordinary OS permissions.");
         if !self.busy(){
-            egui::CollapsingHeader::new("Agent setup").default_open(true).show(ui,|ui|{
-                egui::ScrollArea::vertical().id_salt("assistant_setup").max_height(240.0).show(ui,|ui|{
+            // The connection action stays outside all optional scrolling settings.
+            ui.horizontal_wrapped(|ui|{
+                ui.strong(self.selected_name().unwrap_or("Choose agent"));
+                if ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect")).clicked(){
+                    self.message=self.connect().err();
+                }
+            });
+            if !self.busy(){
+                egui::ScrollArea::vertical().id_salt("assistant_setup").max_height((ui.available_height()-32.0).max(0.0)).show(ui,|ui|{
                     ui.horizontal_wrapped(|ui|{
                         if ui.add_enabled(self.scan.is_none(),egui::Button::new("Refresh")).clicked(){self.refresh(ui.ctx());}
                         if ui.add_enabled(self.profiles.len()<32,egui::Button::new("Add agent…")).clicked(){self.form=Some(Form::default());}
                         if self.scan.is_some(){ui.spinner();}
                     });
-                    if self.candidates.is_empty(){ui.small("Refresh to find installed agents, or add an explicit executable profile.");}
+                    if self.candidates.is_empty(){ui.small("Refresh to find installed agents.");}
                     let mut copy=None;
-                    for (i,row) in self.candidates.iter().enumerate(){
+                    for (i,row) in self.candidates.iter().enumerate().filter(|(_,r)|Self::supported(r)){
                         ui.horizontal_wrapped(|ui|{
-                            let supported=row.executable.as_ref().is_some_and(|p|connection::executable_supported(p));
-                            let label=if supported{row.name.to_owned()}else if row.found{format!("{} (manual executable required)",row.name)}else{format!("{} (not detected)",row.name)};
-                            if ui.add_enabled_ui(supported,|ui|ui.selectable_label(self.selected==Some(i),label)).inner.clicked(){self.selected=Some(i);}
-                            if supported&&self.profiles.len()<32&&ui.small_button("Copy profile").clicked(){
+                            if ui.selectable_label(self.selected==Some(i),row.name).clicked(){self.selected=Some(i);}
+                            if self.profiles.len()<32&&ui.small_button("Copy profile").clicked(){
                                 copy=Some(Form{name:format!("{} (copy)",row.name),executable:row.executable.as_ref().unwrap().to_string_lossy().into_owned(),arguments:row.args.join("\n")});
                             }
-                            if !row.found{ui.small(row.install);}
                         });
                     }
                     if let Some(form)=copy{self.form=Some(form);}
                     let mut remove=None;
                     for (i,row) in self.profiles.iter().enumerate(){
                         let index=self.candidates.len()+i;
-                        ui.horizontal(|ui|{
+                        ui.horizontal_wrapped(|ui|{
                             if ui.selectable_label(self.selected==Some(index),&row.name).clicked(){self.selected=Some(index);}
                             if ui.small_button("Remove").clicked(){remove=Some(i);}
                         });
@@ -196,18 +213,28 @@ impl Setup {
                         let index=self.candidates.len()+i;self.profiles.remove(i);
                         self.selected=self.selected.and_then(|s|if s==index{None}else{Some(if s>index{s-1}else{s})});
                     }
-                    ui.small("Session profiles only. No automatic installation or login.");
-                    ui.label("Working directory (optional, absolute)");
-                    ui.add(egui::TextEdit::singleline(&mut self.directory).char_limit(4096).hint_text("Application directory if empty"));
-                    if let Some(launch)=self.selected_launch(){
-                        ui.label(format!("Executable: {}",launch.executable.display()));
-                        ui.small(format!("{} argument(s)",launch.arguments.len()));
+                    if self.candidates.iter().any(|r|!Self::supported(r)){
+                        egui::CollapsingHeader::new("Unavailable agents").default_open(false).show(ui,|ui|{
+                            for row in self.candidates.iter().filter(|r|!Self::supported(r)){
+                                ui.label(row.name);
+                                if row.found{ui.small("Explicit executable required");}
+                                else{ui.add(egui::Label::new(egui::RichText::new(row.install).monospace()).wrap().selectable(true));}
+                            }
+                        });
                     }
-                    if ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect")).clicked(){
-                        self.message=self.connect().err();
-                    }
+                    egui::CollapsingHeader::new("Advanced settings").default_open(false).show(ui,|ui|{
+                        ui.small("Session profiles only. No automatic installation or login.");
+                        ui.label("Working directory (optional, absolute)");
+                        ui.add(egui::TextEdit::singleline(&mut self.directory).char_limit(4096).hint_text("Application directory if empty").desired_width(f32::INFINITY));
+                        if let Some(launch)=self.selected_launch(){
+                            ui.add(egui::Label::new(format!("Executable: {}",launch.executable.display())).wrap().selectable(true));
+                            ui.small(format!("{} argument(s)",launch.arguments.len()));
+                        }else if !self.directory.is_empty()&&!PathBuf::from(&self.directory).is_absolute(){
+                            ui.colored_label(ui.visuals().error_fg_color,"Working directory must be absolute.");
+                        }
+                    });
                 });
-            });
+            }
         }
         if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
         self.show_form(ui.ctx());

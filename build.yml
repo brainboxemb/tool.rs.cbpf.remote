@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/137-i044-document-revisions
+branch: issue/145-i048-assistant-layout
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
