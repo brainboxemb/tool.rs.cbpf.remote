@@ -8,7 +8,7 @@ pub use source::read_worker_source;
 use crate::error::{Failure, FailureKind, Stream, failure};
 use crate::output::{bounded_text, join_reader, reader};
 use crate::process::{RunResult, SOURCE_LIMIT, python_command, stop_child, wait_child};
-use frame::{Fault, MAX_CALLS, Message, protocol, read_frames, write_frame};
+use frame::{Fault, Message, protocol, read_frames, write_frame};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
@@ -53,7 +53,7 @@ fn exchange(
         }
         let object = message.as_object().ok_or_else(|| protocol("expected frame object"))?;
         match message["kind"].as_str() {
-            Some("call") if object.len() == 4 && next_id <= MAX_CALLS
+            Some("call") if object.len() == 4
                 && message["id"].as_u64() == Some(next_id) => {
                 let command = message["command"].as_str()
                     .filter(|name| !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control))

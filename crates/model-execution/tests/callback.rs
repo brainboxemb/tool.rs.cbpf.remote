@@ -59,22 +59,33 @@ fn invalid_requests_never_reach_handler() {
 
 #[test]
 fn result_and_response_limits() {
-    let error = run_callback_fixture(&python(), "result = {'x': 'a' * 8192}", NORMAL,
+    let error = run_callback_fixture(&python(), "result = {'x': 'a' * (2 * 1024 * 1024)}", NORMAL,
         |_, _, _| panic!("unexpected callback")).unwrap_err();
     assert_eq!(error.kind, FailureKind::OutputLimit(Stream::Stdout));
     let error = run_callback_fixture(&python(), "print('x' * 8192)\nresult = {}", NORMAL,
         |_, _, _| panic!("unexpected callback")).unwrap_err();
     assert_eq!(error.kind, FailureKind::OutputLimit(Stream::Stderr));
-    for response in [json!([]), json!({"x": "a".repeat(8192)})] {
+    for response in [json!([]), json!({"x": "a".repeat(2 * 1024 * 1024)})] {
         let error = run_callback_fixture(&python(), "call('one', '{}')\nresult = {}", NORMAL,
             |_, _, _| Ok(response.clone())).unwrap_err();
         assert_eq!(error.kind, FailureKind::Protocol);
     }
+}
+
+#[test]
+fn model_sized_callback_exchange() {
     let mut calls = 0;
-    let error = run_callback_fixture(&python(), "for i in range(9): call('x', '{}')\nresult = {}", NORMAL,
-        |_, _, _| { calls += 1; Ok(json!({})) }).unwrap_err();
-    assert_eq!(calls, 8);
-    assert_eq!(error.kind, FailureKind::Protocol);
+    let result = run_callback_fixture(&python(),
+        "import json\nfor i in range(32):\n    a = json.loads(call('x', json.dumps({'index': i, 'text': 'x' * 8192})))\n    assert len(a['text']) == 65536\nresult = {'completed': 32}",
+        NORMAL, |name, args, _| {
+            assert_eq!(name, "x");
+            assert_eq!(args["index"], calls);
+            assert_eq!(args["text"].as_str().unwrap().len(), 8192);
+            calls += 1;
+            Ok(json!({"text": "a".repeat(65536)}))
+        }).unwrap();
+    assert_eq!(calls, 32);
+    assert_eq!(result.value, json!({"completed":32}));
 }
 
 #[test]
