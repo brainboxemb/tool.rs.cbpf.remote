@@ -36,7 +36,7 @@ Use the previous Remote's [user manual](https://github.com/brainboxemb/tool.cad.
 | Problems and output | Source-linked diagnostics, execution output and communication | I028 integrates recorded action failures, run output and observed CAD communication. No automatic syntax validation or invented progress. |
 | Runs and parameters | Run history, confirmed values and pending edits | I031 restores the confirmed parameter table and guarded Apply to a new CAD tab. I032 adds read-only session Run/Apply history. |
 | API reference | Search the matching CBPF modeling API | I033 restores the read-only version-matched catalog and browser. |
-| Assistant | Optional docked or separate window, explicit model access | Later scope; prior preview had separate qualification limits. |
+| Assistant | Optional docked or separate window, explicit model access | I034 restores opt-in local ACP chat; explicit model context remains a later milestone. |
 
 This table records integrated scope, not a completed manual visual inspection. The previous interface is the reference; the target feature scope and acceptance order need review. No new layout or toolkit is proposed here.
 
@@ -100,6 +100,8 @@ I031 parameter observation is bound to the exact generated document and captured
 I032 retains the latest 16 accepted Run and Apply actions in the GUI session. The source and result are immutable shared values; the existing Client action ID and completion Event bind observations to the run. The Runs panel filters by active source-tab ID and compares captured path/text with the editor. It reads recorded measurements, parameter observations, diagnostics and the shared bounded trace, never live CAD. Selection does not change the editable parameter binding. A failed operation has no confirmed measurement; an unsuccessful parameter read does not invalidate already measured geometry. Restart clears history; closing a source tab removes access to its records. See [I032](../dhf/changes/0032-run-history.md).
 
 I033 uses the existing generated API artifact for the exact embedded CBPF revision. The build verifies source and artifact identity before compiling. The single executable embeds the unchanged artifact and lazily loads one read-only catalog shared by the browser and future Assistant lookup. A bare Cargo build without the verified source marker does not offer unverified API entries. Browsing and copying examples never grant execution or mutate the model. See [I033](../dhf/changes/0033-api-reference.md).
+
+I034 restores the optional chat workflow with an independent bounded ACP connection worker, explicit local adapter selection and read-only immutable UI snapshots. It uses no CAD client or editor handle, no MCP endpoint and no new application runtime. Ordinary process descendants are supervised using Linux process groups or Windows Job Objects. The external agent retains its OS permissions; this is not a sandbox. Real provider compatibility is manual acceptance, separate from the deterministic Linux and Windows peer. See [I034](../dhf/changes/0034-assistant.md).
 
 File operations, validation, execution, CAD publication, parameter editing and Assistant access have different effects. Their contracts must be described separately. In particular, syntax validation is not model execution, and a timed-out CAD write may already have taken effect.
 

@@ -14,8 +14,13 @@ tempfile = "=3.27.0"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
 
+# ACP process-group termination uses the existing locked nix release.
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "=0.31.4", default-features = false, features = ["signal", "process"] }
+
 # Native Windows file selection; this version is already present in Cargo.lock.
 [target.'cfg(windows)'.dependencies]
+subc-jobobject = "=0.2.4"
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com"] }
 
 [workspace]

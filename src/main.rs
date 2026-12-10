@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+mod assistant;
 mod cli;
 mod connection;
 mod gui;
@@ -38,6 +39,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    #[cfg(any(target_os="linux",windows))]
+    if argument.as_deref() == Some("--gui-assistant-smoke") {
+        let mut args = std::env::args().skip(2);
+        let python = PathBuf::from(args.next().ok_or("Missing fixture Python")?);
+        let root = PathBuf::from(args.next().ok_or("Missing Assistant fixture folder")?);
+        if args.next().is_some() { return Err("Unexpected Assistant smoke argument".into()); }
+        return run_gui(gui::Mode::AssistantSmoke { python, root });
+    }
     if argument.as_deref() == Some("--gui-project-smoke") {
         let mut args = std::env::args().skip(2);
         let root = PathBuf::from(args.next().ok_or("Missing project fixture folder")?);

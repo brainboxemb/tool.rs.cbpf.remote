@@ -1,0 +1,220 @@
+//! Optional local Assistant workbench, adapted from the previous Remote (MIT).
+// Source: 6a236ac32bbc6cfce22b17c67fce7bf1191732b3; see LICENSES/forge-cad-remote-MIT.txt.
+mod chat;
+mod transcript;
+
+use crate::assistant::{connection::{self, Launch, Command, Snapshot}, discovery::{self,Candidate}};
+use eframe::egui;
+use std::path::PathBuf;
+use std::sync::{Arc,mpsc::{self,Receiver,TryRecvError}};
+
+#[derive(Clone,Default)]
+struct Form { name:String, executable:String, arguments:String }
+#[derive(Clone)]
+struct Profile { name:String, executable:PathBuf, arguments:Vec<String> }
+
+impl Form {
+    fn profile(&self)->Option<Profile>{
+        let executable=PathBuf::from(&self.executable);
+        let arguments=self.arguments.lines().filter(|line|!line.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+        if self.name.trim().is_empty()||self.name.chars().any(char::is_control)
+            ||!connection::executable_supported(&executable)||self.executable.chars().any(char::is_control)
+            ||arguments.len()>64||arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){return None;}
+        Some(Profile{name:self.name.trim().into(),executable,arguments})
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Setup {
+    pub(super) open:bool,
+    native:bool,
+    candidates:Vec<Candidate>,
+    profiles:Vec<Profile>,
+    selected:Option<usize>,
+    scan:Option<Receiver<Vec<Candidate>>>,
+    form:Option<Form>,
+    directory:String,
+    message:Option<String>,
+    chat:chat::Chat,
+    pub(super) rendered:Option<(Arc<Snapshot>,bool)>,
+}
+
+impl Setup {
+    pub(super) fn open(&mut self){self.open=true;}
+    pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.disconnect();}
+    pub(super) fn disconnect(&self){self.chat.disconnect();}
+    pub(super) fn snapshot(&self)->Arc<Snapshot>{self.chat.snapshot()}
+    pub(super) fn busy(&self)->bool{self.chat.active()}
+    pub(super) fn submit(&mut self,command:Command)->Result<(),String>{self.chat.submit(command)}
+    fn selected_launch(&self)->Option<Launch>{
+        let index=self.selected?;
+        let (executable,arguments)=if index<self.candidates.len(){
+            let row=&self.candidates[index];(row.executable.clone()?,row.args.clone())
+        }else{
+            let row=self.profiles.get(index-self.candidates.len())?;(row.executable.clone(),row.arguments.clone())
+        };
+        if !connection::executable_supported(&executable){return None;}
+        let directory=PathBuf::from(&self.directory);
+        if !self.directory.is_empty()&&!directory.is_absolute(){return None;}
+        Some(Launch{executable,arguments,directory})
+    }
+    pub(super) fn connect(&mut self)->Result<(),String>{
+        let launch=self.selected_launch().ok_or("Select an executable profile and an absolute working directory")?;
+        self.chat.start(launch)
+    }
+    fn add_profile(&mut self,form:&Form)->Result<(),String>{
+        if self.profiles.len()>=32{return Err("Profile limit reached".into());}
+        let profile=form.profile().ok_or("An absolute executable and valid arguments are required")?;
+        self.profiles.push(profile);
+        self.selected=Some(self.candidates.len()+self.profiles.len()-1);
+        Ok(())
+    }
+    pub(super) fn configure_fixture(&mut self,python:PathBuf,root:PathBuf)->Result<(),String>{
+        self.directory=root.to_str().ok_or("Fixture directory is not UTF-8")?.into();
+        let script=root.join("peer.py");
+        self.add_profile(&Form{name:"Local verification peer".into(),
+            executable:python.to_str().ok_or("Fixture executable is not UTF-8")?.into(),
+            arguments:format!("-u\n{}",script.to_str().ok_or("Fixture script is not UTF-8")?)})
+    }
+    fn refresh(&mut self,ctx:&egui::Context){
+        let (tx,rx)=mpsc::channel();
+        let repaint=ctx.clone();
+        match std::thread::Builder::new().name("assistant-discovery".into()).spawn(move||{
+            let _=tx.send(discovery::scan());repaint.request_repaint();
+        }){
+            Ok(_)=>{self.scan=Some(rx);self.message=None;}
+            Err(_)=>self.message=Some("Could not start agent discovery".into()),
+        }
+    }
+    fn poll(&mut self){
+        if let Some(scan)=&self.scan{
+            match scan.try_recv(){
+                Ok(rows)=>{
+                    let selected_profile=self.selected.and_then(|i|i.checked_sub(self.candidates.len()));
+                    self.candidates=rows;
+                    self.selected=selected_profile.map(|i|self.candidates.len()+i);
+                    self.scan=None;
+                }
+                Err(TryRecvError::Disconnected)=>{self.scan=None;self.message=Some("Agent discovery failed".into());}
+                Err(TryRecvError::Empty)=>{}
+            }
+        }
+    }
+    pub(super) fn show(&mut self,root:&mut egui::Ui,ctx:&egui::Context){
+        self.poll();
+        self.chat.repaint(ctx);
+        self.rendered=None;
+        if !self.open{return;}
+        if ctx.embed_viewports(){self.native=false;}
+        if self.native{
+            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("cbpf-assistant"),
+                egui::ViewportBuilder::default().with_title("CBPF Assistant").with_inner_size([560.0,580.0]).with_min_inner_size([360.0,400.0]),
+                |ui,_|{
+                    if ui.input(|input|input.viewport().close_requested()){self.close();return;}
+                    self.body(ui,true);
+                });
+        }else{
+            let available=root.available_width();
+            if available<600.0&&!ctx.embed_viewports(){self.native=true;ctx.request_repaint();return;}
+            let max=(available-300.0).max(180.0);
+            egui::Panel::right("assistant_dock").resizable(true).default_size(420.0_f32.min(max))
+                .size_range(180.0..=max).show(root,|ui|self.body(ui,false));
+        }
+    }
+    fn body(&mut self,ui:&mut egui::Ui,native:bool){
+        ui.horizontal(|ui|{
+            ui.strong("Assistant");
+            if ui.button("Close").clicked(){self.close();}
+            if ui.add_enabled(!ui.ctx().embed_viewports(),egui::Button::new(if native{"Dock"}else{"Undock"})).clicked(){
+                self.native=!native;ui.ctx().request_repaint();
+            }
+        });
+        if !self.open{return;}
+        ui.small("Chat only · no Remote model, file, terminal or CAD access granted.");
+        ui.small("Local agents run with your OS permissions. This is not a sandbox.");
+        if !self.busy(){
+            egui::CollapsingHeader::new("Agent setup").default_open(true).show(ui,|ui|{
+                egui::ScrollArea::vertical().id_salt("assistant_setup").max_height(240.0).show(ui,|ui|{
+                    ui.horizontal_wrapped(|ui|{
+                        if ui.add_enabled(self.scan.is_none(),egui::Button::new("Refresh")).clicked(){self.refresh(ui.ctx());}
+                        if ui.add_enabled(self.profiles.len()<32,egui::Button::new("Add agent…")).clicked(){self.form=Some(Form::default());}
+                        if self.scan.is_some(){ui.spinner();}
+                    });
+                    if self.candidates.is_empty(){ui.small("Refresh to find installed agents, or add an explicit executable profile.");}
+                    let mut copy=None;
+                    for (i,row) in self.candidates.iter().enumerate(){
+                        ui.horizontal_wrapped(|ui|{
+                            let supported=row.executable.as_ref().is_some_and(|p|connection::executable_supported(p));
+                            let label=if supported{row.name.to_owned()}else if row.found{format!("{} (manual executable required)",row.name)}else{format!("{} (not detected)",row.name)};
+                            if ui.add_enabled_ui(supported,|ui|ui.selectable_label(self.selected==Some(i),label)).inner.clicked(){self.selected=Some(i);}
+                            if supported&&self.profiles.len()<32&&ui.small_button("Copy profile").clicked(){
+                                copy=Some(Form{name:format!("{} (copy)",row.name),executable:row.executable.as_ref().unwrap().to_string_lossy().into_owned(),arguments:row.args.join("\n")});
+                            }
+                            if !row.found{ui.small(row.install);}
+                        });
+                    }
+                    if let Some(form)=copy{self.form=Some(form);}
+                    let mut remove=None;
+                    for (i,row) in self.profiles.iter().enumerate(){
+                        let index=self.candidates.len()+i;
+                        ui.horizontal(|ui|{
+                            if ui.selectable_label(self.selected==Some(index),&row.name).clicked(){self.selected=Some(index);}
+                            if ui.small_button("Remove").clicked(){remove=Some(i);}
+                        });
+                    }
+                    if let Some(i)=remove{
+                        let index=self.candidates.len()+i;self.profiles.remove(i);
+                        self.selected=self.selected.and_then(|s|if s==index{None}else{Some(if s>index{s-1}else{s})});
+                    }
+                    ui.small("Session profiles only. No automatic installation or login.");
+                    ui.label("Working directory (optional, absolute)");
+                    ui.add(egui::TextEdit::singleline(&mut self.directory).char_limit(4096).hint_text("Application directory if empty"));
+                    if let Some(launch)=self.selected_launch(){
+                        ui.label(format!("Executable: {}",launch.executable.display()));
+                        ui.small(format!("{} argument(s)",launch.arguments.len()));
+                    }
+                    if ui.add_enabled(self.form.is_none()&&self.selected_launch().is_some(),egui::Button::new("Connect")).clicked(){
+                        self.message=self.connect().err();
+                    }
+                });
+            });
+        }
+        if let Some(message)=&self.message{ui.colored_label(ui.visuals().error_fg_color,message);}
+        self.show_form(ui.ctx());
+        let snap=self.chat.show(ui);
+        self.rendered=Some((snap,self.chat.can_submit()));
+    }
+    fn show_form(&mut self,ctx:&egui::Context){
+        let Some(form)=self.form.as_mut() else{return;};
+        let mut open=true;let mut save=false;let mut cancel=false;
+        egui::Window::new("Add agent").id(egui::Id::new("assistant-profile")).open(&mut open)
+            .collapsible(false).resizable(true).default_width(430.0).show(ctx,|ui|{
+                ui.label("Name");ui.add(egui::TextEdit::singleline(&mut form.name).char_limit(80));
+                ui.label("Absolute executable path");ui.add(egui::TextEdit::singleline(&mut form.executable).char_limit(4096).desired_width(f32::INFINITY));
+                ui.label("Arguments (one per line, not a shell command)");ui.add(egui::TextEdit::multiline(&mut form.arguments).char_limit(4096).desired_rows(3));
+                ui.small("Do not enter passwords or tokens. Adding a profile does not start it.");
+                ui.horizontal(|ui|{
+                    cancel=ui.button("Cancel").clicked();
+                    save=ui.add_enabled(form.profile().is_some(),egui::Button::new("Add")).clicked();
+                });
+            });
+        if save{
+            let form=self.form.take().unwrap();
+            self.message=self.add_profile(&form).err();
+        }else if cancel||!open{self.form=None;}
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn profile_requires_absolute_executable_and_no_shell_wrapper(){
+        let mut form=Form{name:"test".into(),executable:"relative".into(),arguments:"a\nb".into()};
+        assert!(form.profile().is_none());
+        form.executable=if cfg!(windows){r"C:\tools\agent.exe".into()}else{"/usr/bin/agent".into()};
+        assert_eq!(form.profile().unwrap().arguments,vec!["a","b"]);
+        form.arguments="a\tb".into();assert!(form.profile().is_none());
+        #[cfg(windows)]{form.executable=r"C:\tools\agent.cmd".into();assert!(form.profile().is_none());}
+    }
+}

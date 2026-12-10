@@ -14,6 +14,8 @@ pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
 #[derive(Default)]
 pub(super) struct View {
+    #[cfg(any(target_os="linux",windows))]
+    pub(super) assistant: super::assistant::Setup,
     pub(super) port: String,
     pub(super) token_file: String,
     pub(super) message: String,
@@ -562,6 +564,8 @@ impl View {
                     }
                 });
                 ui.menu_button("View", |ui| {
+                    #[cfg(any(target_os="linux",windows))]
+                    if ui.button("Assistant…").clicked() { self.assistant.open(); ui.close(); }
                     if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
@@ -705,6 +709,8 @@ impl View {
                 ui.label("Trusted local source — not a sandbox");
             });
         }
+        #[cfg(any(target_os="linux",windows))]
+        self.assistant.show(root, &ctx);
         let mut tab_close = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {

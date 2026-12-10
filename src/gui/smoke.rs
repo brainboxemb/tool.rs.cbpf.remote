@@ -28,10 +28,12 @@ pub enum Mode {
     ConnectionSmoke,
     ModelSmoke { input: ModelInput },
     ProjectSmoke { root: PathBuf },
+    #[cfg(any(target_os="linux",windows))]
+    AssistantSmoke { python:PathBuf, root:PathBuf },
 }
 
 #[derive(Clone, Copy)]
-enum Kind { Connection, Model, Project }
+enum Kind { Connection, Model, Project, #[cfg(any(target_os="linux",windows))] Assistant }
 
 pub(super) struct Smoke {
     kind: Kind,
@@ -70,6 +72,14 @@ impl Smoke {
                 view.editor.set_text("# unsaved first tab".into());
                 Kind::Project
             }
+            #[cfg(any(target_os="linux",windows))]
+            Mode::AssistantSmoke { python,root } => {
+                let root=root.canonicalize().map_err(|error|error.to_string())?;
+                view.assistant.configure_fixture(python,root.clone())?;
+                view.editor.set_text("# Unshared source revision".into());
+                project_root=Some(root);
+                Kind::Assistant
+            }
             Mode::ModelSmoke { input } => {
                 // Use the ordinary automatic discovery path and bundled runtime.
                 let ModelSource::File(path) = input.source else {
@@ -100,7 +110,7 @@ impl Smoke {
         if self.last_frame == Some(frame) { return; }
         self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45, Kind::Project => 20 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
         if elapsed >= Duration::from_secs(limit) {
             eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
                 self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
@@ -189,6 +199,72 @@ impl Smoke {
                     println!("GUI smoke passed");
                     println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard,"reference_verified":true,"reference_operation":"primitives3d.box","reference_signature":BOX_SIGNATURE,"reference_source_unchanged":view.editor.text()==COPY_TEXT,"reference_no_cad":client.trace().snapshot().is_some_and(|trace| trace.rows.is_empty()),"palettes":{"light":view.observed_palettes[0],"dark":view.observed_palettes[1]}}));
                     self.completed.set(true);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            #[cfg(any(target_os="linux",windows))]
+            Kind::Assistant => {
+                use crate::assistant::{Phase,Event,ConfigStatus,connection::Command as Acp};
+                let root=self.project_root.as_ref().unwrap();
+                let result:Result<(),String>=(||{
+                    let snapshot=view.assistant.snapshot();
+                    if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
+                    if view.editor.text()!="# Unshared source revision"||client.state()!=State::Disconnected||client.pending()
+                        ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                        return Err("Assistant changed model or CAD state".into());
+                    }
+                    // Use the snapshot actually rendered, with its command acknowledgement gate.
+                    let rendered=view.assistant.rendered.as_ref().map(|(snap,ready)|(std::sync::Arc::clone(snap),*ready));
+                    match self.phase{
+                        0=>{
+                            view.assistant.open();
+                            self.phase=1;
+                        }
+                        1 if view.assistant.rendered.is_some()=>{
+                            if root.join("peer.launched").exists(){return Err("Opening panel launched agent".into());}
+                            view.assistant.connect()?;self.phase=2;
+                        }
+                        2 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
+                            view.assistant.submit(Acp::Config("model".into(),"smart".into()))?;self.phase=3;
+                        }
+                        3 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.config_status==ConfigStatus::Confirmed)=>{
+                            view.assistant.submit(Acp::Prompt("first turn".into()))?;self.phase=4;
+                        }
+                        4 if rendered.as_ref().is_some_and(|(s,_)|s.phase==Phase::Prompting&&s.turns.len()==1&&s.turns[0].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
+                            self.phase=5;
+                        }
+                        5 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==1)=>{
+                            if !rendered.as_ref().unwrap().0.turns.first().is_some_and(|t|t.events.contains(&Event::Text("First response".into()))&&t.events.contains(&Event::Ended)){
+                                return Err("First response missing".into());
+                            }
+                            view.assistant.submit(Acp::Prompt("second turn".into()))?;self.phase=6;
+                        }
+                        6 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==2&&s.turns[1].events.contains(&Event::PermissionDenied))=>{
+                            view.assistant.submit(Acp::Cancel)?;self.phase=7;
+                        }
+                        7 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==2)&&root.join("peer.complete").is_file()=>{
+                            if rendered.as_ref().unwrap().0.turns.last().map(|t|t.events.as_slice())!=Some([Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended].as_slice()){
+                                return Err("Cancelled turn retained wrong events".into());
+                            }
+                            view.assistant.disconnect();self.phase=8;
+                        }
+                        8 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
+                            view.assistant.close();self.phase=9;
+                        }
+                        9 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                            println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
+                                "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
+                                "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true}));
+                            self.completed.set(true);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        _=>{}
+                    }
+                    Ok(())
+                })();
+                if let Err(error)=result{
+                    eprintln!("Assistant GUI smoke phase {}: {error}",self.phase);
+                    view.assistant.close();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
