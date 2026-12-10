@@ -72,7 +72,7 @@ def main():
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
-                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json"):
+                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):

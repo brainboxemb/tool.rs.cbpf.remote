@@ -1,6 +1,6 @@
 //! Automated checks exercise the same View actions as ordinary users.
 
-use super::view::View;
+use super::{view::View, diagnostics::Tab};
 use crate::connection::{Client, Command, State};
 use crate::model_run::{ModelInput, ModelSource};
 use eframe::egui;
@@ -71,14 +71,19 @@ impl Smoke {
                 match self.phase {
                     0 => { view.connect(client); self.phase = 1; }
                     1 if client.state() == State::Failed && !view.message.is_empty() => {
+                        if view.dock.problem_count() == 0 || !view.dock.problem_text().contains("Connect") { return; }
                         view.submit(client, Command::Disconnect);
                         self.phase = 2;
                     }
-                    2 if client.state() == State::Disconnected => self.phase = 3,
+                    2 if client.state() == State::Disconnected => { view.dock.select(Tab::Communication); view.set_dark(ctx, true); self.phase = 3; }
+                    3 => { view.dock.expanded = false; self.phase = 4; }
+                    4 => { view.dock.select(Tab::Output); view.set_dark(ctx, false); self.phase = 5; }
+                    5 if view.rendered_panels == 7 && view.rendered_themes == 3 && view.rendered_collapsed => self.phase = 6,
                     _ => {}
                 }
-                if self.phase == 3 && elapsed >= Duration::from_millis(250) {
+                if self.phase == 6 && elapsed >= Duration::from_millis(250) {
                     println!("GUI smoke passed");
+                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0}));
                     self.completed.set(true);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -99,9 +104,15 @@ impl Smoke {
                     2 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
+                        let Some(trace) = client.trace().snapshot() else { return; };
+                        let operations: Vec<_> = trace.rows.iter().map(|row| row.operation).collect();
+                        let trace_ok = operations.contains(&"solid.box") && operations.contains(&"file.new")
+                            && operations.contains(&"inspect.measure") && operations.contains(&"document.activate")
+                            && trace.rows.iter().all(|row| row.status == cbpf_remote_control::ExchangeStatus::Success);
+                        let output_ok = view.dock.output_text().contains("Created document") && view.dock.output_text().contains("Run source:");
                         if !view.editor.dirty() || view.editor.tab_count() != 2
                             || view.editor.dirty_count() != 2
-                            || !view.editor.contains_dirty_source("# unsaved first tab") {
+                            || !view.editor.contains_dirty_source("# unsaved first tab") || !trace_ok || !output_ok {
                             eprintln!("GUI model smoke lost independent unsaved source tabs");
                         } else {
                             println!("{}", json!({
@@ -114,7 +125,10 @@ impl Smoke {
                                 "unsaved_source": true,
                                 "source_tabs": view.editor.tab_count(),
                                 "dirty_source_tabs": view.editor.dirty_count(),
-                                "background_source_preserved": true
+                                "background_source_preserved": true,
+                                "workbench_output_verified": output_ok,
+                                "communication_verified": trace_ok,
+                                "communication": trace.rows.iter().map(|row| json!({"action_id":row.action_id,"request_id":row.request_id,"operation":row.operation,"status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()
                             }));
                             self.completed.set(true);
                         }

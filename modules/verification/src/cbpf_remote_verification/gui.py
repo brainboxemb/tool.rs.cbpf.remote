@@ -1,6 +1,7 @@
 """Check the real GUI with the installed or CI software OpenGL driver."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -65,5 +66,11 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         measured("GUI smoke", command, stdout=out, stderr=err, timeout=30, env=env)
     output = (EVIDENCE / "gui-out.txt").read_text(encoding="utf-8").strip()
     print(output)
-    if output != "GUI smoke passed":
+    lines = output.splitlines()
+    if len(lines) != 2 or lines[0] != "GUI smoke passed":
         raise ValueError("GUI check failed")
+    observed = json.loads(lines[1])
+    if (observed["rendered_panels"] != 7 or observed["rendered_themes"] != 3
+            or observed["collapsed_rendered"] is not True or observed["connection_problem_recorded"] is not True):
+        raise ValueError("Workbench diagnostics smoke failed")
+    (EVIDENCE / "workbench-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")

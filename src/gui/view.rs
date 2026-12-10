@@ -20,6 +20,9 @@ pub(super) struct View {
     pub(super) dock: Dock,
     pub(super) dark: bool,
     theme_ready: bool,
+    pub(super) rendered_panels: u8,
+    pub(super) rendered_themes: u8,
+    pub(super) rendered_collapsed: bool,
     pending_action: Option<String>,
     about_open: bool,
     pub(super) manual_connection: bool,
@@ -183,6 +186,12 @@ impl View {
         self.file_feedback("Close tab");
     }
 
+    pub(super) fn set_dark(&mut self, ctx: &egui::Context, dark: bool) {
+        self.dark = dark;
+        self.theme_ready = true;
+        theme::apply(ctx, dark);
+    }
+
     fn file_feedback(&mut self, action: &str) {
         if self.editor.notice.is_empty() { self.dock.record(action, "Completed", false); }
         else { self.dock.record(action, &self.editor.notice, true); }
@@ -201,6 +210,7 @@ impl View {
     pub(super) fn draw(&mut self, root: &mut egui::Ui, client: &mut Client, checking: bool) {
         let ctx = root.ctx().clone();
         if !self.theme_ready { theme::apply(&ctx, self.dark); self.theme_ready = true; }
+        self.rendered_themes |= if ctx.style().visuals.dark_mode { 2 } else { 1 };
         if let Some(trace) = client.trace().snapshot() { self.dock.trace = trace; }
         if !checking && !self.close_approved && ctx.input(|i| i.viewport().close_requested())
             && (self.editor.any_dirty() || client.pending()) {
@@ -258,7 +268,7 @@ impl View {
                 });
                 ui.separator();
                 if ui.button(if self.dark { "Light" } else { "Dark" }).clicked() {
-                    self.dark = !self.dark; theme::apply(&ctx, self.dark);
+                    self.set_dark(&ctx, !self.dark);
                 }
             });
             ui.separator();
@@ -304,7 +314,8 @@ impl View {
         let panel = if expanded { panel.default_size(180.0) } else { panel.exact_size(38.0) };
         panel.show(root, |ui| {
             self.dock.header(ui);
-            if !expanded || !self.dock.expanded { return; }
+            if !expanded || !self.dock.expanded { self.rendered_collapsed = true; return; }
+            self.rendered_panels |= 1 << (self.dock.selected as u8);
             ui.horizontal(|ui| {
                 if ui.button("Copy").clicked() {
                     let text = match self.dock.selected {

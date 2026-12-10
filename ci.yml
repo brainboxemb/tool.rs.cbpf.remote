@@ -59,6 +59,9 @@ policy:
     - paths: [containers/build/**]
       tasks: [build, test]
       module_tests: true
+    - paths: [crates/control/src/trace.rs]
+      tasks: [build, test, transport, control]
+      module_tests: true
     - paths: [crates/control/src/lib.rs, crates/control/Cargo.toml]
       tasks: [build, test, transport]
       module_tests: true

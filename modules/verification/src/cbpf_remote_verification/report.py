@@ -105,7 +105,19 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
     case("GUI-002", "Actual desktop window opens and handles the failed connection smoke check.",
-         smoke, smoke == "GUI smoke passed", "gui-out.txt", "gui")
+         smoke, smoke.splitlines()[:1] == ["GUI smoke passed"], "gui-out.txt", "gui")
+    workbench = read("workbench-check.json")
+    case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
+         workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
+         workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
+         "workbench-check.json", "gui")
+    rows = gui.get("communication", [])
+    case("UI-002", "Real GUI model run records its source and result in Output, and actual CAD exchange IDs, operation names, outcomes and durations in Communication.",
+         {"output_verified":gui.get("workbench_output_verified"),"communication":rows} if gui else {},
+         gui.get("workbench_output_verified") is True and gui.get("communication_verified") is True and
+         0 < len(rows) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} and row["status"] == "Success" for row in rows) and
+         {row["operation"] for row in rows} >= {"solid.box","file.new","inspect.measure","document.activate"},
+         "gui-model-check.json", "control")
 
     rust_log = root / "rust-test-output.txt"
     individual = []
