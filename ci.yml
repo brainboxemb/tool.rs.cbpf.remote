@@ -118,6 +118,7 @@ actions:
     timed_command: [cargo, build, --locked, --timings]
   performance:
     command: [cargo, build, --locked]
+    source: src/gui/view.rs
   test:
     command: [cargo, test, --locked]
     excluded_packages: [wgpu, wasmtime, cranelift, forge-wasmtime-probe]

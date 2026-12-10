@@ -1,6 +1,7 @@
 """Run the selected build from the repository root."""
 
 import argparse
+import hashlib
 from contextlib import ExitStack
 import json
 import os
@@ -72,7 +73,7 @@ def main():
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
-                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json"):
+                 "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
@@ -206,6 +207,9 @@ def main():
         exported.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(binary, exported)
     if {"test", "control"} <= set(tasks):
+        if binary.is_file() and results["build"]["status"] == "passed":
+            with binary.open("rb") as stream:
+                write_json("final-binary.json", {"sha256": hashlib.file_digest(stream, "sha256").hexdigest()})
         report = generate(EVIDENCE, plan, results)
         if set(("build", "test", "transport", "execution", "cbpf-source", "gui", "control")) <= set(tasks) and not report["automated_acceptance"]:
             raise SystemExit(1)
