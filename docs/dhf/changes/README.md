@@ -63,6 +63,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I030 | [Model execution: primitive box Boolean operations](0030-box-booleans.md) |
 
+| I030a | [Model parameter declarations](0030a-model-parameters.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

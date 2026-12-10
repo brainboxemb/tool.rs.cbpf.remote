@@ -55,6 +55,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I020a | [Reuse compiled dependencies](dhf/changes/0020a-compiled-dependencies.md) | Correct repeated cold builds before I029; prove reuse across separate hosted runs on both platforms. |
 | I029 | [Project Explorer](dhf/changes/0029-project-explorer.md) | Local files, directories and project descriptors. |
 | I030 | [Model execution](dhf/changes/0030-box-booleans.md) | Extend supported CBPF operations through the existing execution path. |
+| I030a | [Model parameter declarations](dhf/changes/0030a-model-parameters.md) | Qualified declaration callbacks and independent CAD parameter inspection. |
 | I031 | Parameters | Read, edit and apply confirmed parameter values. |
 | I032 | Run history | Present model runs and results. |
 | I033 | API reference | Integrate matching CBPF API documentation. |
