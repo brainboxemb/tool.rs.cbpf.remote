@@ -40,6 +40,7 @@ pub(in crate::gui) struct RunSource {
 
 impl RunSource {
     pub(in crate::gui) fn tab_id(&self) -> u64 { self.id }
+    pub(in crate::gui) fn text(&self) -> &str { &self.text }
 }
 
 pub(in crate::gui) struct Editor {
@@ -190,16 +191,22 @@ impl Editor {
         self.close_tab(self.active_id(), false)
     }
 
+    /// Capture the editor identity and exact text, without requiring runnable Python.
+    pub(in crate::gui) fn capture_source(&self) -> RunSource {
+        let tab = self.current();
+        let label = if tab.path.is_empty() { tab.label() } else { tab.path.clone() };
+        RunSource { id: tab.id, label, path: tab.path.clone(), text: tab.text.clone() }
+    }
+
     pub(in crate::gui) fn capture_run(&self) -> Result<(ModelInput, RunSource), String> {
         let tab = self.current();
         if tab.text.trim().is_empty() { return Err("Enter model source".into()); }
         validate_source(&tab.text)?;
-        let label = if tab.path.is_empty() { tab.label() } else { tab.path.clone() };
         let input = ModelInput { source: ModelSource::Text {
             filename: if tab.path.is_empty() { format!("<editor-{}>", tab.id) } else { tab.path.clone() },
             text: tab.text.clone(),
         }};
-        Ok((input, RunSource { id: tab.id, label, path: tab.path.clone(), text: tab.text.clone() }))
+        Ok((input, self.capture_source()))
     }
 
     pub(in crate::gui) fn matches_run(&self, source: &RunSource) -> bool {

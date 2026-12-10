@@ -701,7 +701,12 @@ impl View {
                 }
             });
         });
-        self.reference.show(&ctx);
+        #[cfg(any(target_os="linux",windows))]
+        if let Some(id) = self.reference.show(&ctx, self.assistant.context_ready()) {
+            let _ = self.assistant.add_reference(&id);
+        }
+        #[cfg(not(any(target_os="linux",windows)))]
+        let _ = self.reference.show(&ctx, false);
         if self.about_open {
             egui::Window::new("About CBPF Remote").open(&mut self.about_open).collapsible(false).show(&ctx, |ui| {
                 ui.label(format!("CBPF Remote {}", env!("CARGO_PKG_VERSION")));
@@ -710,7 +715,7 @@ impl View {
             });
         }
         #[cfg(any(target_os="linux",windows))]
-        self.assistant.show(root, &ctx);
+        self.assistant.show(root, &ctx, &self.editor);
         let mut tab_close = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {

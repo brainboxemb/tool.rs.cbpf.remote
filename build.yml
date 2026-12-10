@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/117-i034-assistant
+branch: issue/119-i035-model-context
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
