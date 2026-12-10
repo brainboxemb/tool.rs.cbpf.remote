@@ -4,8 +4,11 @@
 use eframe::egui;
 use crate::assistant::{Event,Phase,ToolStatus,connection::Snapshot};
 use std::time::Duration;
+use super::{fences::{self,Section},proposal::Proposals};
+use super::super::editor::Editor;
 
-pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot){
+pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot,proposals:&Proposals,editor:&Editor,ready:bool)->Option<(u64,usize)>{
+    let mut selected=None;
     let height=ui.available_height().max(0.0);
     egui::ScrollArea::vertical().id_salt("assistant_transcript")
         .max_height(height).min_scrolled_height(0.0).auto_shrink([false,false])
@@ -15,7 +18,7 @@ pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot){
                 ui.label(egui::RichText::new("Send a message to the selected agent.").size(15.0).weak());
             }
             for (index,turn) in snapshot.turns.iter().enumerate(){
-                ui.push_id(index,|ui|{
+                ui.push_id(turn.id,|ui|{
                     let user=&turn.user;
                     let width=(ui.available_width()*0.78).max(100.0);
                     let fill=ui.visuals().selection.bg_fill;
@@ -33,12 +36,11 @@ pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot){
                                 });
                             });
                     });
-                    let mut answer=String::new();
-                    for event in &turn.events{
-                        if let Event::Text(text)=event{answer.push_str(text);}
-                    }
+                    let answer=turn.answer_text();
                     if !answer.is_empty(){
-                        prose(ui,&answer);
+                        if let Some(section)=prose(ui,&answer,proposals.can_select(turn,editor,ready)){
+                            selected=Some((turn.id,section));
+                        }
                         ui.horizontal(|ui|{
                             if ui.small_button("Copy").clicked(){ui.ctx().copy_text(answer.clone());}
                             if let Some(finished)=turn.finished{ui.label(egui::RichText::new(ago(finished.elapsed())).size(12.0).weak());}
@@ -74,7 +76,7 @@ pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot){
                 });
             }
         });
-
+    selected
 }
 
 fn duration(d:Duration)->String{
@@ -85,26 +87,26 @@ fn ago(d:Duration)->String{
     if d.as_secs()<60{format!("{} s ago",d.as_secs())}else{format!("{} min ago",d.as_secs()/60)}
 }
 
-/// First slice supports fenced code, leaving other Markdown readable as text.
-/// Never interpret markup as HTML, commands or clickable external resources.
-fn prose(ui:&mut egui::Ui,text:&str){
-    let mut code=false;
-    let mut chunk=String::new();
-    let flush=|ui:&mut egui::Ui,chunk:&mut String,code:bool|{
-        if chunk.is_empty(){return;}
-        let text=std::mem::take(chunk);
-        if code{
-            egui::Frame::NONE.fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(7)).show(ui,|ui|{
-                ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(14.0)).wrap().selectable(true));
-            });
-        }else{
-            ui.add(egui::Label::new(egui::RichText::new(text).size(15.0)).wrap().selectable(true));
-        }
-    };
-    for line in text.split_inclusive('\n'){
-        if line.trim_start().starts_with("```"){
-            flush(ui,&mut chunk,code);code=!code;
-        }else{chunk.push_str(line);}
+/// Render the same exact fenced sections used for proposal selection.
+/// Other Markdown remains readable text, with no executable interpretation.
+fn prose(ui:&mut egui::Ui,text:&str,can_review:bool)->Option<usize>{
+    let mut selected=None;
+    for (index,section) in fences::sections(text).into_iter().enumerate(){
+        let python=section.python().is_some();
+        ui.push_id(index,|ui|match section{
+            Section::Prose(text)=>{
+                ui.add(egui::Label::new(egui::RichText::new(text).size(15.0)).wrap().selectable(true));
+            }
+            Section::Code{text,..}=>{
+                egui::Frame::NONE.fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(7)).show(ui,|ui|{
+                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(14.0)).wrap().selectable(true));
+                    if python&&can_review&&!text.trim().is_empty()&&!text.contains('\0')
+                        &&ui.small_button("Review source").on_hover_text("Review this complete replacement; do not apply or run it.").clicked(){
+                        selected=Some(index);
+                    }
+                });
+            }
+        });
     }
-    flush(ui,&mut chunk,code);
+    selected
 }

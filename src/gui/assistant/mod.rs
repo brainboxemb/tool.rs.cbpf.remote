@@ -46,7 +46,7 @@ pub(super) struct Setup {
 impl Setup {
     pub(super) fn open(&mut self){self.open=true;}
     pub(super) fn close(&mut self){self.open=false;self.form=None;self.chat.clear_context();self.chat.disconnect();}
-    pub(super) fn disconnect(&self){self.chat.disconnect();}
+    pub(super) fn disconnect(&mut self){self.chat.disconnect();}
     pub(super) fn snapshot(&self)->Arc<Snapshot>{self.chat.snapshot()}
     pub(super) fn busy(&self)->bool{self.chat.active()}
     pub(super) fn submit(&mut self,command:Command)->Result<(),String>{self.chat.submit(command)}
@@ -60,6 +60,10 @@ impl Setup {
     pub(super) fn submit_current_prompt(&mut self,editor:&Editor)->Result<(),String>{self.chat.submit_current_prompt(editor)}
     pub(super) fn rendered_prompt(&self)->Option<&str>{self.chat.rendered_prompt.as_deref()}
     pub(super) fn has_context(&self)->bool{self.chat.has_context()}
+    pub(super) fn select_proposal(&mut self,editor:&Editor,id:u64,section:usize)->Result<(),String>{self.chat.select_proposal(editor,id,section)}
+    pub(super) fn proposal_text(&self,editor:&Editor)->Option<(&str,&str,bool)>{self.chat.proposal_text(editor)}
+    pub(super) fn rendered_review(&self)->Option<(u64,usize,bool)>{self.chat.rendered_review}
+    pub(super) fn dismiss_proposal(&mut self){self.chat.dismiss_proposal();}
     fn selected_launch(&self)->Option<Launch>{
         let index=self.selected?;
         let (executable,arguments)=if index<self.candidates.len(){

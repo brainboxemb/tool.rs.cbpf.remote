@@ -1,6 +1,7 @@
 //! UI-owned source proposals. No editor mutation, file access or CAD authority.
 //! Reuses the previous Remote's one-pending-review and exact-source ownership rules.
-use super::{fences, super::editor::{Editor, RunSource}};
+use super::fences;
+use super::super::editor::{Editor, RunSource};
 use crate::assistant::{Phase, connection::{Snapshot, Turn}};
 use std::collections::BTreeMap;
 
