@@ -93,7 +93,7 @@ class ReportTests(unittest.TestCase):
                                       for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
             write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
                                                "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
-            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
+            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
             log = root / "rust-test-output.txt"

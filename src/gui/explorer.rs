@@ -20,6 +20,14 @@ pub(super) enum Action {
 impl ExplorerPane {
     pub(super) fn root(&self) -> Option<&Path> { self.scan.inventory().map(|tree| tree.root.as_path()) }
     pub(super) fn busy(&self) -> bool { self.scan.busy() }
+
+    pub(super) fn contains_entry(&self, path: &Path) -> bool {
+        fn contains(entries: &[Entry], path: &Path) -> bool {
+            entries.iter().any(|entry| entry.path == path ||
+                entry.children.as_ref().is_some_and(|children| contains(children, path)))
+        }
+        self.scan.inventory().is_some_and(|tree| contains(&tree.entries, path))
+    }
     pub(super) fn poll(&mut self) -> Option<Result<(), String>> { self.scan.poll() }
 
     pub(super) fn start(&mut self, root: PathBuf, ctx: &egui::Context) -> Result<(), String> {

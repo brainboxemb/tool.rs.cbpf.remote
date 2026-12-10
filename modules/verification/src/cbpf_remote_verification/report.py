@@ -67,7 +67,7 @@ def observed_summary(identifier, observed):
     if identifier == "UI-005":
         return (f"Source tabs: {observed.get('source_tabs')}; dirty: {observed.get('dirty_tabs')}; "
                 f"project saved: {observed.get('project_saved')}; unsupported Run refused: {observed.get('project_run_refused')}; "
-                f"inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
+                f"refresh verified: {observed.get('refresh_verified')}; inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
     if identifier == "UI-003":
         return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
     if identifier == "UI-002":
@@ -230,9 +230,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
          palette, not differences(palette), "workbench-check.json", "gui")
     project = read("project-check.json")
-    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution and preserves inventory on failed scan.",
+    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution, refreshes the inventory and preserves it on failed scan.",
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
-         all(project.get(key) is True for key in ("project_saved","project_run_refused","failed_scan_preserved","source_files_unchanged")) and
+         all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"

@@ -163,6 +163,11 @@ impl Smoke {
                     match self.phase {
                         0 => { view.workspace_path(WorkspaceDialog::Folder, root.clone(), ctx); self.phase = 1; }
                         1 if !view.explorer.busy() && view.explorer.root() == Some(root.as_path()) => {
+                            if !view.explorer.contains_entry(&root.join("model.py"))
+                                || !view.explorer.contains_entry(&root.join("helpers/helper.py"))
+                                || !view.explorer.contains_entry(&root.join("proj.yml")) {
+                                return Err("Explorer inventory is missing fixture entries".into());
+                            }
                             view.explorer_action(ExplorerAction::OpenSource(root.join("model.py")), ctx);
                             if view.editor.tab_count() != 2 || view.editor.identity() != Some(root.join("model.py").as_path()) {
                                 return Err("Explorer did not open the model in a new tab".into());
@@ -186,16 +191,31 @@ impl Smoke {
                                 || !view.editor.contains_dirty_source("# unsaved model edit") {
                                 return Err("Explorer lost an independent dirty source".into());
                             }
-                            view.workspace_path(WorkspaceDialog::Folder, root.join("missing"), ctx);
+                            let marker = root.join("refresh-marker.txt");
+                            if view.explorer.contains_entry(&marker) {
+                                return Err("Refresh marker already in inventory".into());
+                            }
+                            std::fs::OpenOptions::new().write(true).create_new(true).open(&marker)
+                                .map_err(|error| error.to_string())?;
+                            view.explorer_action(ExplorerAction::Refresh, ctx);
                             self.phase = 5;
                         }
                         5 if !view.explorer.busy() => {
-                            if view.explorer.root() != Some(root.as_path()) || !view.dock.problem_text().contains("Explorer scan") {
+                            if !view.explorer.contains_entry(&root.join("refresh-marker.txt")) {
+                                return Err("Explicit refresh did not show the new file".into());
+                            }
+                            view.workspace_path(WorkspaceDialog::Folder, root.join("missing"), ctx);
+                            self.phase = 6;
+                        }
+                        6 if !view.explorer.busy() => {
+                            if view.explorer.root() != Some(root.as_path())
+                                || !view.explorer.contains_entry(&root.join("refresh-marker.txt"))
+                                || !view.dock.problem_text().contains("Explorer scan") {
                                 return Err("Failed scan did not preserve the inventory and report a problem".into());
                             }
                             println!("{}", json!({"source_tabs":view.editor.tab_count(),
                                 "dirty_tabs":view.editor.dirty_count(),"project_saved":true,
-                                "project_run_refused":true,"failed_scan_preserved":true}));
+                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

@@ -110,7 +110,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         result = measured("Project Explorer GUI", args, capture_output=True, timeout=30, env=env)
         project = json.loads(result.stdout)
         if (project["source_tabs"] != 3 or project["dirty_tabs"] != 2
-                or not all(project[key] is True for key in ("project_saved","project_run_refused","failed_scan_preserved"))):
+                or not all(project[key] is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved"))):
             raise ValueError("Project Explorer GUI acceptance failed")
         if (root / "model.py").read_bytes() != model or (root / "helpers/helper.py").read_bytes() != helper:
             raise ValueError("Project Explorer changed a source file")
