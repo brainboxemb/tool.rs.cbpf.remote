@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 const PASTE_TEXT: &str = "# External clipboard: café 🧰\nfrom cbpf import Box";
 const COPY_TEXT: &str = "# Copied from Remote: é 🧰\nmodel = Box(1, 2, 3)";
+const BOX_SIGNATURE: &str = "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)";
 
 fn select_all(view: &View, ctx: &egui::Context) -> bool {
     use egui::text::{CCursor, CCursorRange};
@@ -156,15 +157,37 @@ impl Smoke {
                         self.phase = 13;
                     }
                     13 => { view.clipboard_action(ctx, egui::ViewportCommand::RequestPaste); self.phase = 14; }
-                    14 if view.editor.text() == COPY_TEXT => self.phase = 15,
+                    14 if view.editor.text() == COPY_TEXT => {
+                        view.reference.open();
+                        view.reference.search("Box");
+                        if view.reference.select("primitives3d.box") { self.phase = 15; }
+                    }
+                    15 if view.reference.rendered.as_deref() == Some("primitives3d.box")
+                        && view.reference.signature() == Some(BOX_SIGNATURE) => {
+                        // Test reference clipboard output without editing the model.
+                        ctx.memory_mut(|m| m.surrender_focus(view.editor.widget_id()));
+                        if view.reference.copy_signature(ctx) { self.phase = 16; }
+                    }
+                    16 => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                        self.phase = 17;
+                    }
+                    17 if ctx.input(|input| input.events.iter().any(|event|
+                        matches!(event, egui::Event::Paste(text) if text == BOX_SIGNATURE))) => {
+                        if view.editor.text() != COPY_TEXT || client.pending() { return; }
+                        // Preserve the existing independent Windows editor-copy check.
+                        ctx.copy_text(COPY_TEXT.to_owned());
+                        self.phase = 18;
+                    }
+                    18 if view.editor.text() == COPY_TEXT && !client.pending() => self.phase = 19,
                     _ => {}
                 }
                 if self.phase != prior {
                     eprintln!("Workbench smoke phase {prior} -> {} (frame {frame})", self.phase);
                 }
-                if self.phase == 15 && elapsed >= Duration::from_millis(250) {
+                if self.phase == 19 && elapsed >= Duration::from_millis(250) {
                     println!("GUI smoke passed");
-                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard,"palettes":{"light":view.observed_palettes[0],"dark":view.observed_palettes[1]}}));
+                    println!("{}", json!({"rendered_panels":view.rendered_panels,"rendered_themes":view.rendered_themes,"collapsed_rendered":view.rendered_collapsed,"connection_problem_recorded":view.dock.problem_count()>0,"clipboard_round_trip":true,"clipboard_external_seed":self.external_clipboard,"reference_verified":true,"reference_operation":"primitives3d.box","reference_signature":BOX_SIGNATURE,"reference_source_unchanged":view.editor.text()==COPY_TEXT,"reference_no_cad":client.trace().snapshot().is_some_and(|trace| trace.rows.is_empty()),"palettes":{"light":view.observed_palettes[0],"dark":view.observed_palettes[1]}}));
                     self.completed.set(true);
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

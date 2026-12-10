@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the workbench, model execution, parameter editing and session run history through I032. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the workbench, model execution, parameter editing and session run history through I033. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -62,12 +62,16 @@ Independent numeric user parameters have a New value control. Derived formulas, 
 
 Choose **View > Runs** or the Runs tab in the bottom dock. The active source tab's retained Run and Apply submissions appear newest first. Select an earlier entry to see its recorded geometry, confirmed parameters, requested and confirmed changes, diagnostic and available communication rows. Current or older source refers to exact captured text and path, not to the current CAD document. Failed or pending entries have unavailable observations. A parameter read failure can coexist with a successful measured model. Browsing does not execute the source or change the editable Parameters panel. History retains up to 16 accepted actions across the session; older entries are omitted. Closing a source tab or restarting Remote removes access to those entries. Communication rows can be cleared or omitted independently.
 
-## 7. Diagnostics and appearance
+## 7. API reference
+
+Choose **Help > CBPF API reference…**. The browser uses the generated reference for the exact CBPF source included in the executable. Search by name, operation ID, signature or category; choose the specific entry when several methods have the same name. The selected entry shows its signature, description, parameters, return type and examples. Geometry value types are included. Copy signature or example to the clipboard explicitly; browsing does not run code or change your model. The step and source revision are shown. If source identity was not verified at build time, the browser reports that the reference is unavailable instead of offering mismatched entries.
+
+## 8. Diagnostics and appearance
 
 Use **View > Problems**, **Output** or **Communication**, or select the diagnostics tab. Problems shows recorded action failures, not automatic syntax analysis. Output shows the actual source action and run result. Communication shows observed CAD request IDs, operations, results and durations, not credentials. The panels can be collapsed, expanded, copied or cleared. Use the Light/Dark button to change the theme.
 
-## 8. Current limits and verification
+## 9. Current limits and verification
 
-- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports, API reference and Assistant features remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
+- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports and Assistant features remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
 - Run trusted local Python only. The interpreter is not a security sandbox.
 - The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.

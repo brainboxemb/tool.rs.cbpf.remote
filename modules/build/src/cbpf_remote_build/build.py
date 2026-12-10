@@ -1,6 +1,7 @@
 """Run Cargo and record the time of each command."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -109,6 +110,23 @@ def cargo_command(label, command, evidence_name, **kwargs) -> bytes:
     if not evidence["artifact_count"]:
         raise ValueError(f"{label} produced no compiler artifact evidence")
     return human.encode("utf-8")
+
+
+def verify_reference(root: Path, source_revision: str) -> str:
+    """Bind the unmodified upstream generated reference to the verified source."""
+    folder = root / "src/reference"
+    provenance = json.loads((folder / "provenance.json").read_text(encoding="utf-8"))
+    data = (folder / "modeling.json").read_bytes()
+    blob = hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data, usedforsecurity=False).hexdigest()
+    if (provenance.get("schema") != 1 or provenance.get("source_sha") != source_revision
+            or provenance.get("artifact_blob") != blob):
+        raise ValueError("CBPF API reference source or byte identity mismatch")
+    artifact = json.loads(data)
+    if (artifact.get("schema") != 1 or artifact.get("step") != provenance.get("step")
+            or len(artifact.get("operations", [])) != provenance.get("operation_count")
+            or len(artifact.get("geometry_types", [])) != provenance.get("geometry_count")):
+        raise ValueError("CBPF API reference schema or inventory mismatch")
+    return source_revision
 
 
 def build(benchmark: bool = False) -> None:
