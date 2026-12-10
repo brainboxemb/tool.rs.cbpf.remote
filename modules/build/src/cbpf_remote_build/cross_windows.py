@@ -126,11 +126,14 @@ def cross_windows(checkout: str, cbpf_revision: str) -> None:
             raise ValueError("Unchanged cross-build changed executable identity")
         if (digest(linux) if linux.is_file() else None) != linux_before:
             raise ValueError("Cross-build changed Linux executable")
-        # Compile existing test harnesses with the same cross tool and SDK.
-        from .cross_tests import compile_tests
-        compile_tests(target, checkout, exe, env)
         shutil.copyfile(exe, artifact)
         if pe_identity(artifact) != identity["unchanged_build"]:
             raise ValueError("Cross-build artifact copy differs")
-    identity["status"] = "compiled"
-    save()
+        identity["status"] = "compiled"
+        save()
+        # Keep actual product compilation evidence even if separate test
+        # compilation fails. The runtime job requires both artifacts.
+        from .cross_tests import compile_tests
+        compile_tests(target, checkout, exe, env)
+        identity["test_harnesses_compiled"] = True
+        save()

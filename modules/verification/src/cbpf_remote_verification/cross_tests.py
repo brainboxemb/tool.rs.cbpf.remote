@@ -8,7 +8,7 @@ import sys
 from cbpf_remote_build.build import EVIDENCE, measured
 from cbpf_remote_build.cross_windows import TARGET, digest
 
-GROUPS = {"application", "transport", "execution"}
+from cbpf_remote_build.cross_tests import GROUPS
 
 
 def test_inventory(folder: Path, checkout: str, application: Path) -> list[tuple[dict, Path]]:
@@ -17,9 +17,15 @@ def test_inventory(folder: Path, checkout: str, application: Path) -> list[tuple
     if (identity.get("schema") != 1 or identity.get("checkout_sha") != checkout
             or identity.get("target") != TARGET or identity.get("application_sha256") != digest(application)):
         raise ValueError("Cross-built test identity mismatch")
+    inventory = identity.get("targets")
+    if (not isinstance(inventory, dict) or set(inventory) != set(GROUPS)
+            or any(not isinstance(names, list) or not names or len(set(names)) != len(names)
+                   or any(not isinstance(name, str) or not name for name in names)
+                   for names in inventory.values())):
+        raise ValueError("Invalid declared test target inventory")
     expected = {"identity.json"}
     result = []
-    groups = set()
+    targets = {group: [] for group in GROUPS}
     names = set()
     for row in identity["tests"]:
         name = PurePosixPath(row["file"])
@@ -33,9 +39,10 @@ def test_inventory(folder: Path, checkout: str, application: Path) -> list[tuple
                 or path.stat().st_size != row["bytes"] or digest(path) != row["sha256"]):
             raise ValueError("Cross-built test executable mismatch")
         expected.add(name.as_posix())
-        groups.add(row["group"])
+        targets[row["group"]].append(row["target"])
         result.append((row, path))
-    if groups != GROUPS or {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} != expected:
+    if (any(sorted(targets[group]) != sorted(inventory[group]) for group in GROUPS)
+            or {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} != expected):
         raise ValueError("Incomplete or unexpected test artifact inventory")
     return result
 
@@ -73,6 +80,9 @@ def verify_tests(folder: Path, checkout: str, application: Path, source: Path) -
                 if len(summary) != 1:
                     raise ValueError("Missing or unexpected Rust test summary")
                 passed, ignored = map(int, summary[0])
+                if passed == 0 and not (group == "execution" and target == "cbpf_source"
+                                        and "--ignored" not in arguments and ignored > 0):
+                    raise ValueError("Rust harness ran no expected tests")
                 observed.append({"group":group,"target":target,"arguments":arguments,
                                  "passed":passed,"ignored":ignored})
             if digest(path) != row["sha256"]:
