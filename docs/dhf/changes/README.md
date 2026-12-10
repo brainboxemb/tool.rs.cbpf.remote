@@ -72,6 +72,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I032 | [Read-only source run history](0032-run-history.md) |
 
+| I032a | [Direct control failure evidence](0032a-control-evidence.md) |
+
 | I033 | [Version-matched API reference](0033-api-reference.md) |
 
 ## Evidence
