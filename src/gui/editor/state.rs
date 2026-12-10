@@ -73,6 +73,7 @@ impl Editor {
     fn current_mut(&mut self) -> &mut Tab { &mut self.tabs[self.active] }
 
     pub(in crate::gui) fn path(&self) -> &str { &self.current().path }
+    pub(in crate::gui) fn identity(&self) -> Option<&Path> { self.current().identity.as_deref() }
     pub(in crate::gui) fn text(&self) -> &str { &self.current().text }
     pub(in crate::gui) fn set_text(&mut self, text: String) { self.current_mut().text = text; }
     pub(in crate::gui) fn dirty(&self) -> bool { self.current().dirty() }

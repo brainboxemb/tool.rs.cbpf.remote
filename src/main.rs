@@ -3,6 +3,8 @@
 mod cli;
 mod connection;
 mod gui;
+mod explorer;
+mod project;
 mod model_run;
 mod verification;
 
@@ -34,6 +36,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    if argument.as_deref() == Some("--gui-project-smoke") {
+        let mut args = std::env::args().skip(2);
+        let root = PathBuf::from(args.next().ok_or("Missing project fixture folder")?);
+        if args.next().is_some() { return Err("Unexpected project smoke argument".into()); }
+        return run_gui(gui::Mode::ProjectSmoke { root });
+    }
     if argument.as_deref() == Some("--gui-model-smoke") {
         let input = model_source_arg(std::env::args().skip(2))?;
         return run_gui(gui::Mode::ModelSmoke { input });

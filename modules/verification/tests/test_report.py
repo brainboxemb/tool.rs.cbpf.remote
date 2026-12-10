@@ -93,6 +93,7 @@ class ReportTests(unittest.TestCase):
                                       for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
             write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
                                                "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,"palettes":copy.deepcopy(EXPECTED_PALETTES)})
+            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
             log = root / "rust-test-output.txt"
@@ -102,7 +103,9 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 21)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 22)
+            manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
+            self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
             # Windows acceptance must not mistake an internal clipboard round trip for OS integration.
             workbench = json.loads((root / "workbench-check.json").read_text(encoding="utf-8"))
@@ -120,6 +123,16 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-004"), "FAIL")
             workbench["palettes"] = copy.deepcopy(EXPECTED_PALETTES)
             write("workbench-check.json", workbench)
+
+            # A saved project that did not refuse unsupported imports cannot qualify.
+            project = json.loads((root / "project-check.json").read_text(encoding="utf-8"))
+            project["project_run_refused"] = False
+            write("project-check.json", project)
+            report = generate(root, {}, tasks)
+            self.assertFalse(report["automated_acceptance"])
+            self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-005"), "FAIL")
+            project["project_run_refused"] = True
+            write("project-check.json", project)
 
             # A matching but incorrect measurement cannot qualify the EXE.
             absolute["measurement"]["bodies"][0]["volume_mm3"] = 23000
