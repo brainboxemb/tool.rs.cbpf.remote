@@ -180,7 +180,8 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
                 "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad",
                 "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
                 "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed",
-                "proposal_applied", "approval_stale_refused", "approval_wrong_id_refused", "approval_replay_refused", "background_source_preserved", "cancelled_context_refused")
+                "proposal_applied", "approval_stale_refused", "approval_wrong_id_refused", "approval_replay_refused", "background_source_preserved", "cancelled_context_refused",
+                "approval_modal_refused", "approval_parameter_draft_refused")
         if not all(assistant.get(key) is True for key in keys):
             raise ValueError("Assistant GUI acceptance failed")
         if not (root / "peer.complete").is_file() or (root / "not-granted.txt").exists():

@@ -17,6 +17,7 @@ import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
+from .gui import prepare_assistant_fixture
 
 
 class ReferenceRefused(ValueError):
@@ -478,6 +479,77 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def check_reviewed_model(port: int, token: str, binary: Path, original: str,
+                         before: dict, app_env: dict, cwd: Path) -> None:
+    """Verify a deliberately approved, fixed test source through the ordinary Run."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    inventory = execute("document.list", {})
+    original_ids = {row["document_id"] for row in inventory["documents"]}
+    previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
+    with tempfile.TemporaryDirectory(prefix="cbpf-reviewed-model-", dir=cwd) as directory:
+        root = Path(directory)
+        saved = prepare_assistant_fixture(root)
+        args = [str(binary), "--gui-assistant-model-smoke", sys.executable, str(root)]
+        result = measured_control_check("Reviewed source GUI model Run", "reviewed-model", token, args,
+                                        timeout=100, env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+        observed = json.loads(result.stdout)
+        (EVIDENCE / "reviewed-model-out.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
+        (EVIDENCE / "reviewed-model-error.txt").write_bytes(
+            re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
+        assert (root / "peer.complete").is_file() and (root / "peer.context_verified").is_file()
+        assert not (root / "not-granted.txt").exists()
+        assert (root / "model.py").read_bytes() == saved
+        assert observed["approved_source"] == "from cbpf import Box\nmodel = Box(1, 2, 3)\n"
+    assert all(observed[key] is True for key in ("assistant_disconnected", "no_cad_before_connect",
+               "pre_run_read_only", "history_source_matches", "background_source_preserved"))
+    assert observed["source_tabs"] == observed["dirty_source_tabs"] == 2
+    rows = observed["communication"]
+    assert 0 < len(rows) <= 256
+    assert all(set(row) == {"action_id","request_id","operation","status","duration_ms"}
+               and row["status"] == "Success" for row in rows)
+    run_id = observed["run_action_id"]
+    assert type(run_id) is int and run_id > 0
+    pre = [row for row in rows if row["action_id"] != run_id]
+    assert [row["operation"] for row in pre] == ["document.revision", "document.list", "document.revision"]
+    assert len({row["action_id"] for row in pre}) == 1
+    assert rows[:3] == pre
+    run_ops = [row["operation"] for row in rows if row["action_id"] == run_id]
+    assert run_ops.count("file.new") == run_ops.count("solid.box") == 1
+    assert {"inspect.measure","document.activate"} <= set(run_ops)
+    target = observed["document_id"]
+    assert target not in original_ids
+    after = execute("document.list", {})
+    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
+    row = next(row for row in after["documents"] if row["document_id"] == target)
+    assert row["path"] is None and row["active"] is True and after["active_document_id"] == target
+    geometry = execute("inspect.measure", {}, target)
+    assert geometry == observed["measurement"] and geometry["body_count"] == 1
+    body = geometry["bodies"][0]
+    assert body["closed"] is True and abs(body["volume_mm3"] - 6.0) <= .001
+    for actual, expected in zip(body["bbox"]["min"], [-.5, -1, -1.5], strict=True):
+        assert abs(actual - expected) <= .001
+    for actual, expected in zip(body["bbox"]["max"], [.5, 1, 1.5], strict=True):
+        assert abs(actual - expected) <= .001
+    assert observed["native_calls"] == 1
+    for document, preserved in previous.items():
+        assert execute("inspect.measure", {}, document) == preserved
+    execute("document.activate", {"document_id": original})
+    assert read_revision(port, token) == before
+    execute("document.activate", {"document_id": target})
+    assert execute("document.list", {})["active_document_id"] == target
+    observed.update(independent_measurement=geometry, source_file_unchanged=True,
+                    previous_documents_preserved=True, new_tab_active=True,
+                    exact_inventory_verified=True, peer_verified=True)
+    (EVIDENCE / "reviewed-model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    print("I038_REVIEWED_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+
+
 def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None) -> None:
     with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
         root = Path(directory)
@@ -590,6 +662,7 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         observed["gui_model_check_completed"] = True
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root, parameter_model=True)
+                        check_reviewed_model(port, token, gui_binary, original, before, app_env, root)
                 finally:
                     if host.poll() is None:
                         host.terminate()
