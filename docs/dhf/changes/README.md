@@ -143,6 +143,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
 
+| I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
+
 | I074 | [Verify SolidCraft 0.61 desktop](0074-solidcraft-061.md) |
 
 ## Evidence

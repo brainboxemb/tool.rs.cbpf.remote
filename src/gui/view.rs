@@ -18,6 +18,7 @@ pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 pub(super) struct View {
     #[cfg(any(target_os="linux",windows))]
     pub(super) assistant: super::assistant::Setup,
+    local_mcp: super::local_mcp::LocalMcp,
     pub(super) port: String,
     pub(super) token_file: String,
     pub(super) message: String,
@@ -74,6 +75,26 @@ impl View {
                 },
                 "pending_action_id":client.pending_id(),
             })),
+            WorkbenchCommand::Communication => {
+                let trace=client.trace().snapshot().ok_or("Communication snapshot busy")?;
+                return Ok(json!({"omitted":trace.omitted,"exchanges":trace.rows.iter().map(|row|json!({
+                    "action_id":row.action_id,"action":row.action.label(),"request_id":row.request_id,"operation":row.operation,
+                    "status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0
+                })).collect::<Vec<_>>()}));
+            }
+            WorkbenchCommand::Parameters | WorkbenchCommand::RunResult => {
+                if !self.run_source.as_ref().is_some_and(|source|self.editor.matches_run(source)) {
+                    return Err("No result for the current source revision".into());
+                }
+                let result=self.model_result.as_ref().ok_or("No retained model result")?;
+                return if command==WorkbenchCommand::Parameters {
+                    Ok(result.parameters.as_ref().map_err(|_|"No confirmed parameters")?.observation())
+                } else {
+                    Ok(json!({"document_id":result.document_id,"measurement":result.measurement,
+                        "parameters_available":result.parameters.is_ok(),"native_calls":result.native_calls,
+                        "duration_ms":result.elapsed.as_secs_f64()*1000.0}))
+                };
+            }
             _ => {}
         }
         if client.pending() || self.close_approved || self.close_prompt || self.project.busy() {
@@ -643,6 +664,19 @@ impl View {
             self.close_prompt = true;
         }
 
+        // Revoke before any new external dispatch when the workbench is closing.
+        if self.close_approved || self.close_prompt || ctx.input(|i|i.viewport().close_requested()) {
+            self.local_mcp.stop();
+        }
+        let mut local_mcp=std::mem::take(&mut self.local_mcp);
+        local_mcp.poll(&ctx,|name,args|{
+            if self.close_approved || self.close_prompt || self.modal_open() || self.project.busy() {
+                return Err("Workbench is busy".into());
+            }
+            self.dispatch_workbench(client,name,args)
+        });
+        self.local_mcp=local_mcp;
+
         if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
@@ -700,6 +734,8 @@ impl View {
                     }
                 });
                 ui.menu_button("Tools", |ui| {
+                    let label=if self.local_mcp.active(){"Local MCP (enabled)…"}else{"Local MCP…"};
+                    if !checking && ui.button(label).clicked(){self.local_mcp.open=true;ui.close();}
                     if ui.add_enabled(!self.modal_open(), egui::Button::new("Connection settings…")).clicked() {
                         self.settings_open = true; ui.close();
                     }
@@ -839,6 +875,8 @@ impl View {
         }
         #[cfg(not(any(target_os="linux",windows)))]
         let _ = self.reference.show(&ctx, false);
+        let mcp_blocked=self.modal_open()||self.close_approved||client.pending()||self.project.busy()||checking;
+        self.local_mcp.draw(&ctx,mcp_blocked);
         if self.about_open {
             egui::Window::new("About CBPF Remote").open(&mut self.about_open).collapsible(false).show(&ctx, |ui| {
                 ui.label(format!("CBPF Remote {}", env!("CARGO_PKG_VERSION")));
