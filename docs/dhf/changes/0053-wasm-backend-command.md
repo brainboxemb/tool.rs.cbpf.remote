@@ -19,3 +19,5 @@ Use the existing model-guest crate with a test-only execution feature and one im
 This is a test of CBPF backend integration, not the production sandbox or the final single-executable packaging. A real CAD grant requires independent host ownership of scope, cancellation and staging; never grant it based on the guest phase alone. The Assistant remains disabled. No native-path changes.
 
 Also prove epoch interruption independently of fuel using the actual zero-import guest, a high fuel budget, and a deadline longer than the observed successful model load. Check progress=2, Interrupt and fresh valid recovery. Test invalid callback offsets, lengths, overlap and oversized fixture replies. These remain ordinary test-only checks.
+
+The existing dependency-only Docker recipe also needs the empty explicitly declared wasm_execution_probe test target before Cargo parses the manifests, as established by I052a. Do not copy real test source or enable the WASM feature in that image.

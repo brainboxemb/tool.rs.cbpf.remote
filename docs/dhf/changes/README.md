@@ -102,6 +102,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I052 | [Import-free CBPF WASM validation](0052-wasm-validation.md) |
 
+| I052a | [Dependency image test target](0052a-image-test-target.md) |
+
 | I053 | [CBPF backend commands from WASM](0053-wasm-backend-command.md) |
 
 ## Evidence
