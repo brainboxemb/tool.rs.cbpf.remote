@@ -108,6 +108,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I054 | [Actual SolidCraft geometry from WASM](0054-wasm-real-cad.md) |
 
+| I054a | [Restore dependency-image CAD test target](0054a-image-cad-target.md) |
+
 | I055 | [SolidCraft backend scope verification](0055-solidcraft-scope.md) |
 
 | I056 | [Uncertain control delivery](0056-uncertain-control-delivery.md) |
