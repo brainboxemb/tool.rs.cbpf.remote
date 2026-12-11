@@ -183,9 +183,70 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
         assert_eq!(stream.read_line(&mut line).unwrap(),0);
     });
     let mut client = Connection::connect(port,TOKEN.into()).unwrap();
-    let input = ModelInput { source:ModelSource::Text { filename:"model.py".into(),text:"model = None".into() } };
+    let mut editor = crate::document::Editor::default();
+    editor.set_text("model = None".into());
+    let (input, _) = editor.capture_run().unwrap();
     let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
     assert!(error.contains("Run again") && error.contains("No CAD document was created."));
+    client.close();
+    worker.join().unwrap();
+}
+
+
+#[test]
+fn agent_capture_refuses_run_and_apply_before_any_cad_request() {
+    let mut editor = crate::document::Editor::default();
+    editor.set_text("model = None".into());
+    let original = editor.capture_source();
+    editor.accept_agent_source(&original, "model = None".into()).unwrap();
+    // Ordinary local editing must not elevate the recorded origin.
+    editor.set_text("model = 42".into());
+    let (run, _) = editor.capture_run().unwrap();
+    let (apply, _) = editor.capture_run().unwrap();
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table,&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let edit = draft.prepare(&snapshot).unwrap();
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let stop = AtomicBool::new(false);
+    for error in [execute(&mut client, run, &stop).unwrap_err(),
+                  apply_parameters(&mut client, apply, edit, &stop).unwrap_err()] {
+        assert!(error.contains("requires isolated WASM execution"));
+        assert!(error.contains("No CAD document was created."));
+    }
+    client.close();
+    worker.join().unwrap();
+}
+
+#[test]
+fn missing_file_refuses_apply_before_any_cad_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = ModelInput { source: ModelSource::File(directory.path().join("missing.py")) };
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table,&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let edit = draft.prepare(&snapshot).unwrap();
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
+    assert!(error.contains("Model file:"));
     client.close();
     worker.join().unwrap();
 }
