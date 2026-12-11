@@ -154,11 +154,16 @@ EmbeddedConnector.call = duplicate
     let flag=Arc::new(AtomicBool::new(false));
     let signal=flag.clone();
     let reply=response.clone();
+    let mut calls=0;
     let cancelled=execution.run_cancellable(&duplicate,flag,move|_,_,_|{
-        signal.store(true,Ordering::Release);
+        calls+=1;
+        if calls==2 {signal.store(true,Ordering::Release);}
         Ok(reply.clone())
     });
-    assert_eq!((cancelled.attempts,cancelled.accepted),(1,0));
+    // The guest catches the second refusal and attempts to return the first
+    // valid response. Cancellation still invalidates the whole evaluation.
+    assert_eq!((cancelled.attempts,cancelled.accepted),(2,1));
+    assert_eq!(cancelled.denial.as_deref(),Some("Model evaluation cancelled"));
     assert_eq!(cancelled.result.unwrap_err().resource,Some("Cancelled"));
     let reply=response.clone();
     let recovered_run=execution.run_cancellable(&source,Arc::new(AtomicBool::new(false)),

@@ -6,7 +6,21 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cbpf_remote_verification.wasm import prepare_real_cad_fixture, real_cad_fixture, verified_execution_guest
+from cbpf_remote_verification.wasm import (check_cancellation_evidence, prepare_real_cad_fixture,
+                                          real_cad_fixture, verified_execution_guest)
+
+
+class CancellationEvidenceTests(unittest.TestCase):
+    def test_requires_actual_interrupt_and_recovery(self):
+        evidence = {"resource": "Interrupt", "progress": 2, "cancel_after_ms": 2000,
+                    "elapsed_ms": 2010, "recovery_ms": 800}
+        check_cancellation_evidence(evidence)
+        for key, value in (("resource", "OutOfFuel"), ("progress", 1),
+                           ("elapsed_ms", 15000), ("elapsed_ms", 1999),
+                           ("recovery_ms", False), ("recovery_ms", None)):
+            with self.subTest(key=key, value=value):
+                with self.assertRaisesRegex(ValueError, "cancellation evidence"):
+                    check_cancellation_evidence({**evidence, key: value})
 
 
 class WasmFixtureTests(unittest.TestCase):

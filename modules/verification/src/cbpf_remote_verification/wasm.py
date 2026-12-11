@@ -16,7 +16,7 @@ def validation(source: Path, revision: str) -> None:
         raise ValueError("Wrong pinned CBPF source")
     if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
         raise ValueError("Modified pinned CBPF source")
-    for name in ("wasm-identity.json", "wasm-validation.json", "wasm-epoch.json"):
+    for name in ("wasm-identity.json", "wasm-validation.json", "wasm-epoch.json", "wasm-cancellation.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     measured("WASM target setup", ["rustup", "target", "add", TARGET])
     env = dict(os.environ,
@@ -44,7 +44,17 @@ def validation(source: Path, revision: str) -> None:
     epoch = json.loads((EVIDENCE / "wasm-epoch.json").read_text(encoding="utf-8"))
     if epoch.get("resource") != "Interrupt" or epoch.get("progress") != 2:
         raise ValueError("Missing independent WASM epoch interruption evidence")
+    check_cancellation_evidence(json.loads((EVIDENCE / "wasm-cancellation.json").read_text(encoding="utf-8")))
     execution_probe(source, revision, env)
+
+
+def check_cancellation_evidence(evidence: dict) -> None:
+    if (evidence.get("resource") != "Interrupt" or evidence.get("progress") != 2
+            or not all(type(evidence.get(key)) in (int, float)
+                       for key in ("cancel_after_ms", "elapsed_ms", "recovery_ms"))
+            or not 0 < evidence["cancel_after_ms"] <= evidence["elapsed_ms"] < 15000
+            or not 0 < evidence["recovery_ms"] < 15000):
+        raise ValueError("Missing or invalid WASM cancellation evidence")
 
 
 def execution_probe(source: Path, revision: str, env: dict) -> None:
@@ -71,6 +81,8 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if (evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Missing or mismatched WASM command probe evidence")
+    if any(evidence.get(key) is not True for key in ("pre_cancelled_no_callback", "callback_cancelled", "cancel_recovery")):
+        raise ValueError("Missing callback cancellation evidence")
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
