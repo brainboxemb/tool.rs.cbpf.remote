@@ -443,7 +443,7 @@ impl Smoke {
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
                         let Some(trace) = client.trace().snapshot() else { return; };
-                        let operations: Vec<_> = trace.rows.iter().map(|row| row.operation).collect();
+                        let operations: Vec<_> = trace.rows.iter().map(|row| row.operation.as_str()).collect();
                         let trace_ok = operations.contains(&"solid.box") && operations.contains(&"file.new")
                             && operations.contains(&"inspect.measure") && operations.contains(&"document.activate")
                             && trace.rows.iter().all(|row| row.status == cbpf_remote_control::ExchangeStatus::Success);
@@ -473,7 +473,7 @@ impl Smoke {
                                 "background_source_preserved": true,
                                 "workbench_output_verified": output_ok,
                                 "communication_verified": trace_ok,
-                                "communication": trace.rows.iter().map(|row| json!({"action_id":row.action_id,"request_id":row.request_id,"operation":row.operation,"status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()
+                                "communication": trace.rows.iter().map(|row| json!({"action_id":row.action_id,"action":row.action.label(),"request_id":row.request_id,"operation":row.operation,"status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()
                             }));
                             self.completed.set(true);
                         }
