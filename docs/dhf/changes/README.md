@@ -110,6 +110,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I056 | [Uncertain control delivery](0056-uncertain-control-delivery.md) |
 
+| I060 | [Restore Assistant API reference tools](0060-assistant-reference.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
