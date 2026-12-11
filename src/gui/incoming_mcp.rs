@@ -276,3 +276,101 @@ mod lifecycle_tests{
         assert!(!server.ready());
     }
 }
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+    use super::super::{local_mcp_bridge::{TestOwner,catalogue},view::View};
+    use crate::connection::Worker;
+    use axum::http::{HeaderMap,Request as HttpRequest};
+
+    async fn post(address:SocketAddr,token:Option<&str>,session:Option<&str>,value:Value)
+        ->(StatusCode,HeaderMap,Value){
+        let socket=tokio::net::TcpStream::connect(address).await.unwrap();
+        let (mut sender,connection)=hyper::client::conn::http1::handshake(TokioIo::new(socket)).await.unwrap();
+        let task=tokio::spawn(async move{let _=connection.await;});
+        let mut builder=HttpRequest::builder().method("POST").uri("/mcp")
+            .header("Host",address.to_string()).header("Accept","application/json, text/event-stream")
+            .header("Content-Type","application/json").header("MCP-Protocol-Version","2025-11-25");
+        if let Some(token)=token{builder=builder.header("Authorization",format!("Bearer {token}"));}
+        if let Some(session)=session{builder=builder.header("Mcp-Session-Id",session);}
+        let body=value.to_string();
+        let request=builder.header("Content-Length",body.len().to_string()).body(Body::from(body)).unwrap();
+        let reply=sender.send_request(request).await.unwrap();
+        let status=reply.status();
+        let headers=reply.headers().clone();
+        let bytes=to_bytes(Body::new(reply.into_body()),1024*1024).await.unwrap();
+        drop(sender);
+        let _=task.await;
+        (status,headers,serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test(flavor="current_thread")]
+    async fn actual_http_mcp_calls_shared_workbench_owner(){
+        let (mut owner,client)=TestOwner::new();
+        let ctx=egui::Context::default();
+        let mut server=Server::start(client,catalogue(),ctx).unwrap();
+        let startup=std::time::Instant::now()+Duration::from_secs(5);
+        while !server.ready(){
+            server.poll().unwrap();
+            assert!(std::time::Instant::now()<startup,"MCP startup timed out");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let address=server.endpoint().address();
+        let credential=server.copy_token();
+        let peer=tokio::spawn(async move{
+            let init=json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"remote-test","version":"1"}}});
+            assert_eq!(post(address,None,None,init.clone()).await.0,StatusCode::UNAUTHORIZED);
+            let (status,headers,body)=post(address,Some(&credential),None,init).await;
+            assert_eq!(status,StatusCode::OK);
+            assert_eq!(body["id"],1);
+            let session=headers.get("mcp-session-id").unwrap().to_str().unwrap().to_owned();
+            let notification=json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+            assert_eq!(post(address,Some(&credential),Some(&session),notification).await.0,StatusCode::ACCEPTED);
+            let list=json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}});
+            let (status,_,body)=post(address,Some(&credential),Some(&session),list).await;
+            assert_eq!(status,StatusCode::OK);
+            assert_eq!(body["result"]["tools"].as_array().unwrap().len(),7);
+            assert!(!body.to_string().contains(&credential));
+            let call=json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+                "name":"connection_status","arguments":{}}});
+            let (status,_,body)=post(address,Some(&credential),Some(&session),call).await;
+            assert_eq!(status,StatusCode::OK);
+            let observed:Value=serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(observed,json!({"state":"disconnected","pending_action_id":null}));
+            assert!(!body.to_string().contains(&credential));
+            let call=json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+                "name":"connection_connect","arguments":{}}});
+            let (status,_,body)=post(address,Some(&credential),Some(&session),call).await;
+            assert_eq!(status,StatusCode::OK);
+            let submitted:Value=serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(submitted["status"],"submitted");
+            submitted["action_id"].as_u64().unwrap()
+        });
+        let (mut cad,worker)=Worker::start().unwrap();
+        let mut view=View::default();
+        let directory=tempfile::tempdir().unwrap();
+        view.manual_connection=true;
+        view.port="1".into();
+        view.token_file=directory.path().to_str().unwrap().into();
+        let deadline=std::time::Instant::now()+Duration::from_secs(10);
+        let mut completed=None;
+        while !peer.is_finished(){
+            if let Some(event)=cad.poll(){completed=Some(event.id);view.apply(event);}
+            owner.poll(|name,args|view.dispatch_workbench(&mut cad,name,args));
+            assert!(std::time::Instant::now()<deadline,"MCP peer timed out");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let action=peer.await.unwrap();
+        if completed.is_none(){
+            let event=cad.wait(Duration::from_secs(5)).unwrap();
+            completed=Some(event.id);view.apply(event);
+        }
+        assert_eq!(completed,Some(action));
+        assert!(view.message.contains("regular file"));
+        owner.revoke();
+        server.shutdown();
+        worker.shutdown().unwrap();
+    }
+}
