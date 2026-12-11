@@ -88,7 +88,7 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 | I045 / I054 | Source admission and isolated CAD Run | Existing prerequisites for safe user-initiated Run of agent-authored source. |
 | I061 | [Restore scoped model authoring tools](dhf/changes/0061-model-authoring.md) | Reuse existing model tools and current document owner; no autonomous Run. |
 | I062 | [Generic WASM command transport](dhf/changes/0062-generic-wasm-transport.md) | Reuse the existing host dispatch, without a model-specific sequence; ordinary user Run prerequisite. |
-| Later | Restore model validation | Use I052 and exact source revisions. |
+| I063 | [Restore model validation](dhf/changes/0063-model-validation.md) | Use I052 and exact source revisions. |
 | Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
 
 ### Sandbox migration priority

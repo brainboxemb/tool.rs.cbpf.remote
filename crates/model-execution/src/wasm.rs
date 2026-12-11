@@ -35,9 +35,10 @@ pub struct ValidationFailure{
     pub message:String,
     pub progress:u32,
     pub resource:Option<&'static str>,
+    pub model_error:bool,
 }
 impl ValidationFailure{
-    fn boundary(message:impl ToString)->Self{Self{message:message.to_string(),progress:0,resource:None}}
+    fn boundary(message:impl ToString)->Self{Self{message:message.to_string(),progress:0,resource:None,model_error:false}}
 }
 #[derive(Debug)]
 pub struct Validation{
@@ -83,6 +84,16 @@ impl Validator{
 
     pub fn validate(&mut self,source:&str)->Result<Validation,ValidationFailure>{
         self.evaluate(source,FUEL,DEADLINE,EvaluationMode::Validate)
+    }
+
+    /// Actual CBPF model loading only. No raw IR or CAD access is returned.
+    pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
+        use crate::ModelValidation;
+        match self.validate(source){
+            Ok(_)=>ModelValidation::Valid,
+            Err(error) if error.model_error=>ModelValidation::Invalid(error.message),
+            Err(error)=>ModelValidation::Unavailable(error.message),
+        }.bounded()
     }
 
     fn evaluate(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
@@ -149,18 +160,18 @@ impl Validator{
                     Some(Trap::Interrupt)=>Some("Interrupt"),
                     _=>None,
                 };
-                ValidationFailure{message:format!("{error:#}"),progress,resource}
+                ValidationFailure{message:format!("{error:#}"),progress,resource,model_error:false}
             })?;
             let len=instance.get_typed_func::<(),u32>(&mut store,"result_len").map_err(ValidationFailure::boundary)?
                 .call(&mut store,()).map_err(ValidationFailure::boundary)? as usize;
             let ptr=instance.get_typed_func::<(),u32>(&mut store,"result_ptr").map_err(ValidationFailure::boundary)?
                 .call(&mut store,()).map_err(ValidationFailure::boundary)? as usize;
-            if len==0||len>RESULT_LIMIT{return Err(ValidationFailure{message:format!("Guest status {status}; result unavailable or exceeds limit"),progress,resource:None});}
+            if len==0||len>RESULT_LIMIT{return Err(ValidationFailure{message:format!("Guest status {status}; result unavailable or exceeds limit"),progress,resource:None,model_error:false});}
             let end=ptr.checked_add(len).filter(|end|*end<=memory.data_size(&store))
                 .ok_or_else(||ValidationFailure::boundary("Guest result range invalid"))?;
             let bytes=&memory.data(&store)[ptr..end];
             if status!=0{
-                return Err(ValidationFailure{message:String::from_utf8_lossy(bytes).into_owned(),progress,resource:None});
+                return Err(ValidationFailure{message:String::from_utf8_lossy(bytes).into_owned(),progress,resource:None,model_error:status==1&&progress==2});
             }
             let ir:Value=serde_json::from_slice(bytes).map_err(ValidationFailure::boundary)?;
             let valid=if execute {
