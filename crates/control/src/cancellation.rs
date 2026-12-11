@@ -171,6 +171,62 @@ mod tests {
     }
 
     #[test]
+    fn side_channel_failure_is_uncertain_without_retry() {
+        // These are actual exchanges, not only tests of the reply classifier.
+        for response in [
+            Some(json!({"id":1,"ok":true,"result":{"cancelled":null}})),
+            Some(json!({"id":1,"ok":true,"result":{"cancelled":99,"method":"engine.execute","outcome":"removed"}})),
+            Some(json!({"id":1,"ok":true,"result":{"cancelled":2,"method":"file.save","outcome":"removed"}})),
+            Some(json!({"id":1,"ok":false,"cancellable":false,"error":"not cancellable"})),
+            Some(json!({"id":2,"ok":true,"result":{"cancelled":2,"method":"engine.execute","outcome":"removed"}})),
+            Some(json!("malformed envelope")),
+            None,
+        ] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = thread::spawn(move || {
+                let (socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+                let mut stream = BufReader::new(socket);
+                assert_eq!(read(&mut stream), json!({
+                    "id":1,"token":TOKEN,"method":"control.cancel","params":{"owner":"owned-request"}
+                }));
+                if let Some(response) = response {
+                    reply(&mut stream, response);
+                    let mut line = String::new();
+                    assert_eq!(stream.read_line(&mut line).unwrap(), 0, "unexpected retry");
+                }
+            });
+            let handle = CancelRequest {
+                port, token: TOKEN.into(), owner: "owned-request".into(), request_id: 2,
+            };
+            assert_eq!(handle.cancel().unwrap_err().to_string(), "Cancellation outcome uncertain");
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn side_channel_timeout_is_uncertain() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+            let mut stream = BufReader::new(socket);
+            assert_eq!(read(&mut stream)["params"], json!({"owner":"owned-request"}));
+            // The server deliberately gives no cancellation acknowledgement.
+            thread::sleep(TIMEOUT + Duration::from_millis(100));
+        });
+        let handle = CancelRequest {
+            port, token: TOKEN.into(), owner: "owned-request".into(), request_id: 2,
+        };
+        let started = Instant::now();
+        assert_eq!(handle.cancel().unwrap_err().to_string(), "Cancellation outcome uncertain");
+        assert!(started.elapsed() < TIMEOUT + Duration::from_secs(2));
+        server.join().unwrap();
+    }
+
+    #[test]
     fn invalid_scope_never_registers_and_fresh_owners_are_used() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
