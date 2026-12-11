@@ -72,6 +72,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I042 | [Retained result request bound](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/133) | Preserve the previous preview on serialized request overflow. |
 | I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
 | I044 | [Shared document revisions](dhf/changes/0044-document-revisions.md) | Extract the existing document owner; invalidate stale source captures even after text is restored. |
+| I045 | [Source provenance and execution admission](dhf/changes/0045-source-execution-admission.md) | Integrate restrictive origin tracking separately; I045b #173 remains the mandatory shared execution boundary. |
 
 | I047 | [Independent measurement reuse](dhf/changes/0047-independent-measurement-reuse.md) | Keep geometry verification coverage; PR and permanent DEV passed. |
 | I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |

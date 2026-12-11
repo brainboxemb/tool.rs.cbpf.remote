@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/169-i060-assistant-reference
+branch: issue/139-i045-source-admission
 modules: all
 tasks: [build, test]
 platforms: [linux, windows]

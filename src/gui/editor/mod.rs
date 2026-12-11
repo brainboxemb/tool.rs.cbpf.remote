@@ -37,7 +37,7 @@ impl Editor {
         use egui::text::{CCursor, CCursorRange};
         if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
         crate::model_run::validate_source(&replacement)?;
-        if self.text() == replacement { return Ok(()); }
+        if self.text() == replacement { return self.accept_agent_source(capture, replacement); }
         let id = self.widget_id();
         let mut state = egui::TextEdit::load_state(ctx, id)
             .ok_or("The source editor state is unavailable; reopen the review.")?;
@@ -62,7 +62,7 @@ impl Editor {
         undo.add_undo(&next);
         state.set_undoer(undo);
         state.cursor.set_char_range(Some(new_selection));
-        self.set_text(replacement);
+        self.accept_agent_source(capture, replacement)?;
         state.store(ctx, id);
         ctx.memory_mut(|m| m.request_focus(id));
         ctx.request_repaint();
@@ -198,6 +198,7 @@ mod tests {
         };
         draw(&mut editor, egui::RawInput::default());
         editor.replace_captured_source(&ctx, &capture, replacement.into()).unwrap();
+        assert!(editor.capture_source().is_agent_origin());
         assert_eq!(editor.text(), replacement);
         assert!(editor.dirty());
         assert_eq!(editor.active_id(), id);
@@ -218,11 +219,13 @@ mod tests {
         assert!(editor.history_available(&ctx,true));
         assert!(!editor.matches_run(&capture), "Undo must not revive the original capture");
         let undone = editor.capture_source();
+        assert!(undone.is_agent_origin(), "Undo must not promote source origin");
         assert!(editor.dirty());
         draw(&mut editor, egui::RawInput::default());
         draw(&mut editor, key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT));
         assert_eq!(editor.text(), replacement);
         assert!(!editor.matches_run(&undone), "Redo must advance the revision");
+        assert!(editor.capture_source().is_agent_origin());
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
         assert!(editor.contains_dirty_source("other dirty source"));
