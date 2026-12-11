@@ -3,7 +3,7 @@
 mod discovery;
 pub use discovery::discover;
 
-use cbpf_remote_control::{Connection, Trace};
+use cbpf_remote_control::{Connection, Trace, TraceAction};
 pub use crate::verification::box_fixture::{BoxFailure, BoxResult};
 use crate::verification::box_fixture::first_box;
 use crate::model_run::{self, ModelInput, ModelResult};
@@ -331,7 +331,7 @@ fn open(config: Config, stop: &AtomicBool, trace: &Trace, id: u64) -> io::Result
     let start = Instant::now();
     let mut connection = Connection::connect(config.port, value)?;
     let connect_ms = start.elapsed().as_secs_f64() * 1000.0;
-    connection.set_trace(trace.clone(), id);
+    connection.set_named_trace(trace.clone(), id, TraceAction::Connect);
     let result = snapshot(&mut connection, stop, Some(connect_ms))?;
     Ok((connection, result))
 }
@@ -343,7 +343,15 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
         if running(stop).is_err() {
             break;
         }
-        if let Some(client) = connection.as_mut() { client.set_trace(trace.clone(), id); }
+        let action = match &command {
+            Command::Connect(_) => TraceAction::Connect,
+            Command::Check => TraceAction::Check,
+            Command::CreateBox => TraceAction::CreateBox,
+            Command::RunModel(_) => TraceAction::Run,
+            Command::ApplyParameters(_, _) => TraceAction::Apply,
+            Command::Disconnect => TraceAction::Disconnect,
+        };
+        if let Some(client) = connection.as_mut() { client.set_named_trace(trace.clone(), id, action); }
         let outcome = match command {
             Command::Connect(config) => {
                 if connection.is_some() {
