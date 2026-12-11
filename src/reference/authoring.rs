@@ -6,6 +6,33 @@ use serde_json::{Value, json};
 
 const RESPONSE_LIMIT: usize = 24 * 1024;
 
+// The names and argument shapes match the previous Remote's MCP tools.
+// Transport and session authorization belong to the eventual caller.
+fn tools() -> Value {
+    let spec = |name: &str, description: &str, key: &str, max_length: usize| {
+        json!({"name": name, "description": description,
+            "inputSchema": {"type": "object",
+                "properties": {(key): {"type": "string", "maxLength": max_length}},
+                "required": [key], "additionalProperties": false}})
+    };
+    json!({"tools": [
+        spec("api_index", "Discover the exact installed CBPF API. Start with category=index, then request one listed category.", "category", 64),
+        spec("api_lookup", "Read exact syntax, arguments, operators and example source. Use a stable operation ID or exact public symbol. Ambiguous names return candidates; no execution.", "name", 128)
+    ]})
+}
+
+fn call(catalog: &Catalog, name: &str, arguments: &Value) -> Result<Value, String> {
+    let key = match name {
+        "api_index" => "category",
+        "api_lookup" => "name",
+        _ => return Err("Unknown API reference tool".into()),
+    };
+    let object = arguments.as_object().ok_or("Arguments must be an object")?;
+    if object.len() != 1 { return Err("Unexpected API reference arguments".into()); }
+    let query = object.get(key).and_then(Value::as_str).ok_or("Invalid API reference argument")?;
+    if name == "api_index" { catalog.authoring_index(query) } else { catalog.authoring_lookup(query) }
+}
+
 impl Catalog {
     fn authoring_index(&self, category: &str) -> Result<Value, String> {
         if category.is_empty() || category.len() > 64 {
@@ -154,6 +181,23 @@ mod tests {
         assert!(c.authoring_lookup("move").unwrap()["candidates"].as_array().unwrap().len() >= 2);
         assert_eq!(c.authoring_lookup("cbpf.Anchor").unwrap()["geometry_type"]["name"], "Anchor");
         assert!(c.authoring_index("shape2d/named-geometry").is_ok());
+    }
+
+    #[test]
+    fn former_tool_names_and_argument_shapes_are_preserved() {
+        let c = matched();
+        let list = tools();
+        assert_eq!(list["tools"][0]["name"], "api_index");
+        assert_eq!(list["tools"][1]["name"], "api_lookup");
+        assert_eq!(list["tools"][0]["inputSchema"]["required"], json!(["category"]));
+        assert_eq!(list["tools"][1]["inputSchema"]["required"], json!(["name"]));
+        assert_eq!(call(&c, "api_index", &json!({"category":"index"})).unwrap(), c.authoring_index("index").unwrap());
+        assert_eq!(call(&c, "api_lookup", &json!({"name":"Box"})).unwrap(), c.authoring_lookup("Box").unwrap());
+        for args in [json!({}), json!({"name":1}), json!({"category":"index"}),
+            json!({"name":"Box","extra":true}), json!(["Box"])] {
+            assert!(call(&c, "api_lookup", &args).is_err());
+        }
+        assert!(call(&c, "model_run", &json!({})).is_err());
     }
 
     #[test]
