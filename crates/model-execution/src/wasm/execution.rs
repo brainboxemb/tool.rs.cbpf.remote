@@ -1,10 +1,10 @@
 //! Bounded guest command transport. The trusted caller owns CAD authorization.
 // No knowledge of model shape, command order, document identity or CAD schemas.
-use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator};
+use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator,cancelled};
 use crate::parse_bounded_json;
 use serde_json::Value;
 use std::panic::{catch_unwind,AssertUnwindSafe};
-use std::sync::{Arc,Mutex};
+use std::sync::{Arc,Mutex,atomic::AtomicBool};
 use std::time::{Duration,Instant};
 use wasmtime::{Caller,Extern};
 
@@ -18,6 +18,7 @@ type Handler=Box<dyn FnMut(&str,Value,Duration)->Result<Value,String>+Send>;
 
 pub(super) struct State{
     handler:Handler,
+    cancellation:Option<Arc<AtomicBool>>,
     deadline:Instant,
     attempts:usize,
     accepted:usize,
@@ -57,13 +58,28 @@ impl Execution{
     /// No command sequence or CAD policy is encoded here.
     pub fn run(&mut self,source:&str,handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)
         ->ExecutionReport{
+        self.run_with_cancel(source,None,handler)
+    }
+
+    /// The trusted owner supplies a fresh flag for this evaluation only.
+    /// Setting it interrupts guest CPU work, not a blocking host callback.
+    pub fn run_cancellable(&mut self,source:&str,flag:Arc<AtomicBool>,
+        handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
+        self.run_with_cancel(source,Some(flag),handler)
+    }
+
+    fn run_with_cancel(&mut self,source:&str,flag:Option<Arc<AtomicBool>>,
+        handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
         let state=Arc::new(Mutex::new(State{
-            handler:Box::new(handler),deadline:Instant::now()+DEADLINE,
+            handler:Box::new(handler),cancellation:flag.clone(),deadline:Instant::now()+DEADLINE,
             attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0,
         }));
-        let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()));
+        let result=self.0.evaluate_with_cancel(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()),flag.clone());
         let state=state.lock().expect("callback state");
-        let result=if let Some(message)=&state.denial{
+        let result=if cancelled(flag.as_deref()){
+            let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
+            Err(ValidationFailure::cancelled(progress))
+        }else if let Some(message)=&state.denial{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
             Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
@@ -119,9 +135,14 @@ impl State{
     fn begin_attempt(&mut self)->Result<(),String>{
         self.attempts=self.attempts.saturating_add(1);
         if self.denial.is_some(){return Err("Previous callback refused".into());}
+        self.check_cancellation()?;
         if self.attempts>MAX_CALLS{return Err("Host callback count limit exceeded".into());}
         if Instant::now()>=self.deadline{return Err("Host callback deadline expired".into());}
         Ok(())
+    }
+
+    fn check_cancellation(&self)->Result<(),String>{
+        if cancelled(self.cancellation.as_deref()){Err("Model evaluation cancelled".into())}else{Ok(())}
     }
 
     fn charge(&mut self,bytes:usize,reply:bool)->Result<(),String>{
@@ -138,8 +159,10 @@ impl State{
         let (command,params)=decode_request(request)?;
         let left=self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero(){return Err("Host callback deadline expired".into());}
-        let response=catch_unwind(AssertUnwindSafe(||(self.handler)(&command,params,left)))
-            .map_err(|_|"Host callback panicked".to_owned())??;
+        self.check_cancellation()?;
+        let response=catch_unwind(AssertUnwindSafe(||(self.handler)(&command,params,left)));
+        self.check_cancellation()?;
+        let response=response.map_err(|_|"Host callback panicked".to_owned())??;
         if !response.is_object(){return Err("Invalid host response".into());}
         let bytes=serde_json::to_vec(&response).map_err(|error|error.to_string())?;
         if bytes.is_empty()||bytes.len()>capacity{
@@ -166,6 +189,7 @@ pub(super) fn dispatch(mut caller:Caller<'_,StoreState>,offset:i32,length:i32,
         let size=memory.data_size(&caller);
         let (input,output)=checked_buffers(offset,length,reply,capacity,size)?;
         let bytes=state.handle(&memory.data(&caller)[input],output.len())?;
+        state.check_cancellation()?;
         memory.write(&mut caller,output.start,&bytes).map_err(|error|error.to_string())?;
         Ok(bytes.len())
     })();
@@ -181,8 +205,32 @@ mod tests{
     use serde_json::json;
 
     fn state(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->State{
-        State{handler:Box::new(handler),deadline:Instant::now()+DEADLINE,attempts:0,accepted:0,
+        State{handler:Box::new(handler),cancellation:None,deadline:Instant::now()+DEADLINE,attempts:0,accepted:0,
             denial:None,request_bytes:0,reply_bytes:0}
+    }
+
+    #[test]
+    fn cancelled_callback_is_not_dispatched_or_accepted(){
+        use std::sync::atomic::Ordering;
+        let flag=Arc::new(AtomicBool::new(true));
+        let mut s=state(|_,_,_|panic!("cancelled callback reached handler"));
+        s.cancellation=Some(flag);
+        assert_eq!(s.begin_attempt().unwrap_err(),"Model evaluation cancelled");
+
+        let flag=Arc::new(AtomicBool::new(false));
+        let signal=flag.clone();
+        let mut s=state(move|_,_,_|{
+            signal.store(true,Ordering::Release);
+            Ok(json!({"ok":true}))
+        });
+        s.cancellation=Some(flag);
+        s.begin_attempt().unwrap();
+        let raw=br#"{"during_execution":true,"command":"x","arguments":"{}"}"#;
+        let error=s.handle(raw,REPLY_LIMIT).unwrap_err();
+        assert_eq!(error,"Model evaluation cancelled");
+        s.refuse(error);
+        assert_eq!(s.accepted,0);
+        assert!(s.begin_attempt().is_err());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/183-i065-owner-bridge
+branch: issue/190-i059b-wasm-cancellation
 modules: all
-tasks: [build, test]
-platforms: [linux, windows]
+tasks: [execution, cbpf-source]
+platforms: [linux]
