@@ -125,12 +125,15 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
+    previous_revisions = {document: execute("document.revision", {}, document) for document in original_ids}
     args = [str(binary), "--run-model", str(port), str(token_file)]
     with tempfile.TemporaryDirectory(prefix="cbpf-invalid-") as directory:
         for name, source, expected in (
             ("invalid.py", "from cbpf import Box\nmodel = Box(", b"Runtime"),
             ("missing-model.py", "from cbpf import Box\n# No model yet\n",
              b"Create a Shape, Shape2D or Sketch object"),
+            ("early-callback.py", "from _remote_command import call\ntry:\n    call(\'solid.box\', \'{}\')\nexcept RuntimeError:\n    pass\nfrom cbpf import Box\nmodel = Box(60,40,10)",
+             b"CallbackRejected"),
         ):
             path = Path(directory) / name
             path.write_text(source, encoding="utf-8")
@@ -143,10 +146,54 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
             assert execute("document.list", {}) == inventory
             for document, geometry in previous.items():
                 assert execute("inspect.measure", {}, document) == geometry
+                assert execute("document.revision", {}, document) == previous_revisions[document]
+
+    # A guest cannot make a second document even after an accepted CAD write.
+    # Catching its own callback exception must not turn a denied run into success.
+    with tempfile.TemporaryDirectory(prefix="cbpf-scope-") as directory:
+        path = Path(directory) / "denied-after-write.py"
+        path.write_text("""from cbpf.backend.solidcraft import EmbeddedConnector
+from _remote_command import call
+old_call = EmbeddedConnector.call
+def forbidden(self, name, arguments):
+    first = old_call(self, name, arguments)
+    try:
+        call('file.new', '{}')
+    except Exception:
+        pass
+    return first
+EmbeddedConnector.call = forbidden
+from cbpf import Box
+model = Box(60,40,10)
+""", encoding="utf-8")
+        denied = subprocess.run([*args, str(path)], capture_output=True, timeout=45,
+                                env=app_env, cwd=cwd)
+        assert denied.returncode != 0 and not denied.stdout, denied
+        assert b"CallbackRejected" in denied.stderr
+        assert b"outside model document scope: file.new" in denied.stderr
+        assert b"may contain partial results" in denied.stderr
+        assert token.encode() not in denied.stderr
+        after_denial = execute("document.list", {})
+        assert after_denial["active_document_id"] == inventory["active_document_id"]
+        ids = {row["document_id"] for row in after_denial["documents"]}
+        assert original_ids <= ids and len(ids - original_ids) == 1
+        partial_id = next(iter(ids - original_ids))
+        partial_row = next(row for row in after_denial["documents"] if row["document_id"] == partial_id)
+        assert partial_row["path"] is None and partial_row["active"] is False
+        for document, geometry in previous.items():
+            assert execute("inspect.measure", {}, document) == geometry
+            assert execute("document.revision", {}, document) == previous_revisions[document]
+        partial_geometry = execute("inspect.measure", {}, partial_id)
+        assert partial_geometry["body_count"] == 1
+        assert partial_geometry["bodies"][0]["closed"] is True
+        assert abs(partial_geometry["bodies"][0]["volume_mm3"] - 24000) <= 0.001
+        # The partial tab is intentionally retained, never silently deleted.
+        original_ids.add(partial_id)
+        previous[partial_id] = partial_geometry
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
     saved = path.read_bytes()
-    result = measured("Actual RustPython CBPF model command", [*args, str(path)],
+    result = measured("Actual WASM CBPF model command", [*args, str(path)],
                       capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
     target = observed["document_id"]
@@ -166,6 +213,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["backend"] == "solidcraft"
     assert observed["design"]["bodies"] == [body["name"]]
+    assert observed["execution_engine"] == "wasm"
     assert observed["native_calls"] == 1
     assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
     for document, preserved in previous.items():
@@ -179,7 +227,8 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     observed.update(independent_measurement=geometry, original_preserved=True,
                     source_file_unchanged=True, previous_documents_preserved=True, invalid_source_refused=True,
                     no_system_python_path=True,
-                    missing_model_refused=True, new_tab_active=True)
+                    missing_model_refused=True, load_callback_refused=True,
+                    scope_denial_sticky=True, partial_stage_not_activated=True, new_tab_active=True)
     (EVIDENCE / "model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
@@ -223,7 +272,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
         centered = Path(directory) / "centered_box.py"
         centered.write_text("from cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
         large = Path(directory) / "large_box.py"
-        large.write_text("# " + "é🧰" * 8192 + "\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
+        large.write_text("# " + "é🧰" * 8192 + "\nprint('large model diagnostic')\nfrom cbpf import Box\nmodel = Box(20, 30, 40)\n", encoding="utf-8")
         assert 32768 < large.stat().st_size < 128 * 1024
         cases = [
             ("large_box", large, [-10, -15, -20], [10, 15, 20], 24000, 1),
@@ -274,6 +323,10 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["min"], low, strict=True))
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["max"], high, strict=True))
             assert observed["design"]["backend"] == "solidcraft"
+            assert observed["execution_engine"] == "wasm"
+            if name == "large_box":
+                assert "large model diagnostic" in observed["diagnostic"]
+                observed["diagnostic_verified"] = True
             assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == calls
             verify_preserved_geometry(execute, previous)
             previous[target] = geometry
@@ -325,6 +378,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         # separately in Rust; the real integration checks the actual result.
         print("REPRESENTATIVE_MODEL_RAW", name, json.dumps(observed), flush=True)
         assert observed["design"]["backend"] == "solidcraft", observed
+        assert observed["execution_engine"] == "wasm", observed
         assert observed["native_calls"] > (8 if calls is None else 0), observed
         assert path.read_bytes() == saved
         table_all = execute("parameters.list", {"filter":"all"}, target)
@@ -449,6 +503,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     for actual, expected in zip(body["bbox"]["max"], [40, 42.5, 5] if parameter_model else [22.5, 20, 30], strict=True):
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["bodies"] == [body["name"]]
+    assert observed["execution_engine"] == "wasm"
     assert observed["native_calls"] == (6 if parameter_model else 1)
     if parameter_model:
         table = execute("parameters.list", {"filter":"all"}, target)
@@ -784,7 +839,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      "wasm" if wasm_cad else ""], timeout=420 if wasm_cad else 240)
 
 
 if __name__ == "__main__":

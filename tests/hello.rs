@@ -16,6 +16,7 @@ fn executable_prints_hello_world() {
 fn incomplete_model_invocations_fail_before_connecting() {
     // Invalid CLI input must not open the editor or contact a CAD process.
     for (arguments, expected) in [
+        (vec!["--internal-model"], "Native model execution is not available"),
         (vec!["--run-model"], "Missing control port"),
         (vec!["--run-model", "1234"], "Missing token file"),
         (vec!["--run-model", "1234", "token"], "Missing model file"),

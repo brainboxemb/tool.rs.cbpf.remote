@@ -17,7 +17,7 @@ class WasmFixtureTests(unittest.TestCase):
         self.evidence = self.root / "evidence"
         self.evidence.mkdir()
         self.target = self.root / "target"
-        self.guest = self.target / "wasm32-unknown-unknown/guest/cbpf_remote_model_guest.wasm"
+        self.guest = self.target / "embedded-guest/cbpf_remote_model_guest.wasm"
         self.guest.parent.mkdir(parents=True)
         self.guest.write_bytes(b"fixture bytes")
         self.revision = "a" * 40
@@ -25,11 +25,16 @@ class WasmFixtureTests(unittest.TestCase):
                          "cbpf_revision": self.revision, "features": ["execution-test"],
                          "bytes": self.guest.stat().st_size}
         self.probe = {"imports": ["remote.command"], "synthetic": True,
-                      "guest_bytes": self.guest.stat().st_size}
+                      "guest_bytes": self.guest.stat().st_size,
+                      "shared_guest_validation": {"valid": True, "invalid": True,
+                          "caught_callback_refused": True, "recovery": True, "cad_executed": False}}
         for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = patch("cbpf_remote_build.guest.target_directory", lambda: self.target)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = patch("cbpf_remote_verification.wasm.subprocess.check_output",
                         return_value=self.revision + "\n")
         patcher.start()
@@ -60,6 +65,13 @@ class WasmFixtureTests(unittest.TestCase):
                 self.write_evidence(identity, probe)
                 with self.assertRaisesRegex(ValueError, "identity or probe evidence mismatch"):
                     verified_execution_guest(self.root)
+
+    def test_shared_guest_validation_must_be_verified(self):
+        for result in ({}, {"valid": True, "invalid": True, "caught_callback_refused": True,
+                            "recovery": True, "cad_executed": True}):
+            self.write_evidence(probe={**self.probe, "shared_guest_validation": result})
+            with self.assertRaisesRegex(ValueError, "shared execution guest validation evidence"):
+                verified_execution_guest(self.root)
 
     def test_missing_current_probe_blocks_fixture_without_build(self):
         (self.evidence / "wasm-real-cad.json").write_text('{"real_solidcraft": true}', encoding="utf-8")

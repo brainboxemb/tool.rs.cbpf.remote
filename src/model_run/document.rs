@@ -26,6 +26,24 @@ pub(super) fn command(
     })
 }
 
+/// Guest requests use the explicit empty folder/document scope. No fallback.
+pub(super) fn scoped_command(
+    client: &mut Connection, name: &str, params: Value, document: &str,
+    deadline: Instant, stop: &AtomicBool,
+) -> Result<Value, String> {
+    if stop.load(Ordering::Acquire) {
+        return Err(format!("{name}: worker stopping [NotSent]"));
+    }
+    let budget = deadline.saturating_duration_since(Instant::now()).min(Duration::from_secs(10));
+    if budget.is_zero() {
+        return Err(format!("{name}: model deadline expired [NotSent]"));
+    }
+    client.execute_scoped_request(name, params, document, budget).map_err(|error| {
+        let uncertainty = if error.state == RequestState::PossiblySent { "; write outcome uncertain" } else { "" };
+        format!("{name} [{:?}{uncertainty}]: {}", error.state, error.error)
+    })
+}
+
 fn identifiers(client: &Connection, inventory: &Value) -> Result<BTreeSet<String>, String> {
     let rows = inventory["documents"].as_array().ok_or("Invalid document list")?;
     let mut ids = BTreeSet::new();
@@ -42,6 +60,7 @@ fn identifiers(client: &Connection, inventory: &Value) -> Result<BTreeSet<String
 pub(super) struct NewDocument {
     pub(super) id: String,
     before: BTreeSet<String>,
+    original: Option<String>,
 }
 
 impl NewDocument {
@@ -51,6 +70,11 @@ impl NewDocument {
     ) -> Result<Self, String> {
         let inventory = command(client, "document.list", json!({}), None, deadline, stop, false)?;
         let before = identifiers(client, &inventory)?;
+        let original = match inventory["active_document_id"].as_str() {
+            Some(id) if before.contains(id) && client.is_safe_identifier(id) => Some(id.to_owned()),
+            None if inventory["start_page"] == true => None,
+            _ => return Err("Invalid active document before Run".into()),
+        };
         let created = command(client, "file.new", json!({"name": "CBPF Model", "new_tab": true}),
             None, deadline, stop, true)?;
         let id = created["document_id"].as_str().filter(|id| client.is_safe_identifier(id))
@@ -64,7 +88,17 @@ impl NewDocument {
             || blank["bodies"].as_array().is_none_or(|bodies| !bodies.is_empty()) {
             return Err(format!("document {id}: new target is not empty"));
         }
-        Ok(Self { id: id.into(), before })
+        let stage = Self { id: id.into(), before, original };
+        // file.new activates the stage. Restore the original document before
+        // forwarding any guest command, as verified in I058. On a start page
+        // with no active document the new unsaved tab may remain visible.
+        if let Some(original) = &stage.original {
+            command(client, "document.activate", json!({"document_id":original}),
+                None, deadline, stop, true)?;
+        }
+        let active = stage.original.as_deref().unwrap_or(&stage.id);
+        stage.verify_inventory(client, deadline, stop, active)?;
+        Ok(stage)
     }
 
     /// Inspect actual geometry and verify the target remains a new unsaved tab.
@@ -78,19 +112,26 @@ impl NewDocument {
         if measured["body_count"].as_u64() != Some(bodies.len() as u64) {
             return Err("Inconsistent measured body inventory".into());
         }
+        self.verify_inventory(client, deadline, stop, self.original.as_deref().unwrap_or(&self.id))?;
         command(client, "document.activate", json!({"document_id": self.id}),
             None, deadline, stop, true)?;
+        self.verify_inventory(client, deadline, stop, &self.id)?;
+        Ok(measured)
+    }
+
+    fn verify_inventory(&self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
+                        expected_active: &str) -> Result<(), String> {
         let inventory = command(client, "document.list", json!({}), None, deadline, stop, false)?;
         let ids = identifiers(client, &inventory)?;
         let mut expected = self.before.clone();
         expected.insert(self.id.clone());
-        if ids != expected || inventory["active_document_id"].as_str() != Some(self.id.as_str())
+        if ids != expected || inventory["active_document_id"].as_str() != Some(expected_active)
             || inventory["start_page"] != false
             || !inventory["documents"].as_array().unwrap().iter().any(|row|
                 row["document_id"].as_str() == Some(self.id.as_str())
                 && row.get("path").is_some_and(Value::is_null)) {
-            return Err("New target is not an active separate unsaved tab".into());
+            return Err("Separate unsaved stage or active document changed".into());
         }
-        Ok(measured)
+        Ok(())
     }
 }

@@ -455,6 +455,7 @@ impl Smoke {
                         } else {
                             println!("{}", json!({
                                 "document_id": result.document_id,
+                                "execution_engine": "wasm",
                                 "design": result.execution.value,
                                 "measurement": result.measurement,
                                 "native_calls": result.native_calls,
@@ -487,7 +488,7 @@ impl Smoke {
 }
 
 fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Value {
-    json!({"document_id":result.document_id,"measurement":result.measurement,
+    json!({"document_id":result.document_id,"execution_engine":"wasm","measurement":result.measurement,
         "parameter_observation":result.parameters.as_ref().ok().map(|snapshot|snapshot.observation()),
         "applied_parameters":result.applied_parameters})
 }

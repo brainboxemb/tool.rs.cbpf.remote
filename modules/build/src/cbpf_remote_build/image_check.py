@@ -1,11 +1,13 @@
 """Qualify a dependency-only build image against the actual mounted workspace."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 
 from .build import EVIDENCE, measured, target_directory, cargo_command
+from .guest import prepare_execution_guest
 
 
 def artifact_evidence(output: str, workspace: set[str]) -> dict:
@@ -23,6 +25,11 @@ def main():
     if shutil.which("solidcraft"):
         raise ValueError("Build image must not contain SolidCraft")
     EVIDENCE.mkdir(exist_ok=True)
+    guest = prepare_execution_guest(offline=True)
+    guest_evidence = json.loads((EVIDENCE / "wasm-execution-guest-compiler.json").read_text(encoding="utf-8"))
+    if guest_evidence["external_rebuilt"] or not guest_evidence["external_fresh"]:
+        raise ValueError("Prepared image did not reuse the locked guest dependencies")
+    os.environ["CBPF_EMBEDDED_WASM_GUEST"] = str(guest)
     cargo_command("Prepared image build", ["cargo", "build", "--locked", "--offline"], "prepared-build")
     observed = json.loads((EVIDENCE / "prepared-build-compiler.json").read_text(encoding="utf-8"))
     if observed["external_rebuilt"] or not observed["external_fresh"] or not observed["workspace_rebuilt"]:

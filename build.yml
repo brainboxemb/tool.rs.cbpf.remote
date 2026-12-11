@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/183-i065-owner-bridge
+branch: issue/173-i045b-source-admission
 modules: all
-tasks: [build, test]
+tasks: [build, test, cbpf-source, control]
 platforms: [linux, windows]

@@ -14,9 +14,21 @@ fn same_json(actual:&Value,expected:&Value)->bool{
     }
 }
 
-fn generic_models(root:&std::path::Path,guest:&[u8])->Value{
+fn generic_models(root:&std::path::Path,guest:&[u8])->(Value,Value){
     use std::{collections::BTreeMap,sync::{Arc,Mutex}};
     let mut execution=Execution::new(guest).unwrap();
+    use cbpf_remote_model_execution::ModelValidation;
+    let validation_source=std::fs::read_to_string(root.join("examples/absolute_box/model.py")).unwrap();
+    let started=std::time::Instant::now();
+    assert_eq!(execution.validate_model(&validation_source),ModelValidation::Valid);
+    let valid_ms=started.elapsed().as_secs_f64()*1000.0;
+    assert!(matches!(execution.validate_model("model = ("),ModelValidation::Invalid(_)));
+    let attempted=format!("from _remote_command import call\ntry:\n    call('solid.box', '{{}}')\nexcept RuntimeError:\n    pass\n{validation_source}");
+    assert_eq!(execution.validate_model(&attempted),
+        ModelValidation::Unavailable("CAD callback refused during model validation".into()));
+    assert_eq!(execution.validate_model(&validation_source),ModelValidation::Valid);
+    let validation=json!({"valid":true,"invalid":true,"caught_callback_refused":true,
+        "recovery":true,"cad_executed":false,"valid_ms":valid_ms});
     let mut evidence=serde_json::Map::new();
     for (name,count,bodies) in [
         ("independent_bodies",2,json!(["FixtureBody","SecondObserved"])),
@@ -62,7 +74,7 @@ fn generic_models(root:&std::path::Path,guest:&[u8])->Value{
             "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0,
             "observed":&*actual}));
     }
-    Value::Object(evidence)
+    (Value::Object(evidence),validation)
 }
 
 #[test]
@@ -143,9 +155,9 @@ EmbeddedConnector.call = duplicate
     let recovered=recovery.result.unwrap();
     assert_eq!(result.value,recovered.value);
 
-    let generic=generic_models(&root,&guest);
+    let (generic,validation)=generic_models(&root,&guest);
     let evidence=json!({
-        "generic_models":generic,
+        "generic_models":generic,"shared_guest_validation":validation,
         "guest_bytes":guest.len(),"imports":["remote.command"],"synthetic":true,
         "request":first.observed,"response":response,"result":result.value,
         "first_ms":result.elapsed.as_secs_f64()*1000.0,

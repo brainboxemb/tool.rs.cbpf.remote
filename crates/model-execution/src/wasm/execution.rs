@@ -1,6 +1,6 @@
 //! Bounded guest command transport. The trusted caller owns CAD authorization.
 // No knowledge of model shape, command order, document identity or CAD schemas.
-use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator};
+use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator,project_model_validation};
 use crate::parse_bounded_json;
 use serde_json::Value;
 use std::panic::{catch_unwind,AssertUnwindSafe};
@@ -31,6 +31,7 @@ pub struct Execution(Validator);
 #[derive(Debug)]
 pub struct ExecutionResult{
     pub value:Value,
+    pub diagnostic:String,
     pub memory_bytes:usize,
     pub fuel_used:u64,
     pub elapsed:Duration,
@@ -47,9 +48,36 @@ pub struct ExecutionReport{
 }
 
 impl Execution{
+    /// Product builds include the exact prepared guest in the executable.
+    /// No guest file or runtime search is performed at execution time.
+    #[cfg(feature="embedded-wasm")]
+    pub fn embedded()->Result<Self,String>{
+        Self::new(include_bytes!(env!("CBPF_EMBEDDED_WASM_GUEST")))
+    }
+
     /// The caller must supply the trusted, version-matched execution guest.
     pub fn new(guest:&[u8])->Result<Self,String>{
         Ok(Self(Validator::compile(guest,true)?))
+    }
+
+    /// Validate source using the same execution guest, but with no CAD
+    /// capability. Any attempted callback is sticky refusal, even if Python
+    /// catches its exception. The separate zero-import Validator remains strict.
+    pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
+        project_model_validation(self.validate_ir(source))
+    }
+
+    /// Backend-neutral result for trusted reference verification, not an
+    /// Assistant tool. Same deny-only capability and sticky refusal.
+    pub fn validate_ir(&mut self,source:&str)->Result<super::Validation,ValidationFailure>{
+        let state=Arc::new(Mutex::new(State::new(|_,_,_|Err("CAD is unavailable during model validation".into()))));
+        let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
+        let state=state.lock().expect("callback state");
+        if state.attempts!=0||state.denial.is_some(){
+            return Err(ValidationFailure{message:"CAD callback refused during model validation".into(),
+                progress:0,resource:None,model_error:false});
+        }
+        result
     }
 
     /// The trusted handler must authorize every command and bound native I/O
@@ -57,18 +85,22 @@ impl Execution{
     /// No command sequence or CAD policy is encoded here.
     pub fn run(&mut self,source:&str,handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)
         ->ExecutionReport{
-        let state=Arc::new(Mutex::new(State{
-            handler:Box::new(handler),deadline:Instant::now()+DEADLINE,
-            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0,
-        }));
+        let state=Arc::new(Mutex::new(State::new(handler)));
         let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()));
         let state=state.lock().expect("callback state");
         let result=if let Some(message)=&state.denial{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
             Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
-            result.map(|result|ExecutionResult{value:result.ir,memory_bytes:result.memory_bytes,
-                fuel_used:result.fuel_used,elapsed:result.elapsed})
+            result.and_then(|result|{
+                let mut value=result.ir;
+                let output=value.as_object_mut().and_then(|object|object.remove("diagnostic"))
+                    .and_then(|output|output.as_str().map(str::to_owned))
+                    .filter(|output|output.len()<=16*1024+64)
+                    .ok_or_else(||ValidationFailure::boundary("Invalid guest diagnostic"))?;
+                Ok(ExecutionResult{value,diagnostic:output,memory_bytes:result.memory_bytes,
+                    fuel_used:result.fuel_used,elapsed:result.elapsed})
+            })
         };
         ExecutionReport{result,attempts:state.attempts,accepted:state.accepted,
             denial:state.denial.clone(),request_bytes:state.request_bytes,reply_bytes:state.reply_bytes}
@@ -116,6 +148,11 @@ fn decode_request(bytes:&[u8])->Result<(String,Value),String>{
 }
 
 impl State{
+    fn new(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->Self{
+        Self{handler:Box::new(handler),deadline:Instant::now()+DEADLINE,
+            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0}
+    }
+
     fn begin_attempt(&mut self)->Result<(),String>{
         self.attempts=self.attempts.saturating_add(1);
         if self.denial.is_some(){return Err("Previous callback refused".into());}
@@ -181,8 +218,7 @@ mod tests{
     use serde_json::json;
 
     fn state(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->State{
-        State{handler:Box::new(handler),deadline:Instant::now()+DEADLINE,attempts:0,accepted:0,
-            denial:None,request_bytes:0,reply_bytes:0}
+        State::new(handler)
     }
 
     #[test]

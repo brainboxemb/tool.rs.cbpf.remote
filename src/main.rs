@@ -16,23 +16,33 @@ use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argument = std::env::args().nth(1);
-    // Internal mode is the same executable, with redirected streams and no GUI.
-    // The parent application retains the CAD connection and supervises this run.
+    // The historical native child is no longer an executable entrypoint.
     if argument.as_deref() == Some("--internal-model") {
-        if std::env::args().nth(2).is_some() { std::process::exit(2); }
-        let source = match cbpf_remote_model_execution::read_worker_source(std::io::stdin().lock()) {
-            Ok(source) => source,
-            Err(error) => { eprintln!("Initial model source: {error}"); std::process::exit(2); }
-        };
-        let thread = std::thread::Builder::new().stack_size(32 * 1024 * 1024)
-            .spawn(move || cbpf_remote_model_execution::embedded::frozen_worker(source));
-        let code = thread.and_then(|worker| worker.join().map_err(|_| std::io::Error::other("Interpreter thread failed")))
-            .unwrap_or(1);
-        std::process::exit(code as i32);
+        return Err("Native model execution is not available; use the isolated model Run".into());
     }
     if argument.as_deref() == Some("--solidcraft-discover-check") {
         if std::env::args().nth(2).is_some() { return Err("Unexpected discovery argument".into()); }
         println!("{}", cli::check_once(connection::discover()?)?);
+        return Ok(());
+    }
+    if argument.as_deref() == Some("--validate-model") {
+        let path = PathBuf::from(std::env::args_os().nth(2).ok_or("Missing model file")?);
+        if std::env::args_os().nth(3).is_some() { return Err("Unexpected validation argument".into()); }
+        let result = match model_run::read_source_file(&path) {
+            Ok(source) => match cbpf_remote_model_execution::wasm::Execution::embedded() {
+                Ok(mut execution) => execution.validate_model(&source),
+                Err(message) => cbpf_remote_model_execution::ModelValidation::Unavailable(message).bounded(),
+            },
+            Err(message) => cbpf_remote_model_execution::ModelValidation::Unavailable(message).bounded(),
+        };
+        use cbpf_remote_model_execution::ModelValidation;
+        let (status, diagnostic, exit) = match result {
+            ModelValidation::Valid => ("valid", None, 0),
+            ModelValidation::Invalid(message) => ("invalid", Some(message), 1),
+            ModelValidation::Unavailable(message) => ("unavailable", Some(message), 2),
+        };
+        println!("{}", serde_json::json!({"status":status,"diagnostic":diagnostic,"cad_executed":false}));
+        if exit != 0 { std::process::exit(exit); }
         return Ok(());
     }
     if argument.as_deref() == Some("--hello") {
