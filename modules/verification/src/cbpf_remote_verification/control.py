@@ -394,9 +394,11 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert observed["background_source_preserved"] is True
     assert observed["workbench_output_verified"] is True and observed["communication_verified"] is True
     rows = observed["communication"]
-    assert len(rows) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} for row in rows)
+    assert len(rows) <= 256 and all(set(row) == {"action_id","action","request_id","operation","status","duration_ms"} for row in rows)
     assert all(row["status"] == "Success" for row in rows)
     assert {row["operation"] for row in rows} >= {"solid.box", "file.new", "inspect.measure", "document.activate"}
+    assert {row["action"] for row in rows} >= {"Connect", "Run"}
+    assert all(row["action"] in {"Connect", "Check", "Run", "Apply", "Create box", "Disconnect"} for row in rows)
     target = observed["document_id"]
     assert target not in original_ids
     after = execute("document.list", {})
