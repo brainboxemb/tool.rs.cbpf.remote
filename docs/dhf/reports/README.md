@@ -137,6 +137,9 @@ Write a report after every work session. A report records results, not intended 
 
 | [I052-01](I052-01.md) | First WASM guest compiled; CBPF import failed; corrected locked qualification pending |
 
+| [I052-02](I052-02.md) | Integrated DEV; locked Linux qualification started |
+| [I052-03](I052-03.md) | Actual Linux CBPF WASM validation passed; permanent candidate pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
