@@ -1,6 +1,8 @@
 //! SolidCraft control protocol: TCP, authentication, request/reply framing and deadlines.
 
 mod trace;
+mod cancellation;
+pub use cancellation::{CancelRequest, CancellationOutcome};
 pub use trace::{Exchange, ExchangeStatus, Trace, TraceSnapshot};
 
 use serde_json::{Value, json};
@@ -73,6 +75,7 @@ fn safe_text(text: &str, token: &str) -> String {
 
 pub struct Connection {
     stream: Option<BufReader<TcpStream>>,
+    port: u16,
     token: String,
     authenticated: bool,
     next_id: u64,
@@ -95,6 +98,7 @@ impl Connection {
         socket.set_nodelay(true)?;
         Ok(Self {
             stream: Some(BufReader::new(socket)),
+            port,
             token,
             authenticated: false,
             next_id: 1,
@@ -124,19 +128,25 @@ impl Connection {
     /// does not authorize command effects or establish document ownership.
     pub fn execute_scoped_request(&mut self, command: &str, params: Value, document: &str,
                                   timeout: Duration) -> Result<Value, ExchangeFailure> {
+        let request = self.scoped_parameters(command, params, document)?;
+        self.exchange("engine.execute", request, timeout)
+    }
+
+    fn scoped_parameters(&self, command: &str, params: Value, document: &str)
+        -> Result<Value, ExchangeFailure> {
         if !self.is_safe_identifier(document) {
             return Err(ExchangeFailure::before(invalid("Invalid scoped document identity")));
         }
         let args = params.as_object()
             .ok_or_else(|| ExchangeFailure::before(invalid("Scoped CAD arguments must be an object")))?;
-        if ["document", "document_id", "allow_paths", "design_folders", "allow_open_design"]
+        if ["document", "document_id", "allow_paths", "design_folders", "allow_open_design", "owner"]
             .iter().any(|key| args.contains_key(*key)) {
             return Err(ExchangeFailure::before(invalid("Scoped CAD arguments contain an authority field")));
         }
-        self.exchange("engine.execute", json!({
+        Ok(json!({
             "command": command, "params": params, "document": document,
             "allow_paths": [], "design_folders": [], "allow_open_design": false
-        }), timeout)
+        }))
     }
 
     /// Close the connection without sending another request.
@@ -160,10 +170,15 @@ impl Connection {
     }
 
     fn exchange(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
+        self.exchange_with_owner(method, params, timeout, None)
+    }
+
+    fn exchange_with_owner(&mut self, method: &str, params: Value, timeout: Duration, owner: Option<&str>)
+        -> Result<Value, ExchangeFailure> {
         let operation = trace::operation(method, params.get("command").and_then(Value::as_str));
         let id = self.next_id;
         let started = Instant::now();
-        let result = self.exchange_inner(method, params, timeout);
+        let result = self.exchange_inner(method, params, timeout, owner);
         if let Some((trace, action_id)) = &self.trace {
             let status = match &result {
                 Ok(_) => ExchangeStatus::Success,
@@ -178,12 +193,13 @@ impl Connection {
         result
     }
 
-    fn exchange_inner(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, ExchangeFailure> {
+    fn exchange_inner(&mut self, method: &str, params: Value, timeout: Duration, owner: Option<&str>) -> Result<Value, ExchangeFailure> {
         // A failed exchange closes the socket. Never resend a request automatically.
         let mut stream = self.stream.take().ok_or_else(|| ExchangeFailure::before(invalid("Connection closed")))?;
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or_else(|| ExchangeFailure::before(invalid("Request ID exhausted")))?;
         let mut request = json!({"id": id, "method": method, "params": params});
+        if let Some(owner) = owner { request["owner"] = json!(owner); }
         if !self.authenticated {
             request["token"] = json!(self.token);
         }
