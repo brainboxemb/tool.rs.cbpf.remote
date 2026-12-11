@@ -85,6 +85,12 @@ impl View {
             self.dock.select(Tab::Parameters);
             return Err("Revert pending parameter edits before changing the CAD context".into());
         }
+        let available=match command {
+            WorkbenchCommand::Connect=>matches!(client.state(),State::Disconnected|State::Failed),
+            WorkbenchCommand::Disconnect=>matches!(client.state(),State::Connected|State::Failed),
+            _=>client.state()==State::Connected,
+        };
+        if !available { return Err("Command not allowed in current connection state".into()); }
         self.message.clear();
         match command {
             WorkbenchCommand::Connect => self.connect(client),
