@@ -11,6 +11,7 @@ mod project;
 mod parameters;
 mod theme;
 mod smoke;
+mod smoke_capture;
 mod view;
 #[cfg(windows)]
 mod windows;

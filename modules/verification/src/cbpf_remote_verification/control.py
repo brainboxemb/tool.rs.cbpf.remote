@@ -17,39 +17,11 @@ import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
-from .gui import prepare_assistant_fixture
+from .gui import prepare_assistant_fixture, verify_blocked_assistant
 from .linux_packages import install_packages
-
-
-class ReferenceRefused(ValueError):
-    """The desktop explicitly refused a request with the matching ID."""
-
-
-def reference_call(port: int, token: str, method: str, params: dict) -> dict:
-    # Independent verifier, not the product's transport deadline.
-    command = params.get("command", method)
-    request = {"id": 1, "method": method, "params": params, "token": token}
-    started = time.monotonic()
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
-            # The software-rendered desktop can be busy after a geometry write.
-            # Give the reference verifier a separate reply deadline; do not retry writes.
-            sock.settimeout(10)
-            sock.sendall(json.dumps(request).encode() + b"\n")
-            with sock.makefile("rb") as stream:
-                reply = json.loads(stream.readline(1024 * 1024))
-    except TimeoutError as error:
-        raise TimeoutError(f"Reference {command} timed out (connect 2 s, reply 10 s)") from error
-    if not isinstance(reply, dict) or reply.get("id") != 1:
-        raise ValueError(f"Invalid reference reply for {command}")
-    elapsed = time.monotonic() - started
-    if reply.get("ok") is False:
-        print(f"Reference {command}: refused in {elapsed:.3f} s", flush=True)
-        raise ReferenceRefused(f"Reference {command} refused")
-    if reply.get("ok") is not True or "result" not in reply:
-        raise ValueError(f"Invalid reference result for {command}")
-    print(f"Reference {command}: {elapsed:.3f} s", flush=True)
-    return reply["result"]
+from .reference import ReferenceRefused, reference_call
+from .scope import check_scope
+from .wasm import prepare_real_cad_fixture, real_cad_fixture
 
 
 def measured_control_check(label: str, prefix: str, token: str, args: list[str], **kwargs):
@@ -212,6 +184,24 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def geometry_baseline(execute, inventory: dict, previous: dict | None) -> dict:
+    """Keep independently verified geometry across contiguous cases."""
+    identifiers = [row["document_id"] for row in inventory["documents"]]
+    if len(set(identifiers)) != len(identifiers):
+        raise AssertionError("Duplicate document ID in geometry inventory")
+    if previous is None:
+        return {document: execute("inspect.measure", {}, document) for document in identifiers}
+    if set(identifiers) != set(previous):
+        raise AssertionError("Document inventory changed between geometry cases")
+    return previous
+
+
+def verify_preserved_geometry(execute, previous: dict) -> None:
+    for document, expected in previous.items():
+        if execute("inspect.measure", {}, document) != expected:
+            raise AssertionError(f"Previous document geometry changed: {document}")
+
+
 def check_primitives(port: int, token: str, binary: Path, token_file: Path,
                      cbpf_source: Path, original: str, before: dict,
                      app_env: dict, cwd: Path) -> None:
@@ -249,10 +239,10 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             ("intersect", cbpf_source / "examples/intersect/model.py",
              [-10, -5, -5], [10, 5, 5], 2000, 2),
         ]
+        previous = None
         for name, path, low, high, volume, calls in cases:
             inventory = execute("document.list", {})
-            previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
-                        for row in inventory["documents"]}
+            previous = geometry_baseline(execute, inventory, previous)
             saved = path.read_bytes()
             result = measured(f"Actual CBPF primitive {name}", [*args, str(path)],
                               capture_output=True, timeout=45, env=app_env, cwd=cwd)
@@ -265,6 +255,10 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert {row["document_id"] for row in after["documents"]} == set(previous) | {target}
             row = next(row for row in after["documents"] if row["document_id"] == target)
             assert row["path"] is None and row["active"] is True
+            execute("document.activate", {"document_id": original})
+            assert read_revision(port, token) == before
+            execute("document.activate", {"document_id": target})
+            assert execute("document.list", {})["active_document_id"] == target
             geometry = execute("inspect.measure", {}, target)
             # Keep both observations even when qualification fails. Do not retry
             # or relax the geometric acceptance criteria to hide a mismatch.
@@ -281,12 +275,8 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["max"], high, strict=True))
             assert observed["design"]["backend"] == "solidcraft"
             assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == calls
-            for document, preserved in previous.items():
-                assert execute("inspect.measure", {}, document) == preserved
-            execute("document.activate", {"document_id": original})
-            assert read_revision(port, token) == before
-            execute("document.activate", {"document_id": target})
-            assert execute("document.list", {})["active_document_id"] == target
+            verify_preserved_geometry(execute, previous)
+            previous[target] = geometry
             observed.update(independent_measurement=geometry, previous_documents_preserved=True,
                             source_file_unchanged=True, new_tab_active=True)
             results[name] = observed
@@ -307,6 +297,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
 
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
+    previous = None
     for name, calls, count in (("parameter_box", 6, 1),
                                ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
                                ("flex_bench_dog", None, 1)):
@@ -314,8 +305,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
                 if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
         inventory = execute("document.list", {})
-        previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
-                    for row in inventory["documents"]}
+        previous = geometry_baseline(execute, inventory, previous)
         result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
                           capture_output=True, timeout=45, env=app_env, cwd=cwd)
         observed = json.loads(result.stdout)
@@ -325,6 +315,9 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert {row["document_id"] for row in after["documents"]} == set(previous) | {target}
         assert after["active_document_id"] == target
         assert next(row for row in after["documents"] if row["document_id"] == target)["path"] is None
+        execute("document.activate", {"document_id": original})
+        assert read_revision(port, token) == before
+        execute("document.activate", {"document_id": target})
         geometry = execute("inspect.measure", {}, target)
         assert observed["measurement"] == geometry and geometry["body_count"] == count
         # A recorded connector fixture and a real CAD session can return
@@ -334,11 +327,6 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert observed["design"]["backend"] == "solidcraft", observed
         assert observed["native_calls"] > (8 if calls is None else 0), observed
         assert path.read_bytes() == saved
-        for document, measurement in previous.items():
-            assert execute("inspect.measure", {}, document) == measurement
-        execute("document.activate", {"document_id": original})
-        assert read_revision(port, token) == before
-        execute("document.activate", {"document_id": target})
         table_all = execute("parameters.list", {"filter":"all"}, target)
         revision = execute("document.revision", {}, target)
         assert observed["parameter_error"] is None
@@ -359,6 +347,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
+        verify_preserved_geometry(execute, previous)
+        previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
                         previous_documents_preserved=True, new_tab_active=True)
         results[name] = observed
@@ -500,9 +490,9 @@ def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
         "parameters": {"available": True, "rows": parameters}, "diagnostic": diagnostic}}
 
 
-def check_reviewed_model(port: int, token: str, binary: Path, original: str,
-                         before: dict, app_env: dict, cwd: Path) -> None:
-    """Verify a deliberately approved, fixed test source through the ordinary Run."""
+def check_assistant_blocked(port: int, token: str, binary: Path, original: str,
+                            before: dict, app_env: dict, cwd: Path) -> None:
+    """Prove the delivered app cannot launch a peer or change existing CAD."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
         if document is not None:
@@ -510,90 +500,33 @@ def check_reviewed_model(port: int, token: str, binary: Path, original: str,
         return reference_call(port, token, "engine.execute", request)
 
     inventory = execute("document.list", {})
-    original_ids = {row["document_id"] for row in inventory["documents"]}
-    previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
-    with tempfile.TemporaryDirectory(prefix="cbpf-reviewed-model-", dir=cwd) as directory:
+    previous = {row["document_id"]: execute("inspect.measure", {}, row["document_id"])
+                for row in inventory["documents"]}
+    with tempfile.TemporaryDirectory(prefix="cbpf-assistant-blocked-", dir=cwd) as directory:
         root = Path(directory)
         saved = prepare_assistant_fixture(root)
-        feedback = root / "feedback"
-        feedback.mkdir()
-        shutil.copyfile(root / "peer.py", feedback / "peer.py")
-        (feedback / "peer.feedback").write_text("result-only", encoding="utf-8")
         args = [str(binary), "--gui-assistant-model-smoke", sys.executable, str(root)]
-        result = measured_control_check("Reviewed source GUI model Run", "reviewed-model", token, args,
+        result = measured_control_check("Assistant blocked with live CAD", "assistant-blocked", token, args,
                                         timeout=100, env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
         observed = json.loads(result.stdout)
-        (EVIDENCE / "reviewed-model-out.txt").write_bytes(
-            re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
-        (EVIDENCE / "reviewed-model-error.txt").write_bytes(
-            re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
-        assert (root / "peer.complete").is_file() and (root / "peer.context_verified").is_file()
-        assert (root / "peer.revision_verified").is_file()
-        assert not (root / "not-granted.txt").exists()
-        assert (root / "model.py").read_bytes() == saved
-        assert observed["approved_source"] == "from cbpf import Box\nmodel = Box(1, 2, 3)\n"
-        assert (feedback / "peer.complete").is_file()
-        text = (feedback / "peer.received").read_text(encoding="utf-8")
-        prefix = "CBPF context (JSON):\n"
-        assert text.startswith(prefix)
-        assert token not in text
-        received = json.loads(text[len(prefix):])
-    assert all(observed[key] is True for key in (
-        "feedback_preview_verified", "feedback_trace_unchanged", "feedback_history_unchanged",
-        "feedback_no_proposal_authority", "feedback_context_cleared", "feedback_disconnected"))
-    assert all(observed[key] is True for key in ("assistant_disconnected", "no_cad_before_connect",
-               "pre_run_read_only", "history_source_matches", "background_source_preserved"))
-    assert observed["source_tabs"] == observed["dirty_source_tabs"] == 2
-    rows = observed["communication"]
-    assert 0 < len(rows) <= 256
-    assert all(set(row) == {"action_id","request_id","operation","status","duration_ms"}
-               and row["status"] == "Success" for row in rows)
-    run_id = observed["run_action_id"]
-    assert type(run_id) is int and run_id > 0
-    pre = [row for row in rows if row["action_id"] != run_id]
-    assert [row["operation"] for row in pre] == ["document.revision", "document.list", "document.revision"]
-    assert len({row["action_id"] for row in pre}) == 1
-    assert rows[:3] == pre
-    run_ops = [row["operation"] for row in rows if row["action_id"] == run_id]
-    assert run_ops.count("file.new") == run_ops.count("solid.box") == 1
-    assert {"inspect.measure","document.activate"} <= set(run_ops)
-    target = observed["document_id"]
-    assert target not in original_ids
+        verify_blocked_assistant(root, saved, observed)
     after = execute("document.list", {})
-    assert {row["document_id"] for row in after["documents"]} == original_ids | {target}
-    row = next(row for row in after["documents"] if row["document_id"] == target)
-    assert row["path"] is None and row["active"] is True and after["active_document_id"] == target
-    geometry = execute("inspect.measure", {}, target)
-    assert geometry == observed["measurement"] and geometry["body_count"] == 1
-    body = geometry["bodies"][0]
-    assert body["closed"] is True and abs(body["volume_mm3"] - 6.0) <= .001
-    for actual, expected in zip(body["bbox"]["min"], [-.5, -1, -1.5], strict=True):
-        assert abs(actual - expected) <= .001
-    for actual, expected in zip(body["bbox"]["max"], [.5, 1, 1.5], strict=True):
-        assert abs(actual - expected) <= .001
-    assert observed["native_calls"] == 1
-    assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
-    table = execute("parameters.list", {"filter":"all"}, target)
-    revision = execute("document.revision", {}, target)
-    assert observed["parameter_observation"] == {**revision, "table": table}
-    expected_feedback = expected_box_feedback(geometry, table, observed["run_diagnostic"])
-    assert received == expected_feedback, (received, expected_feedback)
-    observed.update(feedback_received=received, feedback_expected=expected_feedback,
-                    feedback_peer_verified=True, feedback_parameter_observation_verified=True)
-    for document, preserved in previous.items():
-        assert execute("inspect.measure", {}, document) == preserved
+    assert after == inventory
+    for document, geometry in previous.items():
+        assert execute("inspect.measure", {}, document) == geometry
+    active = inventory["active_document_id"]
     execute("document.activate", {"document_id": original})
     assert read_revision(port, token) == before
-    execute("document.activate", {"document_id": target})
-    assert execute("document.list", {})["active_document_id"] == target
-    observed.update(independent_measurement=geometry, source_file_unchanged=True,
-                    previous_documents_preserved=True, new_tab_active=True,
-                    exact_inventory_verified=True, peer_verified=True)
-    (EVIDENCE / "reviewed-model-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-    print("I038_REVIEWED_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+    execute("document.activate", {"document_id": active})
+    assert execute("document.list", {}) == inventory
+    observed.update(previous_documents_preserved=True, exact_inventory_verified=True,
+                    original_revision_preserved=True)
+    (EVIDENCE / "assistant-blocked-cad.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+    print("I051_ASSISTANT_BLOCKED_EVIDENCE", json.dumps(observed), flush=True)
 
 
-def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None) -> None:
+def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None,
+            *, wasm_cad: bool = False) -> None:
     with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
@@ -690,6 +623,19 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                     observed["box_check_completed"] = False
                     (EVIDENCE / "control-check.json").write_text(
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
+                    if wasm_cad:
+                        wasm = real_cad_fixture(cbpf_source, port, token_file)
+                        for model in wasm["models"].values():
+                            actual = reference_call(port, token, "engine.execute", {
+                                "command": "inspect.measure", "params": {}, "document": model["document_id"]})
+                            if actual != model["measurement"]:
+                                raise AssertionError("Independent WASM CAD measurement mismatch")
+                        assert read_revision(port, token) == before
+                        assert reference_call(port, token, "engine.execute", {
+                            "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
+                        wasm["independent_reference_verified"] = True
+                        (EVIDENCE / "wasm-real-cad.json").write_text(
+                            json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
                     app_env = isolated_environment(env, binary.parent)
@@ -705,7 +651,8 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         observed["gui_model_check_completed"] = True
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root, parameter_model=True)
-                        check_reviewed_model(port, token, gui_binary, original, before, app_env, root)
+                        check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
+                    check_scope(port, token, root / "scope")
                 finally:
                     if host.poll() is None:
                         host.terminate()
@@ -740,7 +687,8 @@ def control_settings(solidcraft: dict) -> dict:
 
 
 def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
-            gui_binary: Path | None = None, *, rustpython_revision: str) -> None:
+            gui_binary: Path | None = None, *, rustpython_revision: str,
+            wasm_cad: bool = False) -> None:
     """Verify the exact application by itself, not a package with a runtime."""
     with tempfile.TemporaryDirectory(prefix="cbpf-single-exe-") as directory:
         root = Path(directory)
@@ -763,7 +711,8 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                 driver = gui_binary.parent / "opengl32.dll"
                 if driver.is_file():
                     shutil.copy2(driver, gui_dir / driver.name)
-        _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui)
+        prepared_wasm = prepare_real_cad_fixture(cbpf_source) if wasm_cad else False
+        _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui, wasm_cad=prepared_wasm)
         assert list(destination.iterdir()) == [relocated]
         assert hashlib.sha256(relocated.read_bytes()).hexdigest() == digest
         if relocated_gui is not None:
@@ -785,12 +734,12 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
 
 
 def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
-                     gui_binary: Path | None = None) -> None:
+                     gui_binary: Path | None = None, *, wasm_cad: bool = False) -> None:
     if not ci:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
-        fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary)
+        fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
     started = time.monotonic()
@@ -819,14 +768,16 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
         if os.name == "nt":
-            fixture(desktop, binary, cbpf_source, gui_binary)
+            fixture(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
         else:
             measured("SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
-                      str(gui_binary) if gui_binary is not None else ""], timeout=240)
+                      str(gui_binary) if gui_binary is not None else "",
+                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
 
 
 if __name__ == "__main__":
     fixture(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
-            Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None)
+            Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
+            wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm")

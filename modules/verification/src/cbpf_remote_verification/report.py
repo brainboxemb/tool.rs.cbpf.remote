@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier in ("SEC-001", "SEC-002"):
+        return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
         return "I031"
     if identifier == "UI-008":
@@ -362,6 +364,26 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and set(reviewed.get("feedback_received", {})) == {"question","run_result"}
          and reviewed.get("feedback_received", {}).get("run_result", {}).get("outcome") == "succeeded",
          "reviewed-model-check.json", "control")
+    blocked_cad = read("assistant-blocked-cad.json")
+    restricted = assistant.get("sandbox_required") is True
+    if restricted:
+        deny_keys = ("sandbox_required", "direct_connect_refused", "native_dock_verified",
+                     "approval_refused", "no_process", "source_unchanged", "no_cad",
+                     "panel_closed", "saved_source_unchanged", "peer_not_launched")
+        gui_denied = all(assistant.get(key) is True for key in deny_keys)
+        cad_denied = all(blocked_cad.get(key) is True for key in deny_keys +
+                         ("previous_documents_preserved", "exact_inventory_verified", "original_revision_preserved"))
+        case("SEC-001", "Uncontained agent launch and source application refused in actual docked and native GUI.",
+             assistant, gui_denied, "assistant-check.json", "gui")
+        case("SEC-002", "Same refusal with live SolidCraft, independently preserved inventory, revision and geometry.",
+             blocked_cad, cad_denied, "assistant-blocked-cad.json", "control")
+        # These are retained requirements, not passed checks. Only the exact
+        # negative evidence permits restricted-scope acceptance.
+        if gui_denied and cad_denied:
+            for row in rows:
+                if row["id"] in {f"UI-{i:03d}" for i in range(10,18)}:
+                    row.update(status="SKIP", summary="Unavailable: mandatory sandbox not implemented.",
+                               observed={}, evidence="assistant-check.json; assistant-blocked-cad.json")
     case("UI-001", "Actual window renders all three diagnostics tabs, light and dark themes and collapsed dock; observed connection failure appears in Problems.",
          workbench, workbench.get("rendered_panels") == 7 and workbench.get("rendered_themes") == 3 and
          workbench.get("collapsed_rendered") is True and workbench.get("connection_problem_recorded") is True,
@@ -410,7 +432,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,
-              "automated_acceptance": all(row["status"] == "PASS" for row in rows if row["task"] != "manual")
+              "assistant_acceptance": not restricted and all(row["status"] == "PASS" for row in rows if row["id"] in {f"UI-{i:03d}" for i in range(10,18)}),
+              "restricted_assistant": restricted,
+              "automated_acceptance": all(row["status"] == "PASS" or
+                    (restricted and row["status"] == "SKIP" and row["id"] in {f"UI-{i:03d}" for i in range(10,18)})
+                    for row in rows if row["task"] != "manual")
               and required_tests <= passed_tests and not any(row["status"] == "FAIL" for row in individual)
               and all(tasks.get(k, {}).get("status") == "passed" for k in
                       ("build","test","transport","execution","cbpf-source","gui","control"))}
@@ -427,7 +453,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
             "th{text-align:left;background:#eee}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24em;overflow:auto}"
             "h1,h2{color:#24364b}.PASS{color:#17643a}.FAIL{color:#a32222}</style>",
             "<h1>CBPF Remote — executable acceptance test report</h1>",
-            f"<p>Automated acceptance on this platform: <strong>{'PASS' if report['automated_acceptance'] else 'INCOMPLETE / FAIL'}</strong>. Manual acceptance is separate.</p>",
+            f"<p>Automated acceptance of {'the restricted build' if restricted else 'this platform'}: <strong>{'PASS' if report['automated_acceptance'] else 'INCOMPLETE / FAIL'}</strong>. Manual acceptance is separate.</p>",
+            "<p><strong>Assistant unavailable:</strong> external process sandbox and isolated model execution are not implemented. Assistant functionality is not accepted.</p>" if restricted else "",
             f"<p>Acceptance cases: {counts['PASS']} passed, {counts['FAIL']} failed, "
             f"{counts['SKIP']} skipped, {counts['NOT RUN / NO EVIDENCE']} without evidence.</p>",
             "<h2>Executable and environment</h2><p>"+escape(str(plan.get("platform", "Unknown platform")))+"</p>"

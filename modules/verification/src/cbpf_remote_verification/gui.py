@@ -139,10 +139,22 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     if errors:
         raise ValueError("Workbench palette mismatch: " + "; ".join(errors))
 
+    # Screenshots are from synthetic GUI fixtures, never a user's session.
+    visual = EVIDENCE.resolve() / "screenshots"
+    visual.mkdir(exist_ok=True)
+    expected_screenshots = ("workbench-dark", "workbench-light", "assistant-setup-dark")
+    for name in expected_screenshots:
+        (visual / f"{name}.bmp").unlink(missing_ok=True)
+    env["CBPF_GUI_EVIDENCE"] = str(visual)
+
     # Separate actual window and local project fixture; no SolidCraft needed.
     with tempfile.TemporaryDirectory(prefix="cbpf-project-smoke-") as directory:
-        root = Path(directory)
+        root = Path(directory) / "Example catalog"
+        root.mkdir()
         (root / "helpers").mkdir()
+        for folder in ("assemblies", "basic", "components"):
+            (root / folder).mkdir()
+        (root / "ci.yml").write_text("schema: 1\n", encoding="utf-8")
         model = b"from cbpf import Box\nmodel = Box(1,2,3)\n"
         helper = b"def helper():\n    return 1\n"
         (root / "model.py").write_bytes(model)
@@ -164,42 +176,39 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         project.update(source_files_unchanged=True, settings=settings)
         (EVIDENCE / "project-check.json").write_text(json.dumps(project, indent=2)+"\n", encoding="utf-8")
 
-    # Separate actual Assistant window, using the same supervised peer as Rust tests.
+    # Actual delivered executable refuses even a valid external peer profile.
     with tempfile.TemporaryDirectory(prefix="cbpf-assistant-smoke-") as directory:
         root = Path(directory)
-        saved_source = prepare_assistant_fixture(root, run_context=True)
+        saved_source = prepare_assistant_fixture(root)
         args = [str(prepared), "--gui-assistant-smoke", sys.executable, str(root)]
         if ci and os.name != "nt":
             args = ["xvfb-run", "-a", *args]
         with (EVIDENCE / "assistant-out.txt").open("wb") as out, (EVIDENCE / "assistant-error.txt").open("wb") as err:
-            try:
-                measured("Assistant GUI", args, stdout=out, stderr=err, timeout=100, env=env)
-            finally:
-                # Preserve synthetic peer startup evidence before the temporary directory is removed.
-                for name in ("started", "launched", "complete", "failure", "context_verified", "revision_verified", "context_cancelled", "run_context_verified"):
-                    marker = root / f"peer.{name}"
-                    if marker.is_file():
-                        shutil.copyfile(marker, EVIDENCE / f"assistant-peer-{name}.txt")
+            measured("Assistant admission GUI", args, stdout=out, stderr=err, timeout=100, env=env)
         assistant = json.loads((EVIDENCE / "assistant-out.txt").read_text(encoding="utf-8"))
-        keys = ("explicit_connect", "configuration_confirmed", "stream_rendered", "permission_denial_rendered",
-                "cancel_drained", "disconnected", "panel_closed", "source_unchanged", "no_cad",
-                "oversize_refused", "stale_context_refused", "context_preview_verified", "context_cleared",
-                "proposal_reviewed", "proposal_alternate_selected", "proposal_stale_detected", "proposal_ineligible_refused", "proposal_overwrite_refused", "proposal_dismissed",
-                "proposal_applied", "approval_stale_refused", "approval_wrong_id_refused", "approval_replay_refused", "background_source_preserved", "cancelled_context_refused",
-                "approval_modal_refused", "approval_parameter_draft_refused",
-                "run_result_selected", "run_result_pending_refused", "run_result_stale_refused", "run_result_preview_verified", "run_result_cleared", "run_history_unchanged")
-        if not all(assistant.get(key) is True for key in keys):
-            raise ValueError("Assistant GUI acceptance failed")
-        if not (root / "peer.complete").is_file() or (root / "not-granted.txt").exists():
-            raise ValueError("Assistant peer did not verify denial and cancellation")
-        if not (root / "peer.context_verified").is_file() or (root / "model.py").read_bytes() != saved_source:
-            raise ValueError("Assistant context or saved source verification failed")
-        if not (root / "peer.revision_verified").is_file():
-            raise ValueError("Fresh source revision was not independently verified")
-        if not (root / "peer.run_context_verified").is_file():
-            raise ValueError("Selected retained Run context was not independently verified")
-        assistant["run_result_peer_verified"] = True
-        assistant["context_peer_verified"] = True
-        assistant["saved_source_unchanged"] = True
-        assistant["peer_verified"] = True
+        verify_blocked_assistant(root, saved_source, assistant)
         (EVIDENCE / "assistant-check.json").write_text(json.dumps(assistant, indent=2)+"\n", encoding="utf-8")
+
+    # The fixture will not advance until the actual renderer callback completes.
+    for name in expected_screenshots:
+        path = visual / f"{name}.bmp"
+        with path.open("rb") as stream:
+            header = stream.read(54)
+        width = int.from_bytes(header[18:22], "little", signed=True)
+        height = -int.from_bytes(header[22:26], "little", signed=True)
+        if (len(header) != 54 or header[:2] != b"BM" or width < 360 or height < 300
+                or path.stat().st_size != 54 + ((width * 3 + 3) & ~3) * height):
+            raise ValueError(f"Invalid rendered GUI screenshot: {name}")
+
+
+def verify_blocked_assistant(root: Path, saved_source: bytes, observed: dict) -> None:
+    keys = ("sandbox_required", "direct_connect_refused", "native_dock_verified",
+            "approval_refused", "no_process", "source_unchanged", "no_cad", "panel_closed")
+    if not all(observed.get(key) is True for key in keys):
+        raise ValueError("Assistant launch restriction not verified")
+    if any((root / name).exists() for name in ("peer.launched", "peer.started", "peer.complete", "peer.failure", "not-granted.txt")):
+        raise ValueError("External peer ran despite the restriction")
+    if (root / "model.py").read_bytes() != saved_source:
+        raise ValueError("Blocked Assistant changed saved source")
+    observed["saved_source_unchanged"] = True
+    observed["peer_not_launched"] = True

@@ -21,6 +21,7 @@ from cbpf_remote_verification.control import control, control_settings
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
+from cbpf_remote_verification.wasm import validation as wasm_validation
 
 
 def write_json(name, value):
@@ -83,6 +84,8 @@ def main():
                  "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "wasm-identity.json", "wasm-validation.json", "wasm-epoch.json",
+                 "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -189,7 +192,9 @@ def main():
 
     def verify_cbpf_source():
         record_rustc()
-        cbpf_source(dependencies["cbpf"], args.ci, get_source())
+        source = get_source()
+        cbpf_source(dependencies["cbpf"], args.ci, source)
+        wasm_validation(source, dependencies["cbpf"]["revision"])
 
     runners = {
         "build": compile_product,
@@ -200,7 +205,8 @@ def main():
         "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
         "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   rustpython_revision=dependencies["rustpython"]["revision"]),
+                                   rustpython_revision=dependencies["rustpython"]["revision"],
+                                   wasm_cad="cbpf-source" in tasks),
         "performance": performance,
     }
     def unit():

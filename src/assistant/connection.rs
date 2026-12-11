@@ -1,5 +1,6 @@
-//! Local, opt-in ACP conversation worker. This is not a security sandbox.
-//! The selected agent executes with the owner's OS permissions.
+//! ACP protocol and supervised legacy transport.
+//! The delivered application refuses external agents until containment exists.
+//! The old native worker is retained only for deterministic unit tests.
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
 use super::{Completion, ConfigStatus, Error, Event, Phase, Session, wire::ConfigOption};
@@ -68,8 +69,18 @@ pub struct Connection {
     worker:Option<JoinHandle<()>>,
     sequence:u64,
 }
+pub const SANDBOX_REQUIRED:&str="Assistant unavailable: external agent sandbox is not implemented.";
+
+pub fn require_containment()->Result<(),String>{Err(SANDBOX_REQUIRED.into())}
+
 impl Connection {
-    pub fn start(launch:Launch)->Result<Self,String>{
+    pub fn start(_launch:Launch)->Result<Self,String>{
+        // No production path to the legacy worker, including smoke modes.
+        Err(SANDBOX_REQUIRED.into())
+    }
+
+    #[cfg(test)]
+    fn start_fixture(launch:Launch)->Result<Self,String>{
         if !executable_supported(&launch.executable)||!launch.executable.is_absolute()||(!launch.directory.as_os_str().is_empty()&&!launch.directory.is_absolute())||launch.arguments.len()>64
             ||launch.arguments.iter().any(|a|a.len()>4096||a.chars().any(char::is_control)){
             return Err("Select an absolute executable and, if specified, an absolute working directory.".into());
@@ -364,11 +375,21 @@ mod process_tests {
     }
 
     #[test]
+    fn production_entry_refuses_valid_profile_before_starting_any_process(){
+        let tmp=tempfile::tempdir().unwrap();
+        let marker=tmp.path().join("launched");
+        let launch=Launch{executable:python(),
+            arguments:vec!["-c".into(),"import pathlib,sys; pathlib.Path(sys.argv[1]).touch()".into(),marker.to_str().unwrap().into()],
+            directory:tmp.path().to_owned()};
+        assert!(Connection::start(launch).is_err_and(|e|e==SANDBOX_REQUIRED));
+        assert!(!marker.exists());
+    }
+    #[test]
     fn actual_local_peer_stream_cancel_denial_and_cleanup(){
         let tmp=tempfile::tempdir().unwrap();
         let script=tmp.path().join("peer.py");
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("modules/verification/fixtures/assistant_peer.py"),&script).unwrap();
-        let mut connection=Connection::start(Launch{
+        let mut connection=Connection::start_fixture(Launch{
             executable:python(),
             // Match the GUI fixture, including Windows verbatim canonical paths.
             arguments:vec!["-u".into(),script.canonicalize().unwrap().to_str().unwrap().into()],

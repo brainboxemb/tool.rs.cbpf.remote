@@ -14,12 +14,6 @@ const PASTE_TEXT: &str = "# External clipboard: café 🧰\nfrom cbpf import Box
 const COPY_TEXT: &str = "# Copied from Remote: é 🧰\nmodel = Box(1, 2, 3)";
 #[cfg(any(target_os="linux",windows))]
 const ASSISTANT_SOURCE: &str = "model = Box(\n# Unsaved \"é\" ```\n";
-#[cfg(any(target_os="linux",windows))]
-const ASSISTANT_ANSWER: &str = "Context received\n```python\nfrom cbpf import Box\nmodel = Box(1, 2, 3)\n```\n```py\nfrom cbpf import Box\nmodel = Box(4, 5, 6)\n```\n```sh\nnot a source proposal\n```\n```python\nunfinished";
-#[cfg(any(target_os="linux",windows))]
-const PROPOSAL_A: &str = "from cbpf import Box\nmodel = Box(1, 2, 3)\n";
-#[cfg(any(target_os="linux",windows))]
-const PROPOSAL_B: &str = "from cbpf import Box\nmodel = Box(4, 5, 6)\n";
 const BOX_SIGNATURE: &str = "Box(length, width, height, *, anchor=Anchor.CENTER, name=None)";
 
 fn select_all(view: &View, ctx: &egui::Context) -> bool {
@@ -53,15 +47,13 @@ pub(super) struct Smoke {
     project_root: Option<PathBuf>,
     parameter_model: bool,
     assistant_model: bool,
-    assistant_python: Option<PathBuf>,
-    feedback_trace: Option<(usize, usize, Option<u64>)>,
-    feedback_preview: Option<String>,
     parameter_documents: Vec<serde_json::Value>,
     background_tab: u64,
     history_tab: u64,
     history_source: String,
     history_trace: Option<(usize, usize, Option<u64>)>,
     history_documents: Vec<serde_json::Value>,
+    capture:super::smoke_capture::Capture,
 }
 
 impl Smoke {
@@ -72,7 +64,6 @@ impl Smoke {
         let mut project_root = None;
         let mut parameter_model = false;
         let mut assistant_model = false;
-        let mut assistant_python = None;
         let kind = match mode {
             Mode::Normal => return Ok(None),
             Mode::ConnectionSmoke => {
@@ -90,7 +81,6 @@ impl Smoke {
             Mode::AssistantSmoke { python,root,run_model } => {
                 assistant_model=run_model;
                 let root=root.canonicalize().map_err(|error|error.to_string())?;
-                assistant_python=Some(python.clone());
                 view.assistant.configure_fixture(python,root.clone())?;
                 view.editor.set_text("# Unshared background source".into());
                 view.editor.open_path(&root.join("model.py").to_string_lossy())?;
@@ -117,9 +107,8 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, assistant_python,
-            feedback_trace:None,feedback_preview:None, parameter_documents: Vec::new(), background_tab,
-            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new() }))
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -223,382 +212,50 @@ impl Smoke {
             }
             #[cfg(any(target_os="linux",windows))]
             Kind::Assistant => {
-                use crate::assistant::{Phase,Event,ConfigStatus,connection::Command as Acp};
-                let root=self.project_root.as_ref().unwrap();
+                let root=self.project_root.as_ref().unwrap().clone();
                 let result:Result<(),String>=(||{
-                    let snapshot=view.assistant.snapshot();
-                    if root.join("peer.failure").is_file()||root.join("feedback/peer.failure").is_file(){return Err("Synthetic Assistant peer failed; see retained fixture traceback".into());}
-                    if snapshot.phase==Phase::Failed{return Err(snapshot.error.clone().unwrap_or("Assistant failed".into()));}
-                    let before_approval=self.phase<=12||matches!(self.phase,31|32);
-                    let expected_source=if before_approval{ASSISTANT_SOURCE}else{PROPOSAL_A};
-                    if view.editor.text()!=expected_source||!view.editor.dirty()||!view.editor.contains_dirty_source("# Unshared background source")
+                    use crate::assistant::connection::SANDBOX_REQUIRED;
+                    if view.editor.text()!=ASSISTANT_SOURCE||!view.editor.dirty()
+                        ||!view.editor.contains_dirty_source("# Unshared background source")
                         ||view.editor.tab_count()!=2||view.editor.dirty_count()!=2{
-                        return Err("Assistant changed an unrelated source tab".into());
+                        return Err("Blocked Assistant changed source".into());
                     }
-                    if (!self.assistant_model||self.phase<=17||before_approval)&&(client.state()!=State::Disconnected||client.pending()
-                        ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty())){
-                        return Err("Assistant changed model or CAD state".into());
+                    if client.state()!=State::Disconnected||client.pending()
+                        ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                        return Err("Blocked Assistant changed CAD state".into());
                     }
-                    if (24..=30).contains(&self.phase)&&(client.state()!=State::Connected||client.pending()
-                        ||!client.trace().snapshot().is_some_and(|trace|Some(trace_signature(&trace))==self.feedback_trace)){
-                        return Err("CAD traffic changed during retained-result feedback".into());
+                    if root.join("peer.launched").exists()||root.join("peer.started").exists()||view.assistant.busy(){
+                        return Err("Uncontained agent was launched".into());
                     }
-                    // Use the snapshot actually rendered, with its command acknowledgement gate.
-                    let rendered=view.assistant.rendered.as_ref().map(|(snap,ready)|(std::sync::Arc::clone(snap),*ready));
                     match self.phase{
                         0=>{
                             view.assistant.open();
+                            view.set_dark(ctx,true);
                             self.phase=1;
                         }
-                        1 if view.assistant.rendered.is_some()=>{
-                            if root.join("peer.launched").exists(){return Err("Opening panel launched agent".into());}
-                            view.assistant.connect()?;self.phase=2;
-                        }
-                        2 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
-                            view.assistant.submit(Acp::Config("model".into(),"smart".into()))?;self.phase=3;
-                        }
-                        3 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.config_status==ConfigStatus::Confirmed)=>{
-                            view.assistant.submit(Acp::Prompt("first turn".into()))?;self.phase=4;
-                        }
-                        4 if rendered.as_ref().is_some_and(|(s,_)|s.phase==Phase::Prompting&&s.turns.len()==1&&s.turns[0].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
-                            self.phase=5;
-                        }
-                        5 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==1)=>{
-                            if !rendered.as_ref().unwrap().0.turns.first().is_some_and(|t|t.events.contains(&Event::Text("First response".into()))&&t.events.contains(&Event::Ended)){
-                                return Err("First response missing".into());
+                        1 if view.assistant.rendered_setup==Some((false,true,false))=>{
+                            if !view.assistant.connect().is_err_and(|e|e==SANDBOX_REQUIRED){
+                                return Err("Docked direct Connect did not refuse".into());
                             }
-                            view.assistant.submit(Acp::Prompt("second turn".into()))?;self.phase=6;
-                        }
-                        6 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==2&&s.turns[1].events.contains(&Event::PermissionDenied))=>{
-                            view.assistant.submit(Acp::Cancel)?;self.phase=7;
-                        }
-                        7 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==2)=>{
-                            if rendered.as_ref().unwrap().0.turns.last().map(|t|t.events.as_slice())!=Some([Event::Text("Second response".into()),Event::PermissionDenied,Event::Ended].as_slice()){
-                                return Err("Cancelled turn retained wrong events".into());
+                            if !view.apply_assistant_proposal(client,ctx,1).is_err_and(|e|e==SANDBOX_REQUIRED){
+                                return Err("Assistant source application did not refuse".into());
                             }
-                            let oversized=format!("x{}", "\u{0001}".repeat(crate::assistant::MAX_PROMPT-1));
-                            view.assistant.submit(Acp::Prompt(oversized))?;self.phase=8;
+                            if !self.assistant_model&&!self.capture.take(ctx,"assistant-setup-dark")?{return Ok(());}
+                            view.assistant.set_native(true,ctx);self.phase=2;
                         }
-                        8 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready
-                            &&s.acknowledged.is_some_and(|(_,ok)|!ok))=>{
-                            if snapshot.turns.len()!=2||!snapshot.error.as_deref().is_some_and(|e|e.contains("serialized request limit")){
-                                return Err("Oversized prompt did not preserve the previous turn".into());
+                        2 if view.assistant.rendered_setup==Some((true,true,false))=>{
+                            if !view.assistant.connect().is_err_and(|e|e==SANDBOX_REQUIRED){
+                                return Err("Native direct Connect did not refuse".into());
                             }
-                            view.assistant.capture_source(&view.editor)?;
-                            view.assistant.set_prompt("context question");
-                            view.editor.set_text("Changed after capture".into());
-                            let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
-                            view.editor.set_text(ASSISTANT_SOURCE.into());
-                            if !rejected.is_err_and(|e|e.contains("Captured source no longer matches"))||!view.assistant.has_context()
-                                ||!view.assistant.submit_current_prompt(&view.editor,&view.history).is_err_and(|e|e.contains("Captured source no longer matches")){
-                                return Err("Stale source context was not rejected and retained after restoration".into());
-                            }
-                            view.assistant.capture_source(&view.editor)?;
-                            view.reference.open();
-                            view.reference.search("Box");
-                            if !view.reference.select("primitives3d.box"){return Err("Expected API reference missing".into());}
-                            view.assistant.add_reference("primitives3d.box")?;
-                            self.phase=9;
+                            view.assistant.set_native(false,ctx);self.phase=3;
                         }
-                        9 if view.assistant.rendered_prompt().is_some()&&view.reference.rendered.as_deref()==Some("primitives3d.box")=>{
-                            let preview=view.assistant.rendered_prompt().unwrap().strip_prefix("CBPF context (JSON):\n")
-                                .ok_or("Context preview prefix missing")?;
-                            let actual:serde_json::Value=serde_json::from_str(preview).map_err(|e|e.to_string())?;
-                            let expected:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(root.join("peer.context"))
-                                .map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-                            if actual!=expected{return Err("Context preview differs from the independent expected payload".into());}
-                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
-                            self.phase=10;
+                        3 if view.assistant.rendered_setup==Some((false,true,false))=>{
+                            view.assistant.close();self.phase=4;
                         }
-                        10 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==3)
-                            &&root.join("peer.context_verified").is_file()=>{
-                            let turn=snapshot.turns.last().ok_or("Context turn missing")?;
-                            let id=turn.id;
-                            if view.assistant.has_context()||turn.events!=vec![Event::Text(ASSISTANT_ANSWER.into()),Event::Ended]
-                                ||!turn.completion.as_ref().is_some_and(|c|c.normal()){
-                                return Err("Accepted context was not cleared or normal response was missing".into());
-                            }
-                            for (old,section) in [(snapshot.turns[0].id,0),(snapshot.turns[1].id,0),(id,3),(id,4)]{
-                                if view.assistant.select_proposal(&view.editor,old,section).is_ok(){
-                                    return Err("Unbound, cancelled or incomplete code accepted as proposal".into());
-                                }
-                            }
-                            view.assistant.select_proposal(&view.editor,id,2)?;
-                            if view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_B,true))
-                                ||view.assistant.select_proposal(&view.editor,id,1).is_ok(){
-                                return Err("Selected source proposal did not retain exact replacement".into());
-                            }
-                            self.phase=11;
-                        }
-                        11 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==2&&current)=>{
-                            let id=view.assistant.rendered_review().unwrap().0;
-                            view.assistant.dismiss_proposal();
-                            view.assistant.select_proposal(&view.editor,id,1)?;
-                            if view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_A,true)){
-                                return Err("Explicit alternate proposal selection failed".into());
-                            }
-                            self.phase=12;
-                        }
-                        12 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
-                            let approval=view.assistant.approval_id(&view.editor).ok_or("Approval identity missing")?;
-                            let old_turn=view.assistant.rendered_review().unwrap().0;
-                            view.editor.set_text("Changed before approval".into());
-                            let stale=view.apply_assistant_proposal(client,ctx,approval);
-                            view.editor.set_text(ASSISTANT_SOURCE.into());
-                            if stale.is_ok()||view.assistant.proposal_text(&view.editor)!=Some((ASSISTANT_SOURCE,PROPOSAL_A,false))
-                                ||view.apply_assistant_proposal(client,ctx,approval).is_ok(){
-                                return Err("Stale approval revived after source restoration".into());
-                            }
-                            view.assistant.dismiss_proposal();
-                            if view.assistant.select_proposal(&view.editor,old_turn,1).is_ok(){
-                                return Err("Old proposal was reselected after source restoration".into());
-                            }
-                            view.assistant.capture_source(&view.editor)?;
-                            view.assistant.set_prompt("revision retry");
-                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
-                            self.phase=31;
-                        }
-                        31 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==4)
-                            &&root.join("peer.revision_verified").is_file()=>{
-                            let turn=snapshot.turns.last().ok_or("Fresh revision turn missing")?;
-                            if view.assistant.has_context()||turn.events!=vec![Event::Text(ASSISTANT_ANSWER.into()),Event::Ended]
-                                ||!turn.completion.as_ref().is_some_and(|c|c.normal()){
-                                return Err("Fresh revision did not receive an eligible response".into());
-                            }
-                            view.assistant.select_proposal(&view.editor,turn.id,1)?;
-                            self.phase=32;
-                        }
-                        32 if view.assistant.rendered_review().is_some_and(|(_,section,current)|section==1&&current)=>{
-                            let approval=view.assistant.approval_id(&view.editor).ok_or("Fresh approval identity missing")?;
-                            if view.apply_assistant_proposal(client,ctx,approval+1).is_ok(){
-                                return Err("Wrong approval identity accepted".into());
-                            }
-                            view.fixture_check_approval_guards(client,ctx,approval)?;
-                            let tab=view.editor.active_id();
-                            let path=view.editor.path().to_owned();
-                            view.apply_assistant_proposal(client,ctx,approval)?;
-                            if view.editor.text()!=PROPOSAL_A||!view.editor.dirty()||view.editor.active_id()!=tab
-                                ||view.editor.path()!=path||view.assistant.proposal_text(&view.editor).is_some()
-                                ||view.apply_assistant_proposal(client,ctx,approval).is_ok(){
-                                return Err("Approval did not apply exactly once to the active editor".into());
-                            }
-                            self.phase=13;
-                        }
-                        13 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
-                            view.assistant.capture_source(&view.editor)?;
-                            view.assistant.set_prompt("cancel context");
-                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
-                            self.phase=14;
-                        }
-                        14 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Prompting&&s.turns.len()==5
-                            &&s.turns[4].events.iter().any(|e|matches!(e,Event::Text(_))))=>{
-                            view.assistant.submit(Acp::Cancel)?;self.phase=15;
-                        }
-                        15 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==5)
-                            &&root.join("peer.context_cancelled").is_file()=>{
-                            let turn=snapshot.turns.last().ok_or("Cancelled context turn missing")?;
-                            if !turn.completion.as_ref().is_some_and(|c|c.locally_cancelled&&c.stop_reason=="end_turn"&&!c.normal())
-                                ||view.assistant.has_context()||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok(){
-                                return Err("Locally cancelled context became an eligible proposal".into());
-                            }
-                            if self.assistant_model{
-                                view.assistant.disconnect();self.phase=16;
-                            }else{
-                                // Test-only retained failure records; no actual CAD is connected here.
-                                let source=Rc::new(view.editor.capture_source());
-                                let kind=super::history::Kind::Run;
-                                view.history.start(101,source.clone(),kind,Default::default());
-                                view.history.fail(101,"Unselected failure");
-                                view.history.start(102,source.clone(),kind,Default::default());
-                                view.history.fail(102,"Synthetic failure: café");
-                                view.history.start(103,source,kind,Default::default());
-                                if view.add_run_result_to_assistant(103).is_ok(){
-                                    return Err("Pending result was accepted".into());
-                                }
-                                view.history.select(view.editor.active_id(),Some(102));
-                                view.dock.select(Tab::Runs);
-                                view.assistant.set_prompt("Explain failed run");
-                                self.phase=21;
-                            }
-                        }
-                        21 if view.history_rendered==Some(102)&&rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
-                            view.add_run_result_to_assistant(102)?;
-                            view.editor.set_text("Changed after result selection".into());
-                            let rejected=view.assistant.submit_current_prompt(&view.editor,&view.history);
-                            view.editor.set_text(PROPOSAL_A.into());
-                            if !rejected.is_err_and(|e|e.contains("Selected Run result no longer matches"))||!view.assistant.has_context()
-                                ||!view.assistant.submit_current_prompt(&view.editor,&view.history).is_err_and(|e|e.contains("Selected Run result no longer matches")){
-                                return Err("Stale retained result revived after source restoration".into());
-                            }
-                            view.history.start(104,Rc::new(view.editor.capture_source()),super::history::Kind::Run,Default::default());
-                            view.history.fail(104,"Synthetic failure: café");
-                            self.phase=33;
-                        }
-                        33 if view.history_rendered==Some(104)&&rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready)=>{
-                            view.add_run_result_to_assistant(104)?;
-                            self.phase=22;
-                        }
-                        22 if view.assistant.rendered_prompt().is_some()=>{
-                            let preview=view.assistant.rendered_prompt().unwrap().strip_prefix("CBPF context (JSON):\n")
-                                .ok_or("Run context preview prefix missing")?;
-                            let actual:serde_json::Value=serde_json::from_str(preview).map_err(|e|e.to_string())?;
-                            let expected:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(root.join("peer.run_context"))
-                                .map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-                            if actual!=expected{return Err("Run context preview differs from expected selection".into());}
-                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
-                            self.phase=23;
-                        }
-                        23 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==6)
-                            &&root.join("peer.run_context_verified").is_file()&&root.join("peer.complete").is_file()=>{
-                            let turn=snapshot.turns.last().ok_or("Run context turn missing")?;
-                            if view.assistant.has_context()||!turn.events.contains(&Event::Text("Run context received".into()))
-                                ||view.assistant.select_proposal(&view.editor,turn.id,0).is_ok()
-                                ||view.history.records(view.editor.active_id()).count()!=4
-                                ||view.history.selected(view.editor.active_id()).map(|r|r.id)!=Some(104){
-                                return Err("Run context changed retained history or remained attached".into());
-                            }
-                            view.assistant.disconnect();self.phase=16;
-                        }
-                        16 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
-                            if view.assistant.proposal_text(&view.editor).is_some(){return Err("Proposal survived disconnect".into());}
-                            view.assistant.close();self.phase=17;
-                        }
-                        17 if !view.assistant.open&&view.assistant.rendered.is_none()&&self.assistant_model=>{
-                            // This test mode executes only the exact fixed fixture, never arbitrary agent output.
-                            if view.editor.text()!=PROPOSAL_A||view.history.records(view.editor.active_id()).next().is_some(){
-                                return Err("Unexpected source or prior Run before explicit CAD connection".into());
-                            }
-                            view.connect(client);self.phase=18;
-                        }
-                        18 if client.state()==State::Connected&&!client.pending()=>{
-                            let trace=client.trace().snapshot().ok_or("Connection trace missing")?;
-                            let ops:Vec<_>=trace.rows.iter().map(|row|row.operation).collect();
-                            if ops!=["document.revision","document.list","document.revision"]||trace.omitted!=0
-                                ||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success)
-                                ||view.model_result.is_some()||view.history.records(view.editor.active_id()).next().is_some()
-                                ||view.editor.text()!=PROPOSAL_A||view.assistant.open||view.assistant.busy(){
-                                return Err("Unexpected CAD write, source or Assistant activity before explicit Run".into());
-                            }
-                            self.history_trace=Some(trace_signature(&trace));
-                            // Separate user-equivalent action, after the peer is disconnected.
-                            view.run_model(client);self.phase=19;
-                        }
-                        19 if client.state()==State::Connected&&!client.pending()&&view.model_result.is_some()=>{
-                            let result=view.model_result.as_ref().unwrap();
-                            let tab=view.editor.active_id();
-                            let records:Vec<_>=view.history.records(tab).collect();
-                            let record=records.first().ok_or("Explicit Run history missing")?;
-                            if records.len()!=1||record.kind!=super::history::Kind::Run
-                                ||!view.editor.matches_run(&record.source)||record.source.text()!=PROPOSAL_A
-                                ||record.result().map(|r|r.document_id.as_str())!=Some(result.document_id.as_str())
-                                ||view.history.records(self.background_tab).next().is_some(){
-                                return Err("Run result not bound to the exact accepted source".into());
-                            }
-                            let trace=client.trace().snapshot().ok_or("Run trace missing")?;
-                            let operations:Vec<_>=trace.rows.iter().filter(|row|row.action_id==record.id).map(|row|row.operation).collect();
-                            if trace.omitted!=0||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success)
-                                ||operations.iter().filter(|op|**op=="file.new").count()!=1
-                                ||operations.iter().filter(|op|**op=="solid.box").count()!=1
-                                ||!operations.contains(&"inspect.measure")||!operations.contains(&"document.activate"){
-                                return Err("Expected one ordinary model Run with actual CAD commands".into());
-                            }
-                            self.feedback_trace=Some(trace_signature(&trace));
-                            view.assistant.configure_fixture(self.assistant_python.clone().ok_or("Fixture Python missing")?,
-                                root.join("feedback"))?;
-                            view.assistant.open();
-                            self.phase=24;
-                        }
-                        24 if view.assistant.rendered.is_some()=>{
-                            if root.join("feedback/peer.launched").exists(){return Err("Opening feedback panel launched agent".into());}
-                            view.assistant.connect()?;self.phase=25;
-                        }
-                        25 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.is_empty())=>{
-                            let tab=view.editor.active_id();
-                            let id=view.history.records(tab).next().ok_or("Retained Run missing")?.id;
-                            view.history.select(tab,Some(id));
-                            view.dock.select(Tab::Runs);
-                            view.assistant.set_prompt("Explain the measured model");
-                            self.phase=26;
-                        }
-                        26 if view.history_rendered==view.history.selected(view.editor.active_id()).map(|r|r.id)
-                            &&view.history_rendered.is_some()=>{
-                            let id=view.history_rendered.unwrap();
-                            view.add_run_result_to_assistant(id)?;
-                            self.phase=27;
-                        }
-                        27 if view.assistant.rendered_prompt().is_some()=>{
-                            let preview=view.assistant.rendered_prompt().unwrap();
-                            let text=preview.strip_prefix("CBPF context (JSON):\n").ok_or("Feedback preview missing")?;
-                            let data:serde_json::Value=serde_json::from_str(text).map_err(|e|e.to_string())?;
-                            if data.as_object().map(|o|o.len())!=Some(2)||data["question"]!="Explain the measured model"
-                                ||data["run_result"]["kind"]!="Run"||data["run_result"]["outcome"]!="succeeded"{
-                                return Err("Result-only preview differs from selected Run".into());
-                            }
-                            self.feedback_preview=Some(preview.to_owned());
-                            view.assistant.submit_current_prompt(&view.editor,&view.history)?;
-                            self.phase=28;
-                        }
-                        28 if rendered.as_ref().is_some_and(|(s,ready)|*ready&&s.phase==Phase::Ready&&s.turns.len()==1)
-                            &&root.join("feedback/peer.complete").is_file()=>{
-                            let turn=snapshot.turns.last().ok_or("Feedback turn missing")?;
-                            let received=std::fs::read_to_string(root.join("feedback/peer.received")).map_err(|e|e.to_string())?;
-                            if self.feedback_preview.as_deref()!=Some(received.as_str())||view.assistant.has_context()
-                                ||!turn.completion.as_ref().is_some_and(|c|c.normal())
-                                ||!turn.events.contains(&Event::Text("Feedback received\n```python\nmodel = Box(9, 9, 9)\n```".into()))
-                                ||view.assistant.select_proposal(&view.editor,turn.id,1).is_ok(){
-                                return Err("Feedback was changed or gained source proposal authority".into());
-                            }
-                            view.assistant.disconnect();self.phase=29;
-                        }
-                        29 if snapshot.phase==Phase::Disconnected&&!view.assistant.busy()=>{
-                            view.assistant.close();self.phase=30;
-                        }
-                        30 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
-                            let result=view.model_result.as_ref().ok_or("Run result lost during feedback")?;
-                            let tab=view.editor.active_id();
-                            let records:Vec<_>=view.history.records(tab).collect();
-                            let record=records.first().ok_or("Retained Run missing after feedback")?;
-                            if records.len()!=1||record.kind!=super::history::Kind::Run
-                                ||!view.editor.matches_run(&record.source)||record.source.text()!=PROPOSAL_A
-                                ||!record.result().is_some_and(|r|std::ptr::eq(r,result.as_ref()))
-                                ||view.history.selected(tab).map(|r|r.id)!=Some(record.id)
-                                ||view.history.records(self.background_tab).next().is_some(){
-                                return Err("Feedback changed retained Run or source".into());
-                            }
-                            let trace=client.trace().snapshot().ok_or("Run trace missing after feedback")?;
-                            println!("{}",json!({"assistant_disconnected":true,"no_cad_before_connect":true,
-                                "pre_run_read_only":self.history_trace.is_some(),"history_source_matches":true,
-                                "approved_source":view.editor.text(),"run_action_id":record.id,
-                                "document_id":result.document_id,"measurement":result.measurement,"design":result.execution.value,
-                                "native_calls":result.native_calls,"total_ms":result.elapsed.as_secs_f64()*1000.0,
-                                "background_source_preserved":true,"source_tabs":view.editor.tab_count(),
-                                "dirty_source_tabs":view.editor.dirty_count(),
-                                "feedback_preview_verified":true,"feedback_trace_unchanged":true,
-                                "feedback_history_unchanged":true,"feedback_no_proposal_authority":true,
-                                "feedback_context_cleared":true,"feedback_disconnected":true,
-                                "run_diagnostic":result.execution.diagnostic,
-                                "parameter_observation":result.parameters.as_ref().ok().map(|s|s.observation()),
-                                "communication":trace.rows.iter().map(|row|json!({"action_id":row.action_id,
-                                    "request_id":row.request_id,"operation":row.operation,"status":row.status.label(),
-                                    "duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect::<Vec<_>>()}));
-                            self.completed.set(true);
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        18 | 19 if client.state()==State::Failed||(client.state()==State::Disconnected&&!view.message.is_empty())=>{
-                            return Err(format!("Reviewed model workflow failed: {}",view.message));
-                        }
-                        17 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
-                            println!("{}",json!({"explicit_connect":true,"configuration_confirmed":true,
-                                "stream_rendered":true,"permission_denial_rendered":true,"cancel_drained":true,
-                                "disconnected":true,"panel_closed":true,"source_unchanged":true,"no_cad":true,
-                                "oversize_refused":true,"stale_context_refused":true,"context_preview_verified":true,"context_cleared":true,
-                                "proposal_reviewed":true,"proposal_alternate_selected":true,"proposal_stale_detected":true,
-                                "proposal_ineligible_refused":true,"proposal_overwrite_refused":true,"proposal_dismissed":true,
-                                "proposal_applied":true,"approval_stale_refused":true,"approval_wrong_id_refused":true,
-                                "approval_replay_refused":true,"background_source_preserved":true,"cancelled_context_refused":true,
-                                "approval_modal_refused":true,"approval_parameter_draft_refused":true,
-                                "run_result_selected":true,"run_result_pending_refused":true,"run_result_stale_refused":true,
-                                "run_result_preview_verified":true,"run_result_cleared":true,"run_history_unchanged":true}));
+                        4 if !view.assistant.open&&view.assistant.rendered.is_none()=>{
+                            println!("{}",json!({"sandbox_required":true,"direct_connect_refused":true,
+                                "native_dock_verified":true,"approval_refused":true,"no_process":true,
+                                "source_unchanged":true,"no_cad":true,"panel_closed":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
@@ -607,13 +264,13 @@ impl Smoke {
                     Ok(())
                 })();
                 if let Err(error)=result{
-                    eprintln!("Assistant GUI smoke phase {}: {error}",self.phase);
+                    eprintln!("Assistant admission GUI smoke phase {}: {error}",self.phase);
                     view.assistant.close();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
             Kind::Project => {
-                let root = self.project_root.as_ref().unwrap();
+                let root = self.project_root.as_ref().unwrap().clone();
                 let result: Result<(), String> = (|| {
                     match self.phase {
                         0 => { view.workspace_path(WorkspaceDialog::Folder, root.clone(), ctx); self.phase = 1; }
@@ -628,8 +285,13 @@ impl Smoke {
                                 return Err("Explorer did not open the model in a new tab".into());
                             }
                             view.editor.set_text("# unsaved model edit".into());
-                            self.phase = 2;
+                            view.set_dark(ctx,true);
+                            self.phase = 7;
                         }
+                        7 => {
+                            if self.capture.take(ctx,"workbench-dark")?{view.set_dark(ctx,false);self.phase=8;}
+                        }
+                        8 => {if self.capture.take(ctx,"workbench-light")?{self.phase=2;}}
                         2 => { view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx); self.phase = 3; }
                         3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
                             view.project.set_folder(None, &root.join("helpers"))?;

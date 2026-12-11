@@ -519,6 +519,7 @@ impl View {
         if !self.can_edit(client) || self.close_approved {
             return Err("Finish the pending workbench action before applying source.".into());
         }
+        crate::assistant::connection::require_containment()?;
         let (capture,replacement)=self.assistant.take_approved(&self.editor,id)?;
         self.editor.replace_captured_source(ctx,&capture,replacement)?;
         self.message="Assistant source applied to editor; not saved or run.".into();
@@ -605,6 +606,12 @@ impl View {
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
                 ui.menu_button("Edit", |ui| {
+                    for (label,shortcut,redo) in [("Undo","Ctrl+Z",false),("Redo","Ctrl+Y",true)] {
+                        if ui.add_enabled(self.can_edit(client)&&self.editor.history_available(&ctx,redo),egui::Button::new(label).shortcut_text(shortcut)).clicked(){
+                            ui.close();self.editor.history_action(&ctx,redo);
+                        }
+                    }
+                    ui.separator();
                     for (label, action) in [("Cut     Ctrl+X", egui::ViewportCommand::RequestCut), ("Copy     Ctrl+C", egui::ViewportCommand::RequestCopy), ("Paste     Ctrl+V", egui::ViewportCommand::RequestPaste)] {
                         if ui.add_enabled(self.can_edit(client), egui::Button::new(label)).clicked() {
                             ui.close();
@@ -644,8 +651,6 @@ impl View {
                     if ui.button("New").clicked() { self.new_file(); }
                     if ui.button("Open…").clicked() { self.file_action(false); }
                     if ui.button("Save").clicked() { self.save(); }
-                    if ui.button("Save As…").clicked() { self.file_action(true); }
-                    if ui.button("Close tab").clicked() { self.close_file(); }
                 });
                 ui.separator();
                 let state = client.state();
@@ -692,9 +697,10 @@ impl View {
         let can_edit = self.can_edit(client);
         if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) { self.explorer_action(action, &ctx); }
         let expanded = self.dock.expanded;
-        let panel = egui::Panel::bottom("diagnostics").resizable(expanded);
-        let panel = if expanded { panel.default_size(180.0) } else { panel.exact_size(38.0) };
-        panel.show(root, |ui| {
+        let maximum=(root.available_height()-150.0).max(155.0);
+        let height=self.dock.height(maximum);
+        egui::Panel::bottom("diagnostics").resizable(false).exact_size(height).show(root, |ui| {
+            self.dock.grip(ui,maximum);
             self.dock.header(ui);
             if !expanded || !self.dock.expanded { self.rendered_collapsed = true; return; }
             if !matches!(self.dock.selected, Tab::Parameters | Tab::Runs) { self.rendered_panels |= 1 << (self.dock.selected as u8); }

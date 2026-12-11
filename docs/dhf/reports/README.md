@@ -126,6 +126,36 @@ Write a report after every work session. A report records results, not intended 
 
 | [I043-01](I043-01.md) | Sandbox/document interface design merged; documentation-only DEV green; implementation pending |
 
+| [I044-01](I044-01.md) | Shared document revisions merged; PR and permanent DEV passed on both platforms |
+
+| [I047-01](I047-01.md) | Independent CAD measurement reuse; both PR and permanent DEV platforms passed |
+
+| [I048-01](I048-01.md) | Compact Assistant separately qualified; integrated candidate and visual review pending |
+| [I049-01](I049-01.md) | Initial editing, diagnostic and Explorer corrections passed both native platforms |
+
+| [I051-01](I051-01.md) | ForgeScript role; uncontained Assistant launch refused; restricted PR and permanent DEV qualified |
+
+| [I052-01](I052-01.md) | First WASM guest compiled; CBPF import failed; corrected locked qualification pending |
+
+| [I052-02](I052-02.md) | Integrated DEV; locked Linux qualification started |
+| [I052-03](I052-03.md) | Actual Linux CBPF WASM validation passed; permanent candidate pending |
+
+| [I052-04](I052-04.md) | Ordinary Linux pass; Windows CRLF blob mismatch reproduced and corrected; retry pending |
+
+| [I052-05](I052-05.md) | Final ordinary PR and permanent DEV qualification green on both platforms |
+| [I052a-01](I052a-01.md) | Image workspace repair merged; product DEV and independent image qualification passed |
+
+| [I053-01](I053-01.md) | Actual synthetic WASM command probe qualified; DEV merge, permanent checks pending |
+| [I053-02](I053-02.md) | Permanent DEV and independent image qualification passed |
+
+| [I054-01](I054-01.md) | Fixed live CAD fixture implementation; initial qualification |
+| [I054-02](I054-02.md) | Linux live CAD passed; Windows compile timeout; isolated test build correction |
+| [I054-03](I054-03.md) | Standalone fixture passed both platforms; adopt scoped transport and reconcile |
+
+| [I055-01](I055-01.md) | Initial Linux and Windows scope verification passed; DEV reconciliation pending |
+
+| [I056-01](I056-01.md) | PR Linux/Windows and required permanent DEV scope passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

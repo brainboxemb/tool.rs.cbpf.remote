@@ -141,3 +141,121 @@ fn native_decimal_measurement_roundtrips_exactly() {
     assert_eq!(serialized, "{\"mass_g\":2.0263272615654158}");
     worker.join().unwrap();
 }
+
+#[test]
+fn backend_running_reply_is_uncertain_and_never_retried() {
+    for authenticated in [false, true] {
+        let (port, worker) = server(move |mut stream| {
+            if authenticated {
+                let first = request(&mut stream);
+                assert_eq!(first["id"], 1);
+                writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": true, "result": {}})).unwrap();
+            }
+            let sent = request(&mut stream);
+            let id = if authenticated { 2 } else { 1 };
+            assert_eq!(sent["id"], id);
+            assert_eq!(sent["params"]["document"], "stage");
+            writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": false, "running": true,
+                "error": format!("private path and {TOKEN}")})).unwrap();
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        if authenticated {
+            client.request("fixture.read", json!({})).unwrap();
+        }
+        let error = client.execute_request("solid.box", json!({}), Some("stage"), TIMEOUT).unwrap_err();
+        assert_eq!(error.state, RequestState::PossiblySent);
+        assert_eq!(error.error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error.to_string(), "SolidCraft request still running; delivery outcome uncertain");
+        assert_eq!(client.request("fixture.read", json!({})).unwrap_err().state, RequestState::NotSent);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn busy_rejection_is_not_a_running_reply() {
+    let (port, worker) = server(|mut stream| {
+        request(&mut stream);
+        writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": false,
+            "busy": true, "error": "previous request is running"})).unwrap();
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    assert_eq!(client.request("fixture.read", json!({})).unwrap_err().state, RequestState::Refused);
+    worker.join().unwrap();
+}
+
+#[test]
+fn scoped_requests_keep_target_and_scope_in_host_envelope() {
+    let (port, worker) = server(|mut stream| {
+        for id in 1..=2 {
+            let actual = request(&mut stream);
+            let mut expected = json!({"id": id, "method": "engine.execute", "params": {
+                "command": "solid.box", "params": {"length": 2, "width": 3, "height": 4},
+                "document": "working-tab", "allow_paths": [], "design_folders": [],
+                "allow_open_design": false
+            }});
+            if id == 1 { expected["token"] = json!(TOKEN); }
+            assert_eq!(actual, expected);
+            writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": true, "result": {"bodies": ["Box"]}})).unwrap();
+        }
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    for _ in 0..2 {
+        let reply = client.execute_scoped_request("solid.box", json!({"length": 2, "width": 3, "height": 4}),
+            "working-tab", TIMEOUT).unwrap();
+        assert_eq!(reply, json!({"bodies": ["Box"]}));
+    }
+    worker.join().unwrap();
+}
+
+#[test]
+fn invalid_scoped_input_never_transmits_or_consumes_request_id() {
+    let (port, worker) = server(|mut stream| {
+        let actual = request(&mut stream);
+        assert_eq!(actual, json!({"id": 1, "token": TOKEN, "method": "engine.execute", "params": {
+            "command": "inspect.measure", "params": {}, "document": "working-tab",
+            "allow_paths": [], "design_folders": [], "allow_open_design": false
+        }}));
+        writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": true, "result": {}})).unwrap();
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    for target in ["", "bad\nname", TOKEN, &TOKEN.to_uppercase(), &"x".repeat(241)] {
+        let error = client.execute_scoped_request("inspect.measure", json!({}), target, TIMEOUT).unwrap_err();
+        assert_eq!(error.state, RequestState::NotSent);
+        assert_eq!(error.to_string(), "Invalid scoped document identity");
+    }
+    for args in [Value::Null, json!([]), json!("text")] {
+        assert_eq!(client.execute_scoped_request("inspect.measure", args, "working-tab", TIMEOUT)
+            .unwrap_err().state, RequestState::NotSent);
+    }
+    for key in ["document", "document_id", "allow_paths", "design_folders", "allow_open_design"] {
+        let mut args = json!({});
+        args[key] = json!("untrusted");
+        assert_eq!(client.execute_scoped_request("inspect.measure", args, "working-tab", TIMEOUT)
+            .unwrap_err().state, RequestState::NotSent);
+    }
+    assert_eq!(client.execute_scoped_request("inspect.measure", json!({}), "working-tab", TIMEOUT).unwrap(), json!({}));
+    worker.join().unwrap();
+}
+
+#[test]
+fn scoped_request_preserves_refusal_and_uncertain_delivery() {
+    for running in [false, true] {
+        let (port, worker) = server(move |mut stream| {
+            let actual = request(&mut stream);
+            assert_eq!(actual["params"]["document"], "working-tab");
+            assert_eq!(actual["params"]["allow_paths"], json!([]));
+            writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": false,
+                "running": running, "error": "scope denied or pending"})).unwrap();
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        let failure = client.execute_scoped_request("solid.box", json!({}), "working-tab", TIMEOUT).unwrap_err();
+        assert_eq!(failure.state, if running { RequestState::PossiblySent } else { RequestState::Refused });
+        assert_eq!(client.execute_scoped_request("inspect.measure", json!({}), "working-tab", TIMEOUT)
+            .unwrap_err().state, RequestState::NotSent);
+        worker.join().unwrap();
+    }
+}

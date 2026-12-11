@@ -96,6 +96,26 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
 
+| I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
+| I048 | [Compact Assistant setup](0048-assistant-layout.md) |
+| I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
+
+| I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
+
+| I052 | [Import-free CBPF WASM validation](0052-wasm-validation.md) |
+
+| I052a | [Dependency image test target](0052a-image-test-target.md) |
+
+| I053 | [CBPF backend commands from WASM](0053-wasm-backend-command.md) |
+
+| I054 | [Actual SolidCraft geometry from WASM](0054-wasm-real-cad.md) |
+
+| I055 | [SolidCraft backend scope verification](0055-solidcraft-scope.md) |
+
+| I056 | [Uncertain control delivery](0056-uncertain-control-delivery.md) |
+
+| I057 | [Host-owned document scope in control transport](0057-scoped-control-request.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

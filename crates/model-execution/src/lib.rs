@@ -5,6 +5,8 @@ mod callback;
 #[cfg(feature = "embedded-python")]
 pub mod embedded;
 mod error;
+#[cfg(feature = "wasm-validation")]
+pub mod wasm;
 mod model;
 mod output;
 mod process;

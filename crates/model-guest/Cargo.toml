@@ -1,0 +1,27 @@
+[package]
+name = "cbpf-remote-model-guest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+execution-test = []
+
+[dependencies]
+serde_json = "=1.0.154"
+rustpython-vm = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, features = ["compiler"] }
+rustpython-stdlib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, features = ["compiler"] }
+rustpython-pylib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, features = ["freeze-stdlib"] }
+malachite-bigint = { version = "=0.12.0" }
+rustpython-ruff_python_ast = { version = "=0.16.10", default-features = false }
+rustpython-ruff_python_parser = { version = "=0.16.10", default-features = false }
+rustpython-ruff_python_trivia = { version = "=0.16.10", default-features = false }
+rustpython-ruff_source_file = { version = "=0.16.10", default-features = false }
+rustpython-ruff_text_size = { version = "=0.16.10", default-features = false }
+
+[build-dependencies]
+serde_json = "=1.0.154"
+rustpython-pylib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false }

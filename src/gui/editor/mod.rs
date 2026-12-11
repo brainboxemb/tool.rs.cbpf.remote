@@ -6,6 +6,31 @@ use eframe::egui;
 impl Editor {
     pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.active_id())) }
 
+    pub(super) fn history_available(&self,ctx:&egui::Context,redo:bool)->bool {
+        let Some(state)=egui::TextEdit::load_state(ctx,self.widget_id()) else{return false;};
+        let Some(cursor)=state.cursor.char_range() else{return false;};
+        let current=(cursor,self.text().to_owned());
+        let undo=state.undoer();
+        if redo{undo.has_redo(&current)}else{undo.has_undo(&current)}
+    }
+
+    pub(super) fn history_action(&mut self,ctx:&egui::Context,redo:bool) {
+        let id=self.widget_id();
+        let Some(mut state)=egui::TextEdit::load_state(ctx,id) else{return;};
+        let Some(cursor)=state.cursor.char_range() else{return;};
+        let current=(cursor,self.text().to_owned());
+        let mut undo=state.undoer();
+        let next=(if redo{undo.redo(&current)}else{undo.undo(&current)}).cloned();
+        if let Some((selection,text))=next{
+            self.set_text(text);
+            state.cursor.set_char_range(Some(selection));
+            state.set_undoer(undo);
+            state.store(ctx,id);
+            ctx.memory_mut(|m|m.request_focus(id));
+            ctx.request_repaint();
+        }
+    }
+
     /// One exact-source replacement, using the existing editor undoer.
     pub(super) fn replace_captured_source(&mut self, ctx: &egui::Context, capture: &RunSource,
                                          replacement: String) -> Result<(), String> {
@@ -30,7 +55,11 @@ impl Editor {
         // Adapted from the previous Remote source_ui.rs (MIT).
         let mut undo = state.undoer();
         undo.add_undo(&(old_selection, original));
-        undo.add_undo(&(new_selection, replacement.clone()));
+        let next=(new_selection,replacement.clone());
+        // A newly accepted edit replaces the old redo branch, just like typing.
+        // add_undo alone does not clear egui's redo entries.
+        undo.feed_state(ctx.input(|i|i.time),&next);
+        undo.add_undo(&next);
         state.set_undoer(undo);
         state.cursor.set_char_range(Some(new_selection));
         self.accept_agent_source(capture, replacement)?;
@@ -46,26 +75,42 @@ impl Editor {
         let mut close_requested = None;
         egui::ScrollArea::horizontal().id_salt("source-tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x=1.0;
                 for tab in self.tabs() {
-                    let title = format!("{}{}", tab.label(), if tab.dirty() { " *" } else { "" });
-                    ui.push_id(tab.id(), |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            if ui.selectable_label(tab.id() == selected, title)
-                                .on_hover_text(tab.path()).clicked() {
-                                requested = Some(tab.id());
-                            }
-                            if ui.small_button("×").on_hover_text("Close tab").clicked() {
-                                close_requested = Some(tab.id());
-                            }
+                    let active=tab.id()==selected;
+                    let title=format!("{}{}",tab.label(),if tab.dirty(){" *"}else{""});
+                    ui.push_id(tab.id(),|ui|{
+                        let fill=if active{ui.visuals().text_edit_bg_color()}else{ui.visuals().panel_fill};
+                        let frame=egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(3,1)).show(ui,|ui|{
+                            ui.horizontal(|ui|{
+                                ui.spacing_mut().item_spacing.x=0.0;
+                                if ui.add(egui::Button::new(title).frame_when_inactive(false))
+                                    .on_hover_text(tab.path()).clicked(){requested=Some(tab.id());}
+                                if ui.add(egui::Button::new("×").frame_when_inactive(false).min_size(egui::vec2(20.0,20.0)))
+                                    .on_hover_text("Close tab").clicked(){close_requested=Some(tab.id());}
+                            });
                         });
+                        let rect=frame.response.rect;
+                        if active{
+                            ui.painter().line_segment([rect.left_bottom(),rect.right_bottom()],
+                                egui::Stroke::new(2.0,ui.visuals().hyperlink_color));
+                        }else{
+                            ui.painter().line_segment([rect.right_top(),rect.right_bottom()],
+                                ui.visuals().widgets.noninteractive.bg_stroke);
+                        }
                     });
                 }
             });
         });
         if let Some(id) = requested { let _ = self.select(id); }
         ui.separator();
-        if !self.path().is_empty() { ui.label(self.path()); }
+        if !self.path().is_empty() {
+            let path=std::path::Path::new(self.path());
+            let file=path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+            let parent=path.parent().and_then(|p|p.file_name()).map(|p|p.to_string_lossy());
+            let label=parent.map_or_else(||file.to_string(),|parent|format!("{parent}  /  {file}"));
+            ui.add(egui::Label::new(egui::RichText::new(label).weak()).truncate()).on_hover_text(self.path());
+        }
         if !self.notice.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.notice);
         }
@@ -168,8 +213,10 @@ mod tests {
             ..Default::default()
         };
         draw(&mut editor, egui::RawInput::default());
-        draw(&mut editor, key(egui::Modifiers::COMMAND));
+        assert!(editor.history_available(&ctx,false));
+        editor.history_action(&ctx,false);
         assert_eq!(editor.text(), original);
+        assert!(editor.history_available(&ctx,true));
         assert!(!editor.matches_run(&capture), "Undo must not revive the original capture");
         let undone = editor.capture_source();
         assert!(undone.is_agent_origin(), "Undo must not promote source origin");
@@ -182,6 +229,39 @@ mod tests {
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&path).unwrap(), b"# saved\n");
         assert!(editor.contains_dirty_source("other dirty source"));
+    }
+
+    #[test]
+    fn new_replacement_after_undo_discards_redo_without_touching_other_tab(){
+        let ctx=egui::Context::default();
+        let mut editor=Editor::default();
+        editor.set_text("# background".into());
+        let background=editor.active_id();
+        editor.new_buffer().unwrap();
+        editor.set_text("# original café".into());
+        let active=editor.active_id();
+        let mut output=ctx.run_ui(egui::RawInput::default(),|ui|{editor.draw_source(ui);});
+        output.textures_delta.clear(); // Headless input test; no renderer.
+        let initial=editor.capture_source();
+        editor.replace_captured_source(&ctx,&initial,"# first".into()).unwrap();
+        editor.history_action(&ctx,false);
+        assert_eq!(editor.text(),"# original café");
+        assert!(editor.history_available(&ctx,true));
+        let new_capture=editor.capture_source();
+        editor.replace_captured_source(&ctx,&new_capture,"# second".into()).unwrap();
+        assert!(!editor.history_available(&ctx,true));
+        editor.history_action(&ctx,true);
+        assert_eq!(editor.text(),"# second");
+        editor.history_action(&ctx,false);
+        assert_eq!(editor.text(),"# original café");
+        assert!(!editor.matches_run(&new_capture));
+        editor.history_action(&ctx,true);
+        assert_eq!(editor.text(),"# second");
+        editor.select(background).unwrap();
+        assert_eq!(editor.text(),"# background");
+        assert!(!editor.history_available(&ctx,false));
+        editor.select(active).unwrap();
+        assert_eq!(editor.text(),"# second");
     }
 
     #[test]
