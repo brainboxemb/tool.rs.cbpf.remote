@@ -184,7 +184,8 @@ fn open_reuse_save_as_and_discard_advance_only_changed_source_identity() {
     let mut editor = Editor::default();
     let blank = editor.capture_source();
     editor.open_path(first.to_str().unwrap()).unwrap();
-    assert_eq!(editor.active_id(), blank.id);
+    assert_ne!(editor.active_id(), blank.id);
+    assert_eq!(editor.tab_count(), 1);
     assert!(!editor.matches_run(&blank));
     editor.set_text("model = 1".into());
     let before_save = editor.capture_source();

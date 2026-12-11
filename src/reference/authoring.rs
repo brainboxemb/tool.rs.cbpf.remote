@@ -8,7 +8,7 @@ const RESPONSE_LIMIT: usize = 24 * 1024;
 
 // The names and argument shapes match the previous Remote's MCP tools.
 // Transport and session authorization belong to the eventual caller.
-fn tools() -> Value {
+pub(crate) fn tools() -> Value {
     let spec = |name: &str, description: &str, key: &str, max_length: usize| {
         json!({"name": name, "description": description,
             "inputSchema": {"type": "object",
@@ -21,7 +21,7 @@ fn tools() -> Value {
     ]})
 }
 
-fn call(catalog: &Catalog, name: &str, arguments: &Value) -> Result<Value, String> {
+pub(crate) fn call(catalog: &Catalog, name: &str, arguments: &Value) -> Result<Value, String> {
     let key = match name {
         "api_index" => "category",
         "api_lookup" => "name",
