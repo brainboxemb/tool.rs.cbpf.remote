@@ -189,6 +189,14 @@ impl Session {
             self.disconnect();return Err(Error::Protocol);
         }
         let result = self.receive_inner(message);
+        #[cfg(test)]
+        if self.grant.as_ref().is_some_and(|grant|self.events.iter().any(|event|match event{
+            Event::Text(text)=>grant.echoed_text(text),
+            Event::Tool{title,..}=>grant.echoed_text(title),
+            _=>false,
+        })){
+            self.disconnect();return Err(Error::Protocol);
+        }
         if result.is_err() {
             self.phase = Phase::Failed; self.pending = None; self.pending_config=None;
             #[cfg(test)]
@@ -433,7 +441,8 @@ mod tests {
             assert_eq!(blocks.len(),if system{1}else{2});
             if !system{assert_eq!(blocks[0]["text"],role);}
             assert_eq!(blocks.last().unwrap()["text"],"make a plate");
-            assert!(s.receive(&chunk("s",&token)).is_err());
+            s.receive(&chunk("s",&token[..32])).unwrap();
+            assert!(s.receive(&chunk("s",&token[32..])).is_err());
             assert_eq!(s.phase(),Phase::Failed);
             assert!(s.events().is_empty());
             assert!(s.grant.is_none());
