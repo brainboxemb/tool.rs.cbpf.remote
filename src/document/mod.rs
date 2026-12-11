@@ -10,6 +10,7 @@ pub(crate) struct Tab {
     id: u64,
     revision: u64,
     origin: SourceOrigin,
+    name: Option<String>,
     path: String,
     identity: Option<PathBuf>,
     text: String,
@@ -18,7 +19,7 @@ pub(crate) struct Tab {
 
 impl Tab {
     fn blank(id: u64) -> Self {
-        Self { id, revision: 0, origin: SourceOrigin::Unknown, path: String::new(), identity: None, text: String::new(), saved: String::new() }
+        Self { id, revision: 0, origin: SourceOrigin::Unknown, name: None, path: String::new(), identity: None, text: String::new(), saved: String::new() }
     }
 
     pub(crate) fn id(&self) -> u64 { self.id }
@@ -62,14 +63,14 @@ impl Tab {
 
     pub(crate) fn label(&self) -> String {
         if self.path.is_empty() {
-            format!("Untitled {}", self.id)
+            self.name.clone().unwrap_or_else(|| format!("Untitled {}", self.id))
         } else {
             Path::new(&self.path).file_name().and_then(|name| name.to_str())
                 .unwrap_or(&self.path).to_owned()
         }
     }
 
-    fn pristine_blank(&self) -> bool { self.path.is_empty() && self.text.is_empty() && !self.dirty() }
+    fn pristine_blank(&self) -> bool { self.name.is_none() && self.path.is_empty() && self.text.is_empty() && !self.dirty() }
 }
 
 /// Captured source metadata, not a reference to mutable editor text.
@@ -176,9 +177,10 @@ impl Editor {
         }
         let text = read_source_file(file).map_err(|error| format!("{path}: {error}"))?;
         let reuse = self.tabs.len() == 1 && self.current().pristine_blank();
-        let id = if reuse { self.current().id } else { self.allocate()? };
-        let revision = if reuse { self.current().revision.saturating_add(1) } else { 0 };
-        let tab = Tab { id, revision, origin: SourceOrigin::Unknown, path: path.into(), identity: Some(identity), saved: text.clone(), text };
+        // A new file is a different model even when it replaces the placeholder.
+        // Never allow a model grant to follow the placeholder into another file.
+        let id = self.allocate()?;
+        let tab = Tab { id, revision: 0, origin: SourceOrigin::Unknown, name: None, path: path.into(), identity: Some(identity), saved: text.clone(), text };
         if reuse { self.tabs[self.active] = tab; } else { self.append(tab); }
         Ok(())
     }
@@ -281,6 +283,10 @@ impl Editor {
         format!("Run source: {}{suffix}", source.label)
     }
 }
+
+// The Assistant remains disabled until its execution and provider boundaries qualify.
+#[cfg(test)]
+mod authoring;
 
 #[cfg(test)]
 mod tests;

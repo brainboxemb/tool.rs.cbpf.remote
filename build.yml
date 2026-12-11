@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/139-i045-source-admission
+branch: issue/174-i061-model-authoring
 modules: all
 tasks: [build, test]
 platforms: [linux, windows]
