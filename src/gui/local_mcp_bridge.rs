@@ -6,6 +6,7 @@ use std::{marker::PhantomData,rc::Rc,sync::{Arc,atomic::{AtomicBool,Ordering},
 
 const CAPACITY:usize=8;
 const MAX_WAIT:Duration=Duration::from_secs(5);
+const MAX_REPLY:usize=1024*1024;
 
 /// This is deliberately separate from the Assistant grant. The initial local
 /// test session cannot access source/files, execute a model or apply parameters.
@@ -122,7 +123,9 @@ impl TestOwner {
             else if Instant::now()>=request.deadline{Err(Error::Expired)}
             else{match &request.kind{
                 Kind::Catalogue=>Ok(catalogue()),
-                Kind::Call(command,args)=>dispatch(command,args).map_err(|_|Error::Refused),
+                Kind::Call(command,args)=>dispatch(command,args).map_err(|_|Error::Refused).and_then(|value|{
+                    if value.to_string().len()>MAX_REPLY {Err(Error::Refused)}else{Ok(value)}
+                }),
             }};
         // A command already submitted to the application worker is not rolled back
         // if its MCP client disconnects before receiving the action ID.
