@@ -82,7 +82,13 @@ class WasmFixtureTests(unittest.TestCase):
         self.write_evidence()
         evidence = {"real_solidcraft": True, "explicit_empty_folder_scope": True,
                     "guest_bytes": self.guest.stat().st_size,
-                    "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}}}
+                    "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}},
+                    "generic": {"models": {name: {"requests": [{}] * count,
+                        "source_file_unchanged": True, "active_document_preserved": True,
+                        "previous_revisions_and_geometry_preserved": True, "unsaved_stage": True}
+                        for name, count in (("parameter_box", 6), ("sketch_plate", 5), ("independent_bodies", 2))},
+                        "invalid_source_no_cad": True, "load_callback_no_cad": True,
+                        "forbidden_after_write_sticky": True, "partial_stage_not_published": True}}
 
         def write_result(*args, **kwargs):
             (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")
@@ -90,6 +96,12 @@ class WasmFixtureTests(unittest.TestCase):
         with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
             result = real_cad_fixture(self.root, 12345, self.root / "token")
         self.assertEqual(result["guest_sha256"], self.identity["sha256"])
+
+        evidence["generic"]["models"]["parameter_box"]["requests"].pop()
+        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
+            with self.assertRaisesRegex(ValueError, "Incomplete generic live CAD evidence"):
+                real_cad_fixture(self.root, 12345, self.root / "token")
+        evidence["generic"]["models"]["parameter_box"]["requests"].append({})
 
         def change_guest(*args, **kwargs):
             write_result(*args, **kwargs)
