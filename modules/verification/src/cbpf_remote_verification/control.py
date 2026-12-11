@@ -304,6 +304,10 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         path = (Path(__file__).resolve().parents[2] / "fixtures" / f"{name}.py"
                 if name in ("flex_bench_dog", "bolted_flange") else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
+        if name == "bolted_flange":
+            normalized = path.read_text(encoding="utf-8").encode("utf-8")
+            blob = hashlib.sha1(f"blob {len(normalized)}\0".encode("ascii") + normalized).hexdigest()
+            assert blob == "5135ff31abeada8a62fb86d3c5486809e00d2055", blob
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, previous)
         result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
