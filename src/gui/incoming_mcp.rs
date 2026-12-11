@@ -325,24 +325,30 @@ mod protocol_tests {
             let (status,headers,body)=post(address,Some(&credential),None,init).await;
             assert_eq!(status,StatusCode::OK);
             assert_eq!(body["id"],1);
-            let session=headers.get("mcp-session-id").unwrap().to_str().unwrap().to_owned();
+            assert_eq!(body["result"]["protocolVersion"],"2025-11-25");
+            // The server disables legacy HTTP sessions. A session header is
+            // optional; forward one only if the negotiated server returns it.
+            let session=headers.get("mcp-session-id").map(|v|v.to_str().unwrap().to_owned());
             let notification=json!({"jsonrpc":"2.0","method":"notifications/initialized"});
-            assert_eq!(post(address,Some(&credential),Some(&session),notification).await.0,StatusCode::ACCEPTED);
+            assert_eq!(post(address,Some(&credential),session.as_deref(),notification).await.0,StatusCode::ACCEPTED);
             let list=json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}});
-            let (status,_,body)=post(address,Some(&credential),Some(&session),list).await;
+            let (status,_,body)=post(address,Some(&credential),session.as_deref(),list).await;
             assert_eq!(status,StatusCode::OK);
-            assert_eq!(body["result"]["tools"].as_array().unwrap().len(),7);
+            let tools=body["result"]["tools"].as_array().expect("MCP tools/list result");
+            let names=tools.iter().map(|tool|tool["name"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(names,["connection_status","connection_connect","connection_check","connection_disconnect",
+                "communication_list","parameters_list","run_result"].into_iter().collect());
             assert!(!body.to_string().contains(&credential));
             let call=json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
                 "name":"connection_status","arguments":{}}});
-            let (status,_,body)=post(address,Some(&credential),Some(&session),call).await;
+            let (status,_,body)=post(address,Some(&credential),session.as_deref(),call).await;
             assert_eq!(status,StatusCode::OK);
             let observed:Value=serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
             assert_eq!(observed,json!({"state":"disconnected","pending_action_id":null}));
             assert!(!body.to_string().contains(&credential));
             let call=json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
                 "name":"connection_connect","arguments":{}}});
-            let (status,_,body)=post(address,Some(&credential),Some(&session),call).await;
+            let (status,_,body)=post(address,Some(&credential),session.as_deref(),call).await;
             assert_eq!(status,StatusCode::OK);
             let submitted:Value=serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
             assert_eq!(submitted["status"],"submitted");
