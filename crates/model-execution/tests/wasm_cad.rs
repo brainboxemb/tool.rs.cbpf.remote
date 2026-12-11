@@ -1,6 +1,6 @@
 //! Fixed live-CAD verification only. No production command grant.
 use cbpf_remote_control::Connection;
-use cbpf_remote_model_execution::wasm::{ExecutionProbe,ProbeObservation};
+use cbpf_remote_model_execution::wasm::{Execution,ExecutionReport,ExecutionProbe,ProbeObservation};
 use serde_json::{Value,json};
 use std::collections::BTreeMap;
 use std::path::{Path,PathBuf};
@@ -71,44 +71,80 @@ fn expected_request(root:&Path,name:&str)->(String,Value){
     (source,request)
 }
 
+// One host-owned stage per run. This policy is only for the disposable
+// fixture, not a production CAD authorization or model-specific sequence.
+struct LiveStage {
+    port:u16,
+    token:Option<String>,
+    original:String,
+    prior:Vec<String>,
+    target:Option<String>,
+    client:Option<Connection>,
+    requests:Vec<Value>,
+    responses:Vec<Value>,
+}
+
+impl LiveStage {
+    fn new(port:u16,token:&str,before:&Snapshot)->Self{
+        Self{port,token:Some(token.to_owned()),original:before.active.clone(),
+            prior:before.documents.keys().cloned().collect(),target:None,client:None,
+            requests:Vec::new(),responses:Vec::new()}
+    }
+
+    fn dispatch(&mut self,name:&str,params:Value,left:Duration)->Result<Value,String>{
+        // These effects have been selected for the controlled source fixtures.
+        // No expected request order, dimensions, entity IDs or model name.
+        if !matches!(name,"solid.box"|"solid.cylinder"|"parameters.add"|
+            "sketch.create"|"sketch.rectangle.center"|"sketch.circle.center"|"sketch.finish"){
+            return Err("Command outside live fixture scope".into());
+        }
+        let deadline=Instant::now()+left;
+        if self.client.is_none(){
+            if left<=Duration::from_secs(2){return Err("Insufficient budget for fixture connection".into());}
+            let token=self.token.take().ok_or("Fixture connection unavailable")?;
+            let mut client=Connection::connect(self.port,token).map_err(|error|error.to_string())?;
+            let created=command(&mut client,"file.new",json!({"name":"WASM verification staging","new_tab":true}),None,deadline)?;
+            let id=created["document_id"].as_str().filter(|id|client.is_safe_identifier(id))
+                .ok_or("Missing staging document identity")?.to_owned();
+            if self.prior.contains(&id){return Err("Existing document returned as staging target".into());}
+            self.target=Some(id.clone());
+            let blank=command(&mut client,"inspect.measure",json!({}),Some(&id),deadline)?;
+            if blank["body_count"]!=0||blank["bodies"].as_array().is_none_or(|bodies|!bodies.is_empty()){
+                return Err("Staging document is not empty".into());
+            }
+            command(&mut client,"document.activate",json!({"document_id":self.original}),None,deadline)?;
+            let active=command(&mut client,"document.list",json!({}),None,deadline)?;
+            if active["active_document_id"]!=self.original{return Err("Original tab was not restored".into());}
+            self.client=Some(client);
+        }
+        let id=self.target.as_deref().ok_or("Missing host target")?;
+        self.requests.push(json!({"command":name,"params":params}));
+        let result=self.client.as_mut().ok_or("Missing host connection")?
+            .execute_scoped_request(name,params,id,remaining(deadline)?)
+            .map_err(|error|format!("{name}: {:?}: {error}",error.state))?;
+        self.responses.push(result.clone());
+        Ok(result)
+    }
+}
+
 fn run(probe:&mut ExecutionProbe,port:u16,token:&str,before:&Snapshot,source:&str,expected:Value)
     ->(ProbeObservation,Option<String>,Option<Value>){
-    let target=Arc::new(Mutex::new(None));
-    let native=Arc::new(Mutex::new(None));
-    let target_for_handler=target.clone();
-    let native_for_handler=native.clone();
-    let token=token.to_owned();
-    let original=before.active.clone();
-    let prior:Vec<String>=before.documents.keys().cloned().collect();
-    let observed=probe.execute_with_fixture(source,expected,move |name,params,left|{
-        if left<=Duration::from_secs(2){return Err("Insufficient budget for fixture connection".into());}
-        let deadline=Instant::now()+left;
-        let mut client=Connection::connect(port,token).map_err(|error|error.to_string())?;
-        // Never receive a document identifier from guest source.
-        let created=command(&mut client,"file.new",json!({"name":"WASM verification staging","new_tab":true}),None,deadline)?;
-        let id=created["document_id"].as_str().filter(|id|client.is_safe_identifier(id))
-            .ok_or("Missing staging document identity")?.to_owned();
-        if prior.contains(&id){return Err("Existing document returned as staging target".into());}
-        *target_for_handler.lock().unwrap()=Some(id.clone());
-        let blank=command(&mut client,"inspect.measure",json!({}),Some(&id),deadline)?;
-        if blank["body_count"]!=0||blank["bodies"].as_array().is_none_or(|bodies|!bodies.is_empty()){
-            return Err("Staging document is not empty".into());
-        }
-        // The real engine must route a background-document command, not the
-        // currently active tab. Activation is an explicit host-only action.
-        command(&mut client,"document.activate",json!({"document_id":original}),None,deadline)?;
-        let active=command(&mut client,"document.list",json!({}),None,deadline)?;
-        if active["active_document_id"]!=original{return Err("Original tab was not restored".into());}
-        // All guest-originated fixture requests use the host's explicit no-folder scope.
-        // Host lifecycle and independent observations are not guest capabilities.
-        let result=client.execute_scoped_request(name,params,&id,remaining(deadline)?)
-            .map_err(|error|format!("{name}: {:?}: {error}",error.state))?;
-        *native_for_handler.lock().unwrap()=Some(result.clone());
-        Ok(result)
-    });
-    let target=target.lock().unwrap().clone();
-    let native=native.lock().unwrap().clone();
-    (observed,target,native)
+    let stage=Arc::new(Mutex::new(LiveStage::new(port,token,before)));
+    let handler=stage.clone();
+    let observed=probe.execute_with_fixture(source,expected,move |name,params,left|
+        handler.lock().unwrap().dispatch(name,params,left));
+    let state=stage.lock().unwrap();
+    (observed,state.target.clone(),state.responses.last().cloned())
+}
+
+fn generic_run(execution:&mut Execution,port:u16,token:&str,before:&Snapshot,source:&str)
+    ->(ExecutionReport,Option<String>,Vec<Value>,Vec<Value>){
+    let stage=Arc::new(Mutex::new(LiveStage::new(port,token,before)));
+    let handler=stage.clone();
+    let report=execution.run(source,move|name,params,left|
+        handler.lock().unwrap().dispatch(name,params,left));
+    let state=stage.lock().unwrap();
+    (report,state.target.clone(),state.requests.clone(),state.responses.clone())
 }
 
 fn measure(snapshot:&Snapshot,id:&str,min:[f64;3],max:[f64;3],volume:f64)->Value{
@@ -116,7 +152,11 @@ fn measure(snapshot:&Snapshot,id:&str,min:[f64;3],max:[f64;3],volume:f64)->Value
     assert_eq!(observed["body_count"],1);
     let bodies=observed["bodies"].as_array().unwrap();
     assert_eq!(bodies.len(),1);
-    let body=&bodies[0];
+    measure_body(&bodies[0],min,max,volume);
+    observed.clone()
+}
+
+fn measure_body(body:&Value,min:[f64;3],max:[f64;3],volume:f64){
     assert_eq!(body["closed"],true);
     let near=|actual:&Value,expected:f64|{
         let number=actual.as_f64().unwrap();
@@ -129,7 +169,112 @@ fn measure(snapshot:&Snapshot,id:&str,min:[f64;3],max:[f64;3],volume:f64)->Value
         for (number,expected) in coordinates.iter().zip(expected){near(number,expected);}
     }
     near(&body["volume_mm3"],volume);
-    observed.clone()
+}
+
+fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
+    let mut execution=Execution::new(guest).unwrap();
+    let mut models=serde_json::Map::new();
+    for (name,count,body_count) in [("parameter_box",6,1),("sketch_plate",5,0),("independent_bodies",2,2)]{
+        let directory=root.join("examples").join(name);
+        let path=directory.join("model.py");
+        let bytes=std::fs::read(&path).unwrap();
+        let source=std::str::from_utf8(&bytes).unwrap();
+        let fixture:Value=serde_json::from_slice(&std::fs::read(directory.join("connector-fixture.json")).unwrap()).unwrap();
+        let expected:Vec<&str>=fixture.as_array().unwrap().iter().filter(|row|
+            row["request"]["params"]["name"]=="execute").map(|row|
+            row["request"]["params"]["arguments"]["command"].as_str().unwrap()).collect();
+        let before=snapshot(inspect);
+        let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+        assert_eq!((report.attempts,report.accepted),(count,count),"{name}: {report:?}");
+        assert!(report.denial.is_none());
+        let target=target.unwrap();
+        let result=report.result.unwrap();
+        assert_eq!(result.value["backend"],"solidcraft");
+        // Compare order only after actual execution. The transport does not
+        // receive the connector fixture or enforce a predetermined sequence.
+        assert_eq!(requests.iter().map(|r|r["command"].as_str().unwrap()).collect::<Vec<_>>(),expected);
+        assert_eq!(responses.len(),count);
+        let created:Vec<Value>=responses.iter().filter_map(|r|r["created_bodies"].as_array())
+            .flatten().cloned().collect();
+        assert_eq!(result.value["bodies"],json!(created));
+        assert_eq!(created.len(),body_count);
+        let after=snapshot(inspect);
+        preserve(&before,&after,Some(&target));
+        let geometry=&after.documents[&target].1;
+        assert_eq!(geometry["body_count"],body_count);
+        let mut detail=json!({"document_id":target,"requests":requests,"result":result.value,
+            "measurement":geometry,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0,
+            "previous_revisions_and_geometry_preserved":true,"active_document_preserved":true,
+            "unsaved_stage":true,"source_file_unchanged":true});
+        let deadline=Instant::now()+Duration::from_secs(10);
+        match name{
+            "parameter_box"=>{
+                measure(&after,&target,[-27.,-28.5,-5.],[27.,28.5,5.],30780.);
+                let table=command(inspect,"parameters.list",json!({"filter":"user"}),Some(&target),deadline).unwrap();
+                let observed:BTreeMap<&str,f64>=table["parameters"].as_array().unwrap().iter().map(|row|
+                    (row["name"].as_str().unwrap(),row["value"].as_f64().unwrap())).collect();
+                assert_eq!(observed,BTreeMap::from([("width_mm",60.),("wall_mm",3.),("inner_mm",54.),("height_mm",10.),("scale_ratio",2.)]));
+                detail["parameter_table"]=table;
+            }
+            "sketch_plate"=>{
+                assert!(geometry["bodies"].as_array().unwrap().is_empty());
+                let inspected=command(inspect,"document.inspect",json!({}),Some(&target),deadline).unwrap();
+                assert!(inspected["sketches"].as_array().unwrap().iter().any(|row|row["name"]=="Plate"&&row["profiles"]==3));
+                detail["sketches"]=inspected["sketches"].clone();
+            }
+            "independent_bodies"=>{
+                let bodies=geometry["bodies"].as_array().unwrap();
+                assert_eq!(bodies.len(),2);
+                let first=bodies.iter().find(|row|row["name"]=="Box").unwrap();
+                let second=bodies.iter().find(|row|row["name"]=="Box2").unwrap();
+                measure_body(first,[-30.,-20.,-5.],[30.,20.,5.],24000.);
+                measure_body(second,[35.,-5.,-15.],[45.,5.,15.],3000.);
+            }
+            _=>unreachable!(),
+        }
+        assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        models.insert(name.into(),detail);
+    }
+
+    let before=snapshot(inspect);
+    let invalid="model = (";
+    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,invalid);
+    assert!(report.result.is_err()&&report.accepted==0&&target.is_none());
+    assert!(requests.is_empty()&&responses.is_empty());
+    preserve(&before,&snapshot(inspect),None);
+    let early="from _remote_command import call\ntry:\n    call('solid.box', '{}')\nexcept RuntimeError:\n    pass\nfrom cbpf import Box\nmodel = Box(60,40,10)";
+    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,early);
+    assert!(report.result.is_err()&&report.accepted==0&&target.is_none());
+    assert!(requests.is_empty()&&responses.is_empty());
+    preserve(&before,&snapshot(inspect),None);
+
+    // Direct native-module calls during backend execution are possible.
+    // The host refuses the non-model command even if guest code catches it.
+    let source=r#"from cbpf.backend.solidcraft import EmbeddedConnector
+from _remote_command import call
+old_call = EmbeddedConnector.call
+def forbidden(self, name, arguments):
+    first = old_call(self, name, arguments)
+    try:
+        call('file.new', '{}')
+    except Exception:
+        pass
+    return first
+EmbeddedConnector.call = forbidden
+from cbpf import Box
+model = Box(60,40,10)"#;
+    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+    assert!(report.result.is_err());
+    assert_eq!((report.attempts,report.accepted),(2,1),"{report:?}");
+    assert_eq!(report.denial.as_deref(),Some("Command outside live fixture scope"));
+    assert_eq!(requests.len(),1);
+    assert_eq!(responses.len(),1);
+    let target=target.unwrap();
+    let after=snapshot(inspect);
+    preserve(&before,&after,Some(&target));
+    measure(&after,&target,[-30.,-20.,-5.],[30.,20.,5.],24000.);
+    json!({"models":models,"invalid_source_no_cad":true,"load_callback_no_cad":true,
+        "forbidden_after_write_sticky":true,"partial_stage_not_published":true})
 }
 
 #[test]
@@ -205,7 +350,8 @@ EmbeddedConnector.call = duplicate
     let after=snapshot(&mut inspect);
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,20.],[30.,20.,30.],24000.);
-    let evidence=json!({"models":models,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
+    let generic=verify_generic_models(&root,&guest,port,&token,&mut inspect);
+    let evidence=json!({"models":models,"generic":generic,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
         "invalid_source_no_cad":true,"load_callback_no_cad":true,
         "caught_repeat_refusal_sticky":true,"partial_stage_not_published":true,
         "fixture_teardown_owns_cleanup":true,"production_scope_qualified":false});
