@@ -139,6 +139,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I067 | [SolidCraft discovery diagnostics](0067-discovery-diagnostics.md) |
 
+| I068 | [Communication command names and actions](0068-communication-command-names.md) |
+
 | I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
 
 ## Evidence

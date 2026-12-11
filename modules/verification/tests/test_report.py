@@ -135,8 +135,9 @@ class ReportTests(unittest.TestCase):
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
-                       communication=[{"action_id":2,"request_id":i,"operation":name,"status":"Success","duration_ms":1.0}
-                                      for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),1)])
+                       communication=[{"action_id":1,"action":"Connect","request_id":1,"operation":"document.revision","status":"Success","duration_ms":1.0}]+[
+                           {"action_id":2,"action":"Run","request_id":i,"operation":name,"status":"Success","duration_ms":1.0}
+                           for i,name in enumerate(("solid.box","file.new","inspect.measure","document.activate"),2)])
             write("workbench-check.json", {"rendered_panels":7,"rendered_themes":3,"collapsed_rendered":True,"connection_problem_recorded":True,
                                                "clipboard_round_trip":True,"clipboard_external_seed":True,"clipboard_external_verified":True,
                                                "reference_verified":True,"reference_operation":"primitives3d.box",

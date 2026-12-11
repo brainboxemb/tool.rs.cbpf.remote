@@ -193,6 +193,8 @@ Write a report after every work session. A report records results, not intended 
 | [I072-01](I072-01.md) | Separate build implementation; early session end |
 | [I072-02](I072-02.md) | Both build tracks passed; DEV integration and session deviation |
 
+| [I073-01](I073-01.md) | Ordinary workflow recovery; discovery and Communication merged; project tests passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
