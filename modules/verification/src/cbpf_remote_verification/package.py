@@ -1,5 +1,6 @@
 """Check a Rust library independently of the application."""
 
+import os
 import subprocess
 
 from cbpf_remote_build.build import EVIDENCE, measured
@@ -14,7 +15,13 @@ def package_settings(package: str, *test_args: str) -> dict:
 
 
 def transport(ci: bool) -> None:
-    verify_package(package_settings("cbpf-remote-control"), ci, name="transport", source="crates/control")
+    settings = package_settings("cbpf-remote-control")
+    # I059 needs OS randomness for a one-use request correlation value.
+    # No modeling runtime, GUI or additional external package version.
+    settings["allowed_packages"] += ["getrandom", "cfg-if"]
+    if os.name != "nt":
+        settings["allowed_packages"].append("libc")
+    verify_package(settings, ci, name="transport", source="crates/control")
 
 
 def verify_package(settings: dict, ci: bool, *, name: str, source: str, env=None) -> None:
