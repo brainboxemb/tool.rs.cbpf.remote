@@ -236,8 +236,10 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
              "parameter_apply_verified","parameter_observation_verified","run_history_verified",
              "previous_documents_preserved","source_file_unchanged","new_tab_active","background_source_preserved"))
          and len(project_documents) == 3 and len({doc.get("document_id") for doc in project_documents}) == 3
-         and [doc.get("independent_measurement", {}).get("bodies", [{}])[0].get("volume_mm3") for doc in project_documents]
-             == [56980,70520,68000]
+         and all(len(bodies) == 1 and isinstance(bodies[0].get("volume_mm3"), (int, float))
+                 and abs(bodies[0]["volume_mm3"] - volume) <= .001
+                 for bodies, volume in zip((doc.get("independent_measurement", {}).get("bodies", [])
+                                           for doc in project_documents), (56980,70520,68000), strict=True))
          and len(set(project_fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", project_fingerprints[0]) is not None
          and project_fingerprints[0] == project_apply.get("design", {}).get("project_import_fingerprint"),
          "gui-project-parameter-check.json", "control")
