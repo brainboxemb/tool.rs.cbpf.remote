@@ -118,6 +118,27 @@ impl Connection {
         self.exchange("engine.execute", request, timeout)
     }
 
+    /// Send an admitted CAD command to the host-owned document with no folder grants.
+    ///
+    /// The backend includes its own recovery directory. This transport mechanism
+    /// does not authorize command effects or establish document ownership.
+    pub fn execute_scoped_request(&mut self, command: &str, params: Value, document: &str,
+                                  timeout: Duration) -> Result<Value, ExchangeFailure> {
+        if !self.is_safe_identifier(document) {
+            return Err(ExchangeFailure::before(invalid("Invalid scoped document identity")));
+        }
+        let args = params.as_object()
+            .ok_or_else(|| ExchangeFailure::before(invalid("Scoped CAD arguments must be an object")))?;
+        if ["document", "document_id", "allow_paths", "design_folders", "allow_open_design"]
+            .iter().any(|key| args.contains_key(*key)) {
+            return Err(ExchangeFailure::before(invalid("Scoped CAD arguments contain an authority field")));
+        }
+        self.exchange("engine.execute", json!({
+            "command": command, "params": params, "document": document,
+            "allow_paths": [], "design_folders": [], "allow_open_design": false
+        }), timeout)
+    }
+
     /// Close the connection without sending another request.
     pub fn close(&mut self) {
         self.stream.take();
