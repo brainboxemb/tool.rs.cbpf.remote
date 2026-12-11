@@ -78,7 +78,7 @@ impl View {
             WorkbenchCommand::Communication => {
                 let trace=client.trace().snapshot().ok_or("Communication snapshot busy")?;
                 return Ok(json!({"omitted":trace.omitted,"exchanges":trace.rows.iter().map(|row|json!({
-                    "action_id":row.action_id,"request_id":row.request_id,"operation":row.operation,
+                    "action_id":row.action_id,"action":row.action.label(),"request_id":row.request_id,"operation":row.operation,
                     "status":row.status.label(),"duration_ms":row.elapsed.as_secs_f64()*1000.0
                 })).collect::<Vec<_>>()}));
             }
