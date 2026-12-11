@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/176-i062-generic-wasm-transport
+branch: issue/167-i058-generic-live-cad
 modules: all
 tasks: [build, test, cbpf-source, control]
 platforms: [linux, windows]
