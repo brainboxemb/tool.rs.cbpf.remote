@@ -12,7 +12,7 @@ pub struct ModelInput {
 
 pub enum ModelSource {
     File(PathBuf),
-    Text { filename: String, text: String },
+    Captured(crate::document::RunSource),
 }
 
 pub fn read_source_file(path: &Path) -> Result<String, String> {
@@ -44,7 +44,13 @@ impl ModelSource {
                 let filename = path.to_str().ok_or("Model filename must be UTF-8")?.to_owned();
                 Ok((filename, read_source_file(&path)?))
             }
-            Self::Text { filename, text } => {
+            Self::Captured(capture) => {
+                // Transitional native path only. The final common WASM path must
+                // also handle unknown origin without interpreting it as trusted.
+                if capture.is_agent_origin() {
+                    return Err("Agent-authored source requires isolated WASM execution; no native fallback. No CAD document was created.".into());
+                }
+                let (filename, text) = capture.into_execution_text();
                 validate_source(&text)?;
                 Ok((filename, text))
             }
