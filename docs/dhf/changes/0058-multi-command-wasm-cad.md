@@ -16,10 +16,14 @@ The previous issue proposed an exact expected sequence handler. I062 now provide
 - Parameter box: five user parameters 60/3/54/10/2, one closed 30,780 mm³ solid, bounds [-27,-28.5,-5] to [27,28.5,5].
 - Sketch plate: no solid bodies; named Plate sketch with three profiles.
 - Independent bodies: two closed bodies 24,000 and 3,000 mm³ with independent expected bounds.
-- Check command sequence after completion (6, 5 and 2 callbacks), compare actual returned body names, source bytes, exact pre-existing document inventory, revisions, geometry and original active tab. The Python reference client independently checks measurement, parameter and sketch observations.
+- Check command sequence after completion (6, 6 and 2 callbacks), compare actual returned body names, source bytes, exact pre-existing document inventory, revisions, geometry and original active tab. The Python reference client independently checks measurement, parameter and sketch observations.
 - Invalid source, premature command and a forbidden command after a real write are refused; even if Python catches refusal, Run fails and never publishes. Partial stages remain in the disposable desktop; no cleanup or rollback claim.
 - Keep existing I054 tests, no new dependency, task or workflow; exact guest digest, both platforms. No production authorization or external agent launch.
 
+## Qualification correction
+
+Initial Linux run 48774862778 observed six sketch callbacks, not five. The pinned CBPF sketch executor independently calls sketch.inspect after finish when actual rectangle creation returns auxiliary construction curves; the synthetic connector fixture omits those response fields. Admit this reviewed document-local read in the fixture; verify its returned sketch identity and actual profiles. This is not a relaxation of the geometry or scope checks. Retain the five original expected modeling commands and append the real inspection to the post-run observation.
+
 ## Status
 
-Implementation and qualification pending.
+Corrected live candidate qualification pending.
