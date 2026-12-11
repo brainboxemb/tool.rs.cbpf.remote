@@ -2,4 +2,4 @@ schema: 1
 branch: issue/195-i068-communication
 modules: all
 tasks: [build, test, transport, gui, control]
-platforms: [linux, windows]
+platforms: [linux]
