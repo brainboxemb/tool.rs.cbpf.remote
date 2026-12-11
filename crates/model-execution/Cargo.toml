@@ -25,8 +25,13 @@ windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Securit
 
 [features]
 wasm-validation = ["dep:wasmtime", "dep:getrandom"]
+wasm-execution-probe = ["wasm-validation"]
 embedded-python = ["rustpython-pylib/freeze-stdlib", "dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
 
 [[test]]
 name = "wasm_validation"
 required-features = ["wasm-validation"]
+
+[[test]]
+name = "wasm_execution_probe"
+required-features = ["wasm-execution-probe"]

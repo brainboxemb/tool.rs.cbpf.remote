@@ -43,7 +43,7 @@ COPY crates/model-guest/Cargo.toml crates/model-guest/Cargo.toml
 RUN mkdir -p src crates/control/src crates/model-execution/src crates/model-guest/src crates/model-execution/tests \
     && printf 'fn main() {}\n' > src/main.rs \
     && touch crates/control/src/lib.rs crates/model-execution/src/lib.rs crates/model-guest/src/lib.rs \
-    && touch crates/model-execution/tests/wasm_validation.rs \
+    && touch crates/model-execution/tests/wasm_validation.rs crates/model-execution/tests/wasm_execution_probe.rs \
     && cargo build --locked \
     && cargo test --locked --no-run \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \

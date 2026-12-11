@@ -119,7 +119,7 @@ def product_scope(path):
             return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
         tasks = {"execution"}
         if test:
-            actual_source = path.endswith(("/cbpf_source.rs", "/wasm_validation.rs"))
+            actual_source = path.endswith(("/cbpf_source.rs", "/wasm_validation.rs", "/wasm_execution_probe.rs"))
             if actual_source or "/fixtures/" in path:
                 tasks.add("cbpf-source")
             return tasks, both or actual_source

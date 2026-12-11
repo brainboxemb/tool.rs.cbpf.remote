@@ -1,0 +1,109 @@
+//! Actual pinned CBPF backend with one test-only command import.
+use cbpf_remote_model_execution::wasm::{ExecutionProbe,Validator};
+use serde_json::{Value,json};
+use std::path::PathBuf;
+
+#[test]
+#[ignore="Requires the actual execution-test WASM guest and pinned CBPF"]
+fn actual_cbpf_backend_command(){
+    let root=PathBuf::from(std::env::var_os("CBPF_TEST_SOURCE").unwrap());
+    let guest=std::fs::read(std::env::var_os("CBPF_WASM_EXECUTION_GUEST").unwrap()).unwrap();
+    // Never let the callback-enabled guest enter the zero-import validator.
+    assert!(Validator::new(&guest).is_err_and(|e|e.contains("imports are forbidden")));
+    let mut probe=ExecutionProbe::new(&guest).unwrap();
+    let example=root.join("examples/absolute_box");
+    let source=std::fs::read_to_string(example.join("model.py")).unwrap();
+    let fixture:Value=serde_json::from_slice(
+        &std::fs::read(example.join("connector-fixture.json")).unwrap()).unwrap();
+    let native=fixture.as_array().unwrap().iter().find(|row|
+        row["request"]["params"]["name"]=="execute").unwrap();
+    let expected=native["request"]["params"]["arguments"].clone();
+    let response:Value=serde_json::from_str(
+        native["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+
+    let first=probe.execute(&source,expected.clone(),response.clone(),false);
+    assert_eq!((first.attempts,first.accepted),(1,1),"{first:?}");
+    assert!(first.denial.is_none());
+    let result=first.result.unwrap();
+    assert_eq!(result.value["backend"],"solidcraft");
+    assert_eq!(result.value["bodies"],response["created_bodies"]);
+    assert_eq!(result.value["bodies"],json!(["FixtureBody"]));
+
+    let invalid=probe.execute("model = (",expected.clone(),response.clone(),false);
+    assert!(invalid.result.is_err());
+    assert_eq!((invalid.attempts,invalid.accepted),(0,0));
+    assert!(invalid.denial.is_none());
+
+    let premature=format!(
+        "from _remote_command import call\ntry:\n    call('solid.box', '{{}}')\nexcept RuntimeError:\n    pass\n{source}");
+    let early=probe.execute(&premature,expected.clone(),response.clone(),false);
+    assert!(early.result.is_err());
+    assert!(early.attempts>=1&&early.accepted==0,"{early:?}");
+    assert_eq!(early.denial.as_deref(),Some("Callback refused during model load"));
+
+    let wrong=probe.execute(&source,json!({"command":"not.the.fixture","params":{}}),
+        response.clone(),false);
+    assert!(wrong.result.is_err());
+    assert_eq!((wrong.attempts,wrong.accepted),(1,0));
+    assert_eq!(wrong.denial.as_deref(),Some("Unexpected fixture command"));
+
+    let oversized=probe.execute(&source,expected.clone(),json!({"padding":"x".repeat(65536)}),false);
+    assert!(oversized.result.is_err());
+    assert_eq!((oversized.attempts,oversized.accepted),(1,0));
+    assert_eq!(oversized.denial.as_deref(),Some("Fixture response exceeds callback buffer"));
+
+    let refused=probe.execute(&source,expected.clone(),response.clone(),true);
+    assert!(refused.result.is_err());
+    assert_eq!((refused.attempts,refused.accepted),(1,0));
+    assert_eq!(refused.denial.as_deref(),Some("Synthetic host refusal"));
+
+    // Even when guest Python catches the second refusal and returns the first
+    // valid result, the host must not report a successful execution.
+    let duplicate=format!(r#"from cbpf.backend.solidcraft import EmbeddedConnector
+old_call = EmbeddedConnector.call
+def duplicate(self, name, arguments):
+    first = old_call(self, name, arguments)
+    try:
+        old_call(self, name, arguments)
+    except Exception:
+        pass
+    return first
+EmbeddedConnector.call = duplicate
+{source}"#);
+    let repeated=probe.execute(&duplicate,expected.clone(),response.clone(),false);
+    assert!(repeated.result.is_err());
+    assert_eq!((repeated.attempts,repeated.accepted),(2,1),"{repeated:?}");
+    assert_eq!(repeated.denial.as_deref(),Some("Unexpected repeated fixture command"));
+
+    let recovery=probe.execute(&source,expected,response.clone(),false);
+    assert_eq!((recovery.attempts,recovery.accepted),(1,1),"{recovery:?}");
+    assert!(recovery.denial.is_none());
+    let recovered=recovery.result.unwrap();
+    assert_eq!(result.value,recovered.value);
+
+    let evidence=json!({
+        "guest_bytes":guest.len(),"imports":["remote.command"],"synthetic":true,
+        "request":first.observed,"response":response,"result":result.value,
+        "first_ms":result.elapsed.as_secs_f64()*1000.0,
+        "memory_bytes":result.memory_bytes,"fuel_used":result.fuel_used,
+        "invalid_source_no_dispatch":true,"load_callback_refused":true,
+        "unexpected_command_refused":true,"synthetic_refusal":true,"oversize_reply_refused":true,
+        "caught_repeat_refusal_sticky":true,"recovery":recovered.value,
+        "recovery_ms":recovered.elapsed.as_secs_f64()*1000.0,
+    });
+    println!("I053_WASM_COMMAND_PROBE {evidence}");
+    if let Some(path)=std::env::var_os("CBPF_TEST_EVIDENCE"){
+        std::fs::write(PathBuf::from(path).join("wasm-execution-probe.json"),evidence.to_string()).unwrap();
+    }
+}
+
+#[test]
+fn rejects_missing_or_wrong_import(){
+    let empty=[0,97,115,109,1,0,0,0];
+    assert!(ExecutionProbe::new(&empty).is_err_and(|e|e.contains("exactly remote.command")));
+    let wrong=[0,97,115,109,1,0,0,0,1,4,1,96,0,0,2,9,1,3,b'e',b'n',b'v',1,b'x',0,0];
+    assert!(ExecutionProbe::new(&wrong).is_err_and(|e|e.contains("exactly remote.command")));
+    let wrong_signature=[0,97,115,109,1,0,0,0,1,4,1,96,0,0,2,18,1,6,
+        b'r',b'e',b'm',b'o',b't',b'e',7,b'c',b'o',b'm',b'm',b'a',b'n',b'd',0,0];
+    assert!(ExecutionProbe::new(&wrong_signature).is_err_and(|e|e.contains("signature")));
+}
