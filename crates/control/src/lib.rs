@@ -203,6 +203,12 @@ impl Connection {
         if response["id"].as_u64() != Some(id) {
             return Err(ExchangeFailure::after(invalid("Unexpected control reply ID")));
         }
+        // A server-side wait timeout can leave the dispatched request running.
+        // Do not turn a potentially late mutation into a definitive refusal.
+        if response["running"] == true {
+            return Err(ExchangeFailure::after(io::Error::new(io::ErrorKind::TimedOut,
+                "SolidCraft request still running; delivery outcome uncertain")));
+        }
         if response["ok"] == false {
             let reason = if self.authenticated {
                 let text = response["error"].as_str().unwrap_or("No error reason supplied");
