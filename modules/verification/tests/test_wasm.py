@@ -86,7 +86,7 @@ class WasmFixtureTests(unittest.TestCase):
                     "generic": {"models": {name: {"requests": [{}] * count,
                         "source_file_unchanged": True, "active_document_preserved": True,
                         "previous_revisions_and_geometry_preserved": True, "unsaved_stage": True}
-                        for name, count in (("parameter_box", 6), ("sketch_plate", 5), ("independent_bodies", 2))},
+                        for name, count in (("parameter_box", 6), ("sketch_plate", 6), ("independent_bodies", 2))},
                         "invalid_source_no_cad": True, "load_callback_no_cad": True,
                         "forbidden_after_write_sticky": True, "partial_stage_not_published": True}}
 
