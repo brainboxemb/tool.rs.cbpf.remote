@@ -143,6 +143,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
 
+| I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
