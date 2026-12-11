@@ -8,9 +8,18 @@ use wasmtime::{Caller,Extern};
 const REQUEST_LIMIT:usize=128*1024;
 const REPLY_LIMIT:usize=64*1024;
 
+#[cfg(feature="wasm-cad-fixture")]
+type LiveFixture=Box<dyn FnOnce(&str,Value,Duration)->Result<Value,String>+Send>;
+
+enum Reply {
+    Synthetic(Value),
+    #[cfg(feature="wasm-cad-fixture")]
+    Live(Option<LiveFixture>),
+}
+
 pub(super) struct State{
     expected:Value,
-    response:Value,
+    response:Reply,
     deadline:Instant,
     refuse:bool,
     attempts:usize,
@@ -46,6 +55,18 @@ impl ExecutionProbe{
     /// The only handler is a fixed response for one expected fixture command.
     /// No arbitrary callback, socket, document or other authority is accepted.
     pub fn execute(&mut self,source:&str,expected:Value,response:Value,refuse:bool)->ProbeObservation{
+        self.run(source,expected,Reply::Synthetic(response),refuse)
+    }
+
+    /// The disposable CAD verification desktop only. No product feature enables
+    /// this handler. It is called at most once and only after exact fixture matching.
+    #[cfg(feature="wasm-cad-fixture")]
+    pub fn execute_with_fixture(&mut self,source:&str,expected:Value,
+        handler:impl FnOnce(&str,Value,Duration)->Result<Value,String>+Send+'static)->ProbeObservation{
+        self.run(source,expected,Reply::Live(Some(Box::new(handler))),false)
+    }
+
+    fn run(&mut self,source:&str,expected:Value,response:Reply,refuse:bool)->ProbeObservation{
         let state=Arc::new(Mutex::new(State{
             expected,response,deadline:Instant::now()+DEADLINE,refuse,
             attempts:0,accepted:0,denial:None,observed:None,
@@ -130,8 +151,20 @@ pub(super) fn dispatch(mut caller:Caller<'_,StoreState>,offset:i32,length:i32,
         state.observed=Some(observed.clone());
         if !equal(&observed,&state.expected){return Err("Unexpected fixture command".into());}
         if state.refuse{return Err("Synthetic host refusal".into());}
-        if !state.response.is_object(){return Err("Invalid fixture response".into());}
-        let bytes=serde_json::to_vec(&state.response).map_err(|error|error.to_string())?;
+        #[cfg(feature="wasm-cad-fixture")]
+        let deadline=state.deadline;
+        let response=match &mut state.response{
+            Reply::Synthetic(response)=>response.clone(),
+            #[cfg(feature="wasm-cad-fixture")]
+            Reply::Live(handler)=>{
+                let handler=handler.take().ok_or("Live fixture already used")?;
+                let left=deadline.saturating_duration_since(Instant::now());
+                if left.is_zero(){return Err("Host callback deadline expired".into());}
+                handler(command,observed["params"].clone(),left)?
+            }
+        };
+        if !response.is_object(){return Err("Invalid fixture response".into());}
+        let bytes=serde_json::to_vec(&response).map_err(|error|error.to_string())?;
         if bytes.is_empty()||bytes.len()>output.len(){
             return Err("Fixture response exceeds callback buffer".into());
         }

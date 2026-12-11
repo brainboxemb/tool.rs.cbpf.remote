@@ -148,6 +148,10 @@ Write a report after every work session. A report records results, not intended 
 | [I053-01](I053-01.md) | Actual synthetic WASM command probe qualified; DEV merge, permanent checks pending |
 | [I053-02](I053-02.md) | Permanent DEV and independent image qualification passed |
 
+| [I054-01](I054-01.md) | Fixed live CAD fixture implementation; initial qualification |
+| [I054-02](I054-02.md) | Linux live CAD passed; Windows compile timeout; isolated test build correction |
+| [I054-03](I054-03.md) | Standalone fixture passed both platforms; adopt scoped transport and reconcile |
+
 | [I055-01](I055-01.md) | Initial Linux and Windows scope verification passed; DEV reconciliation pending |
 
 | [I056-01](I056-01.md) | PR Linux/Windows and required permanent DEV scope passed |

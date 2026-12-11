@@ -69,3 +69,60 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if (evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Missing or mismatched WASM command probe evidence")
+
+
+REAL_CAD_TEST = "actual_wasm_cad_fixture"
+REAL_CAD_COMMAND = ["cargo", "test", "--locked", "-p", "cbpf-remote-model-execution",
+                    "--features", "wasm-cad-fixture", "--test", "wasm_cad"]
+
+
+def verified_execution_guest(source: Path) -> Path:
+    identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
+    evidence = json.loads((EVIDENCE / "wasm-execution-probe.json").read_text(encoding="utf-8"))
+    guest = (target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm").resolve()
+    revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    with guest.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if (identity.get("sha256") != digest or identity.get("cbpf_revision") != revision
+            or identity.get("features") != ["execution-test"] or identity.get("bytes") != guest.stat().st_size
+            or evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
+            or evidence.get("guest_bytes") != identity["bytes"]):
+        raise ValueError("Current execution guest identity or probe evidence mismatch")
+    return guest
+
+
+def prepare_real_cad_fixture(source: Path) -> bool:
+    (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
+    if not (EVIDENCE / "wasm-execution-probe.json").is_file():
+        # The independent source task may have failed; retain native CAD checks.
+        print("WASM real CAD fixture blocked: current execution probe evidence absent", flush=True)
+        (EVIDENCE / "wasm-real-cad.json").write_text(json.dumps({
+            "status": "blocked", "reason": "execution probe evidence absent"}) + "\n", encoding="utf-8")
+        return False
+    verified_execution_guest(source)
+    cargo_command("WASM live CAD fixture build", [*REAL_CAD_COMMAND, "--no-run"], "wasm-real-cad-build")
+    return True
+
+
+def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
+    guest = verified_execution_guest(source)
+    identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
+    env = dict(os.environ, CBPF_WASM_EXECUTION_GUEST=str(guest), CBPF_TEST_SOURCE=str(source),
+               CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve()), CBPF_WASM_CAD_PORT=str(port),
+               CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
+    (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
+    cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
+                  "wasm-real-cad", env=env, timeout=90)
+    evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
+    if (evidence.get("real_solidcraft") is not True
+            or evidence.get("explicit_empty_folder_scope") is not True
+            or evidence.get("guest_bytes") != guest.stat().st_size
+            or set(evidence.get("models", {})) != {"absolute_box", "cylinder_z", "plate"}):
+        raise ValueError("Missing or mismatched live CAD fixture evidence")
+    if verified_execution_guest(source) != guest:
+        raise ValueError("Execution guest path changed during the live CAD fixture")
+    current = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
+    if current != identity:
+        raise ValueError("Execution guest identity changed during the live CAD fixture")
+    evidence["guest_sha256"] = identity["sha256"]
+    return evidence

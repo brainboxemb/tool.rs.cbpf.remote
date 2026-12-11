@@ -106,9 +106,13 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I053 | [CBPF backend commands from WASM](0053-wasm-backend-command.md) |
 
+| I054 | [Actual SolidCraft geometry from WASM](0054-wasm-real-cad.md) |
+
 | I055 | [SolidCraft backend scope verification](0055-solidcraft-scope.md) |
 
 | I056 | [Uncertain control delivery](0056-uncertain-control-delivery.md) |
+
+| I057 | [Host-owned document scope in control transport](0057-scoped-control-request.md) |
 
 ## Evidence
 
