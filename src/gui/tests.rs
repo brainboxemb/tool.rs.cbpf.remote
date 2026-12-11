@@ -42,3 +42,45 @@ fn model_run_is_unavailable_without_connection() {
     worker.shutdown().unwrap();
 }
 
+
+#[test]
+fn shared_workbench_dispatch_reports_actual_submission_and_refuses_busy_or_invalid_calls() {
+    use serde_json::json;
+    use std::time::Duration;
+    let (mut client, worker)=crate::connection::Worker::start().unwrap();
+    let mut view=View::default();
+    view.editor.set_text("from cbpf import Box\nmodel = Box(1,2,3)".into());
+    let args=json!({});
+    assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
+        json!({"state":"disconnected","pending_action_id":null}));
+    for name in ["model.run","parameters.apply","connection.check","connection.disconnect","engine.execute"] {
+        assert!(view.dispatch_workbench(&mut client,name,&args).is_err(),"{name}");
+        assert!(!client.pending());
+    }
+    assert!(view.dispatch_workbench(&mut client,"connection.status",&json!({"extra":true})).is_err());
+
+    // A directory is not a token file. This exercises the real worker's
+    // submission and failure path without making an external connection.
+    view.manual_connection=true;
+    view.port="1".into();
+    let directory=tempfile::tempdir().unwrap();
+    view.token_file=directory.path().to_str().unwrap().into();
+    let reply=view.dispatch_workbench(&mut client,"connection.connect",&args).unwrap();
+    let id=reply["action_id"].as_u64().unwrap();
+    assert_eq!(reply["status"],"submitted");
+    assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
+        json!({"state":"connecting","pending_action_id":id}));
+    assert!(view.dispatch_workbench(&mut client,"connection.connect",&args).is_err());
+    let event=client.wait(Duration::from_secs(5)).unwrap();
+    assert_eq!(event.id,id);
+    view.apply(event);
+    assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
+        json!({"state":"failed","pending_action_id":null}));
+    assert!(view.message.contains("regular file"));
+    let disconnect=view.dispatch_workbench(&mut client,"connection.disconnect",&args).unwrap();
+    let event=client.wait(Duration::from_secs(5)).unwrap();
+    assert_eq!(disconnect["action_id"].as_u64(),Some(event.id));
+    view.apply(event);
+    assert_eq!(client.state(),State::Disconnected);
+    worker.shutdown().unwrap();
+}

@@ -2,7 +2,8 @@
 
 use super::{view::{View, WorkspaceDialog}, diagnostics::Tab, explorer::Action as ExplorerAction};
 use std::path::PathBuf;
-use crate::connection::{Client, Command, State};
+use crate::connection::{Client, State};
+use super::commands::WorkbenchCommand;
 use crate::model_run::{ModelInput, ModelSource};
 use eframe::egui;
 use serde_json::json;
@@ -131,10 +132,10 @@ impl Smoke {
             Kind::Connection => {
                 let prior = self.phase;
                 match self.phase {
-                    0 => { view.connect(client); self.phase = 1; }
+                    0 => { let _=view.dispatch_workbench(client,WorkbenchCommand::Connect.id(),&json!({})); self.phase = 1; }
                     1 if client.state() == State::Failed && !view.message.is_empty() => {
                         if view.dock.problem_count() == 0 || !view.dock.problem_text().contains("Connect") { return; }
-                        view.submit(client, Command::Disconnect);
+                        let _=view.dispatch_workbench(client,WorkbenchCommand::Disconnect.id(),&json!({}));
                         self.phase = 2;
                     }
                     2 if client.state() == State::Disconnected => { view.dock.select(Tab::Communication); view.set_dark(ctx, true); self.phase = 3; }
@@ -353,9 +354,9 @@ impl Smoke {
                     return;
                 }
                 match self.phase {
-                    0 => { view.connect(client); self.phase = 1; }
+                    0 => { let _=view.dispatch_workbench(client,WorkbenchCommand::Connect.id(),&json!({})); self.phase = 1; }
                     1 if client.state() == State::Connected => {
-                        view.run_model(client);
+                        let _=view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({}));
                         self.phase = 2;
                     }
                     2 if self.parameter_model && client.state() == State::Connected && view.model_result.is_some() => {
@@ -376,14 +377,14 @@ impl Smoke {
                         let snapshot = view.model_result.as_ref().unwrap().parameters.as_ref().unwrap();
                         if view.parameter_draft.dirty() || view.parameter_draft.set(snapshot, "width_mm", 90.0).is_err()
                             || view.parameter_draft.set(snapshot, "wall_mm", 4.0).is_err() { return; }
-                        if view.apply_parameters(client) { self.phase = 5; }
+                        if view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({})).is_ok() { self.phase = 5; }
                     }
                     5 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
                         let result = view.model_result.as_ref().unwrap();
                         self.parameter_documents.push(parameter_document(result));
                         let snapshot = result.parameters.as_ref().unwrap();
                         if view.parameter_draft.dirty() || view.parameter_draft.set(snapshot, "wall_mm", 5.0).is_err() { return; }
-                        if view.apply_parameters(client) { self.phase = 6; }
+                        if view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({})).is_ok() { self.phase = 6; }
                     }
                     6 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
                         self.parameter_documents.push(parameter_document(view.model_result.as_ref().unwrap()));
