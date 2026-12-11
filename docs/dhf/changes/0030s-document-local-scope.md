@@ -22,3 +22,7 @@ Use the existing pinned guest and the disposable live CAD fixture. Add the pinne
 ## Acceptance and integration
 
 The actual pinned WASM guest must execute the three models. Record requests and actual independent observations in live CAD evidence and require the new evidence in the verifier. The existing real-CAD fixture budget is provisionally raised from 120 to 180 seconds and its outer Linux budget from 300 to 420 seconds for the added cases; these are finite test ceilings, not performance targets. No checks removed. These fixture tests do not qualify the production command grant. After I045b qualification, reconcile the narrow production scope correction and run the same representative source through ordinary Run on both platforms. Keep agent-origin execution disabled. No new dependencies, runtime, geometry translation or per-model product dispatch.
+
+## Windows qualification ceiling
+
+Linux job 150072430671 passed the actual fixture. Windows job 150072430482 passed the Rust application, transport and execution package tests but reached the 20-minute job limit at 15:30:48 UTC before completing the expanded fixture. Reuse the measured I020b Windows-only job ceiling of 35 minutes, already demonstrated by I045b Windows job 150063804273. No test, fixture assertion or product deadline changes in this retry. Both platforms must pass the exact revision.
