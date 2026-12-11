@@ -15,7 +15,7 @@ pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot,proposals:&Proposals,edit
         .stick_to_bottom(true).show(ui,|ui|{
             ui.spacing_mut().item_spacing.y=9.0;
             if snapshot.turns.is_empty(){
-                ui.label(egui::RichText::new("Send a message to the selected agent.").size(15.0).weak());
+                ui.label(egui::RichText::new("Ask about your ForgeScript model. Document tools and isolated Run are not available in this preview.").size(15.0).weak());
             }
             for (index,turn) in snapshot.turns.iter().enumerate(){
                 ui.push_id(turn.id,|ui|{
@@ -52,8 +52,9 @@ pub(super) fn show(ui:&mut egui::Ui,snapshot:&Snapshot,proposals:&Proposals,edit
                     if !tools.is_empty(){
                         let completed=tools.iter().filter(|(_,s)|**s==ToolStatus::Completed).count();
                         let failed=tools.iter().filter(|(_,s)|**s==ToolStatus::Failed).count();
-                        egui::CollapsingHeader::new(format!("Activity · {completed}/{} complete · {failed} failed",tools.len()))
+                        egui::CollapsingHeader::new(format!("Agent activity · {completed}/{} reported complete · {failed} failed",tools.len()))
                             .id_salt("activities").default_open(false).show(ui,|ui|{
+                                ui.small("Reported by the external agent; not verified Remote actions or CAD measurements.");
                                 for (title,status) in tools{
                                     let label=format!("{status:?} · {}",if title.is_empty(){"Tool activity"}else{title});
                                     let text=egui::RichText::new(label).size(13.0);
