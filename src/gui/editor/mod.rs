@@ -199,6 +199,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn background_agent_update_undo_preserves_tab_and_file(){
+        let ctx=egui::Context::default();
+        let dir=tempfile::tempdir().unwrap();
+        let path=dir.path().join("original.py");
+        std::fs::write(&path,"model = 1").unwrap();
+        let mut editor=Editor::default();
+        editor.open_path(path.to_str().unwrap()).unwrap();
+        let id=editor.active_id();
+        let revision=editor.tabs().iter().find(|t|t.id()==id).unwrap().revision();
+        editor.new_buffer().unwrap();
+        let other=editor.active_id();
+        editor.set_text("unrelated".into());
+        assert!(editor.update_agent_model_with_history(&ctx,id,revision,"model = 2").is_ok());
+        assert!(editor.update_agent_model_with_history(&ctx,id,revision,"model = 3").is_err());
+        assert_eq!(editor.active_id(),other);
+        assert_eq!(editor.text(),"unrelated");
+        editor.select(id).unwrap();
+        assert_eq!(editor.text(),"model = 2");
+        assert!(editor.capture_source().is_agent_origin());
+        assert!(editor.history_available(&ctx,false));
+        editor.history_action(&ctx,false);
+        assert_eq!(editor.text(),"model = 1");
+        assert!(editor.capture_source().is_agent_origin());
+        assert!(editor.history_available(&ctx,true));
+        editor.history_action(&ctx,true);
+        assert_eq!(editor.text(),"model = 2");
+        assert_eq!(std::fs::read_to_string(path).unwrap(),"model = 1");
+        assert!(editor.contains_dirty_source("unrelated"));
+    }
+
+    #[test]
     fn exact_replacement_uses_existing_editor_undo_and_preserves_saved_file() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("model.py");
