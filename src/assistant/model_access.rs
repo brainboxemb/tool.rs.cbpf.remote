@@ -1,7 +1,7 @@
 //! Scoped model authoring adapted from Forge CAD Remote src/model_access.rs (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
 // The existing Editor is the sole source owner. No file or CAD handles.
-use crate::{document::{Editor, Tab}, reference::{Catalog, authoring}};
+use crate::{document::{Editor, Tab, validation::{self, ValidationService}}, reference::{Catalog, authoring}};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -45,11 +45,18 @@ impl ModelGrant {
                 json!({"model_id":id}), json!(["model_id"])),
             spec("model_update", "Replace source at the expected revision. No save or execution.",
                 json!({"model_id":id,"revision":revision,"source":source}), json!(["model_id","revision","source"])),
+            spec("model_validate", "Validate the exact current revision in isolated CBPF. Poll the same revision until valid, invalid or unavailable. Never executes CAD.",
+                json!({"model_id":id,"revision":revision}), json!(["model_id","revision"])),
         ]);
         Ok(list)
     }
 
     pub(crate) fn call(&mut self, name: &str, args: &Value, editor: &mut Editor, blocked: bool) -> Result<Value, String> {
+        self.call_with_validation(name,args,editor,blocked,None)
+    }
+
+    pub(crate) fn call_with_validation(&mut self, name:&str, args:&Value, editor:&mut Editor,
+        blocked:bool, service:Option<&mut ValidationService>)->Result<Value,String>{
         if self.revoked { return Err("Model grant revoked".into()); }
         if args.to_string().len() > MAX_MODEL_JSON { return Err("Model arguments exceed limit".into()); }
         let result = match name {
@@ -95,6 +102,18 @@ impl ModelGrant {
                 let source = text(args, "source")?;
                 editor.update_agent_model(id, revision, source)?;
                 summary(editor.tabs().iter().find(|tab| tab.id() == id).expect("just updated"))
+            }
+            "model_validate" => {
+                keys(args,&["model_id","revision"])?;
+                let tab=self.authorized(args,editor)?;
+                let id=tab.id();
+                let revision=args["revision"].as_u64().ok_or("Invalid revision")?;
+                if tab.revision()!=revision||revision==u64::MAX{return Err("Stale model revision".into());}
+                if blocked{return Err("Model validation temporarily unavailable".into());}
+                match service{
+                    Some(service)=>service.request(editor,id,revision)?,
+                    None=>validation::unavailable(id,revision),
+                }
             }
             _ => return Err("Unknown model tool".into()),
         };
@@ -152,7 +171,7 @@ mod tests {
         let mut grant = ModelGrant::new(&editor);
         let tools = grant.catalogue().unwrap();
         let names = tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>();
-        assert_eq!(names, ["api_index","api_lookup","model_list","model_create","model_read","model_update"]);
+        assert_eq!(names, ["api_index","api_lookup","model_list","model_create","model_read","model_update","model_validate"]);
         let list = grant.call("model_list", &json!({}), &mut editor, false).unwrap();
         assert_eq!(list["models"].as_array().unwrap().len(), 1);
         assert_eq!(list["models"][0]["model_id"], format!("model-{shared}"));
@@ -217,7 +236,7 @@ mod tests {
         assert!(grant.call("model_validate", &json!({}), &mut editor, false).is_err());
         grant.revoke();
         assert!(grant.catalogue().is_err());
-        for tool in ["model_list","model_create","model_read","model_update","api_index","api_lookup"] {
+        for tool in ["model_list","model_create","model_read","model_update","model_validate","api_index","api_lookup"] {
             assert!(grant.call(tool, &json!({}), &mut editor, false).is_err());
         }
     }
@@ -248,6 +267,56 @@ mod tests {
         assert_eq!(editor.tab_count(), MAX_CREATED + 1);
         assert!(grant.call("model_create", &json!({"name":"x","source":"x","request_id":"over-limit"}), &mut editor, false).is_err());
         assert!(editor.matches_run(&before));
+    }
+
+    #[test]
+    fn former_model_validate_polls_exact_source_and_never_grants_run(){
+        use cbpf_remote_model_execution::ModelValidation;
+        use std::{sync::{Arc,atomic::{AtomicUsize,Ordering}},time::{Duration,Instant}};
+        let mut editor=Editor::default();
+        editor.set_text("private".into());
+        let private=editor.active_id();
+        editor.new_buffer().unwrap();
+        let mut grant=ModelGrant::new(&editor);
+        let created=create(&mut grant,&mut editor,"validation","bad model");
+        let id=created["model_id"].as_str().unwrap();
+        let args=json!({"model_id":id,"revision":created["revision"]});
+        assert_eq!(grant.call("model_validate",&args,&mut editor,false).unwrap()["status"],"unavailable");
+        let calls=Arc::new(AtomicUsize::new(0));
+        let worker_calls=calls.clone();
+        let mut service=ValidationService::spawn(move|source|{
+            worker_calls.fetch_add(1,Ordering::SeqCst);
+            if source=="bad model"{ModelValidation::Invalid("invalid model marker".into())}
+            else if source=="fixed model"{ModelValidation::Valid}
+            else{ModelValidation::Unavailable("unexpected source".into())}
+        }).unwrap();
+        let denied=json!({"model_id":format!("model-{private}"),"revision":1});
+        assert!(grant.call_with_validation("model_validate",&denied,&mut editor,false,Some(&mut service)).is_err());
+        assert!(grant.call_with_validation("model_validate",&args,&mut editor,true,Some(&mut service)).is_err());
+        let deadline=Instant::now()+Duration::from_secs(2);
+        let invalid=loop{
+            let reply=grant.call_with_validation("model_validate",&args,&mut editor,false,Some(&mut service)).unwrap();
+            if reply["status"]=="invalid"{break reply;}
+            assert!(matches!(reply["status"].as_str(),Some("pending"|"checking")));
+            assert!(Instant::now()<deadline);std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(invalid["diagnostics"][0]["message"],"invalid model marker");
+        assert_eq!(invalid["cad_executed"],false);
+        assert_eq!(calls.load(Ordering::SeqCst),1);
+        let updated=grant.call("model_update",&json!({"model_id":id,"revision":created["revision"],"source":"fixed model"}),&mut editor,false).unwrap();
+        assert!(grant.call_with_validation("model_validate",&args,&mut editor,false,Some(&mut service)).is_err());
+        let args=json!({"model_id":id,"revision":updated["revision"]});
+        let deadline=Instant::now()+Duration::from_secs(2);
+        loop{
+            let reply=grant.call_with_validation("model_validate",&args,&mut editor,false,Some(&mut service)).unwrap();
+            if reply["status"]=="valid"{assert_eq!(reply["cad_executed"],false);break;}
+            assert!(matches!(reply["status"].as_str(),Some("pending"|"checking")));
+            assert!(Instant::now()<deadline);std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst),2);
+        assert!(grant.call("model_run",&json!({}),&mut editor,false).is_err());
+        grant.revoke();
+        assert!(grant.call_with_validation("model_validate",&args,&mut editor,false,Some(&mut service)).is_err());
     }
 
     #[test]

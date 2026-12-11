@@ -1,5 +1,5 @@
 //! Actual isolated validation qualification against the exact pinned CBPF source.
-use cbpf_remote_model_execution::{wasm::Validator,MODEL_SOURCE_LIMIT};
+use cbpf_remote_model_execution::{wasm::Validator,MODEL_SOURCE_LIMIT,ModelValidation};
 use serde_json::{Value,json};
 use std::{path::PathBuf,net::TcpListener,time::{Instant,Duration,SystemTime,UNIX_EPOCH}};
 
@@ -42,9 +42,11 @@ fn actual_cbpf_guest_validation_and_capability_denial(){
     models.insert("plate".into(),observe(&plate));
     let invalid=validator.validate("from cbpf import Box\nmodel = Box(").unwrap_err();
     assert_eq!(invalid.progress,2);
+    assert!(invalid.model_error);
     assert!(invalid.message.contains("Syntax")||invalid.message.contains("SYNTAX"),"{}",invalid.message);
     let runtime=validator.validate("raise RuntimeError('I052 runtime marker')").unwrap_err();
     assert_eq!(runtime.progress,2,"{}",runtime.message);
+    assert!(runtime.model_error);
     assert!(runtime.message.contains("I052 runtime marker"),"{}",runtime.message);
     for invalid in ["", "model = None\0"] {
         assert_eq!(validator.validate(invalid).unwrap_err().progress,0);
@@ -135,13 +137,19 @@ model = Cylinder(d=40, h=5)
     let exhausted=validator.validate("from cbpf import Cylinder\nwhile True: pass\nmodel = Cylinder(d=40,h=5)").unwrap_err();
     assert_eq!(exhausted.progress,2,"{}",exhausted.message);
     assert!(matches!(exhausted.resource,Some("OutOfFuel"|"Interrupt")),"{}",exhausted.message);
+    assert!(!exhausted.model_error);
     assert!(start.elapsed()<Duration::from_secs(20));
     let recovery=validate(&mut validator,PLATE);
     assert!(equal(&recovery.ir,&plate.ir));
     for result in [&plate, &denied, &marker, &fresh, &recovery] {
         assert!(result.memory_bytes<=256*1024*1024);
     }
-    let evidence=json!({"imports":0,"guest_bytes":guest.len(),"compile_ms":compile_ms,
+    assert_eq!(validator.validate_model(PLATE),ModelValidation::Valid);
+    let invalid_feedback=validator.validate_model("from cbpf import Box\nmodel = Box(");
+    assert!(matches!(&invalid_feedback,ModelValidation::Invalid(message) if message.contains("Syntax")||message.contains("SYNTAX")));
+    let unavailable_feedback=validator.validate_model("");
+    assert!(matches!(&unavailable_feedback,ModelValidation::Unavailable(_)));
+    let evidence=json!({"model_validation_feedback":{"valid":true,"invalid":true,"unavailable":true,"cad_executed":false},"imports":0,"guest_bytes":guest.len(),"compile_ms":compile_ms,
         "models":models,"invalid_source":true,"runtime_error":true,"oversize_refused":true,
         "fresh_interpreter":true,"oversize_result_refused":true,"memory_limit_refused":true,
         "memory_failure":memory_failure.message,

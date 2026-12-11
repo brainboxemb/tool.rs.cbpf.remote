@@ -87,7 +87,9 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 | I060 | [Restore API index and lookup](dhf/changes/0060-assistant-reference.md) | Reuse the current catalog and old reference lookup behavior; test-only adapter, no new agent grant. |
 | I045 / I054 | Source admission and isolated CAD Run | Existing prerequisites for safe user-initiated Run of agent-authored source. |
 | I061 | [Restore scoped model authoring tools](dhf/changes/0061-model-authoring.md) | Reuse existing model tools and current document owner; no autonomous Run. |
-| Later | Restore model validation | Use I052 and exact source revisions. |
+| I062 | [Generic WASM command transport](dhf/changes/0062-generic-wasm-transport.md) | Reuse the existing host dispatch, without a model-specific sequence; ordinary user Run prerequisite. |
+| I063 | [Restore model validation](dhf/changes/0063-model-validation.md) | Use I052 and exact source revisions. |
+| I064 | [Restore negotiated authoring grant](dhf/changes/0064-authoring-grant.md) | Reuse the former API-first role and explicit HTTP MCP grant; no production launch. |
 | Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
 
 ### Sandbox migration priority
