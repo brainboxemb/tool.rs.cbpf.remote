@@ -14,11 +14,15 @@ struct Snapshot {
     documents:BTreeMap<String,(Value,Value)>,
 }
 
-fn command(client:&mut Connection,name:&str,params:Value,document:Option<&str>,deadline:Instant)
-    ->Result<Value,String>{
+fn remaining(deadline:Instant)->Result<Duration,String>{
     let left=deadline.saturating_duration_since(Instant::now()).min(Duration::from_secs(2));
     if left.is_zero(){return Err("Fixture command deadline expired before send".into());}
-    client.execute_request(name,params,document,left)
+    Ok(left)
+}
+
+fn command(client:&mut Connection,name:&str,params:Value,document:Option<&str>,deadline:Instant)
+    ->Result<Value,String>{
+    client.execute_request(name,params,document,remaining(deadline)?)
         .map_err(|error|format!("{name}: {:?}: {error}",error.state))
 }
 
@@ -95,7 +99,10 @@ fn run(probe:&mut ExecutionProbe,port:u16,token:&str,before:&Snapshot,source:&st
         command(&mut client,"document.activate",json!({"document_id":original}),None,deadline)?;
         let active=command(&mut client,"document.list",json!({}),None,deadline)?;
         if active["active_document_id"]!=original{return Err("Original tab was not restored".into());}
-        let result=command(&mut client,name,params,Some(&id),deadline)?;
+        // All guest-originated fixture requests use the host's explicit no-folder scope.
+        // Host lifecycle and independent observations are not guest capabilities.
+        let result=client.execute_scoped_request(name,params,&id,remaining(deadline)?)
+            .map_err(|error|format!("{name}: {:?}: {error}",error.state))?;
         *native_for_handler.lock().unwrap()=Some(result.clone());
         Ok(result)
     });
@@ -198,7 +205,7 @@ EmbeddedConnector.call = duplicate
     let after=snapshot(&mut inspect);
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,20.],[30.,20.,30.],24000.);
-    let evidence=json!({"models":models,"guest_bytes":guest.len(),"real_solidcraft":true,
+    let evidence=json!({"models":models,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
         "invalid_source_no_cad":true,"load_callback_no_cad":true,
         "caught_repeat_refusal_sticky":true,"partial_stage_not_published":true,
         "fixture_teardown_owns_cleanup":true,"production_scope_qualified":false});

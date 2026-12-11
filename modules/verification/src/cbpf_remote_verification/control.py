@@ -19,38 +19,9 @@ from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
 from .gui import prepare_assistant_fixture, verify_blocked_assistant
 from .linux_packages import install_packages
+from .reference import ReferenceRefused, reference_call
+from .scope import check_scope
 from .wasm import prepare_real_cad_fixture, real_cad_fixture
-
-
-class ReferenceRefused(ValueError):
-    """The desktop explicitly refused a request with the matching ID."""
-
-
-def reference_call(port: int, token: str, method: str, params: dict) -> dict:
-    # Independent verifier, not the product's transport deadline.
-    command = params.get("command", method)
-    request = {"id": 1, "method": method, "params": params, "token": token}
-    started = time.monotonic()
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
-            # The software-rendered desktop can be busy after a geometry write.
-            # Give the reference verifier a separate reply deadline; do not retry writes.
-            sock.settimeout(10)
-            sock.sendall(json.dumps(request).encode() + b"\n")
-            with sock.makefile("rb") as stream:
-                reply = json.loads(stream.readline(1024 * 1024))
-    except TimeoutError as error:
-        raise TimeoutError(f"Reference {command} timed out (connect 2 s, reply 10 s)") from error
-    if not isinstance(reply, dict) or reply.get("id") != 1:
-        raise ValueError(f"Invalid reference reply for {command}")
-    elapsed = time.monotonic() - started
-    if reply.get("ok") is False:
-        print(f"Reference {command}: refused in {elapsed:.3f} s", flush=True)
-        raise ReferenceRefused(f"Reference {command} refused")
-    if reply.get("ok") is not True or "result" not in reply:
-        raise ValueError(f"Invalid reference result for {command}")
-    print(f"Reference {command}: {elapsed:.3f} s", flush=True)
-    return reply["result"]
 
 
 def measured_control_check(label: str, prefix: str, token: str, args: list[str], **kwargs):
@@ -681,6 +652,7 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root, parameter_model=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
+                    check_scope(port, token, root / "scope")
                 finally:
                     if host.poll() is None:
                         host.terminate()

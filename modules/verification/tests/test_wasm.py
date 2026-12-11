@@ -80,7 +80,8 @@ class WasmFixtureTests(unittest.TestCase):
 
     def test_live_evidence_is_bound_to_guest_after_execution(self):
         self.write_evidence()
-        evidence = {"real_solidcraft": True, "guest_bytes": self.guest.stat().st_size,
+        evidence = {"real_solidcraft": True, "explicit_empty_folder_scope": True,
+                    "guest_bytes": self.guest.stat().st_size,
                     "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}}}
 
         def write_result(*args, **kwargs):
@@ -96,4 +97,16 @@ class WasmFixtureTests(unittest.TestCase):
 
         with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=change_guest):
             with self.assertRaisesRegex(ValueError, "identity or probe evidence mismatch"):
+                real_cad_fixture(self.root, 12345, self.root / "token")
+
+    def test_live_evidence_requires_explicit_scope(self):
+        self.write_evidence()
+        evidence = {"real_solidcraft": True, "guest_bytes": self.guest.stat().st_size,
+                    "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}}}
+
+        def write_result(*args, **kwargs):
+            (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")
+
+        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
+            with self.assertRaisesRegex(ValueError, "Missing or mismatched live CAD fixture evidence"):
                 real_cad_fixture(self.root, 12345, self.root / "token")

@@ -85,7 +85,7 @@ def main():
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
                  "wasm-identity.json", "wasm-validation.json", "wasm-epoch.json",
-                 "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json",
+                 "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")

@@ -114,7 +114,9 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
     cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
                   "wasm-real-cad", env=env, timeout=90)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
-    if (evidence.get("real_solidcraft") is not True or evidence.get("guest_bytes") != guest.stat().st_size
+    if (evidence.get("real_solidcraft") is not True
+            or evidence.get("explicit_empty_folder_scope") is not True
+            or evidence.get("guest_bytes") != guest.stat().st_size
             or set(evidence.get("models", {})) != {"absolute_box", "cylinder_z", "plate"}):
         raise ValueError("Missing or mismatched live CAD fixture evidence")
     if verified_execution_guest(source) != guest:
