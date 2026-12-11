@@ -22,7 +22,7 @@ Status: I031b aligns configuration ownership with SCPF and the CAD catalog; I005
 | modules/*/ci.yml | Module identity, task ownership, watch and impact |
 | modules/*/tests/ | Tests for the owning package |
 | .github/workflows/ci.yml | Hosted runners, checkout, setup, invoke module, upload evidence |
-| containers/build/ | Dependency-only Docker recipe and qualified digest/input pin |
+| containers/build/ | Dependency-only Docker recipe and verified digest/input pin |
 
 Use three project-specific Python packages and one Cargo workspace. Verification depends on build; CI depends on both. No standalone scripts, new framework or duplicated build logic.
 
@@ -30,7 +30,7 @@ Use three project-specific Python packages and one Cargo workspace. Verification
 
 | Repository | ci.yml | build.yml |
 | --- | --- | --- |
-| SCPF, main | Branches, generated outputs, runtimes and qualification policy | Branch, modules, models and tasks |
+| SCPF, main | Branches, generated outputs, runtimes and testing policy | Branch, modules, models and tasks |
 | CBPF catalog, main | Branches, dependencies, roots and execution settings | Branch, modules, models, tasks and verification level |
 | Remote | Branches, roots, dependency pins and runners | Branch, modules, tasks and platforms |
 
@@ -38,18 +38,21 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 
 ## 2. Tasks
 
+I072 separates standard and secure-engine jobs. The standard job runs the existing application tasks and never calls the WASM guest checks. The secure-engine job runs the `wasm` task, including the independent SolidCraft fixture, without an application binary. Shared inputs can select both jobs, with separate results and artifacts. This is the engine track, not yet a secure Remote executable.
+
 | Task | Action | Prerequisite |
 | --- | --- | --- |
 | build | cargo build --locked; produce executable | None |
 | test | cargo test --locked; dependency policy and CLI smoke | build |
 | transport | cargo test --locked -p cbpf-remote-control; independent graph check | None |
 | execution | cargo test --locked -p cbpf-remote-model-execution; independent graph check | None |
-| cbpf-source | pinned CBPF source, ModelIR and actual callback integration tests; locked WASM guest build and import-free validation | None |
+| cbpf-source | Pinned CBPF source, ModelIR and callback tests | None |
+| wasm | Build guest, run host isolation and command tests, and independently inspect real CAD | None (secure-engine only) |
 | gui | Start and close Remote window | build |
 | control | Start one SolidCraft desktop; connection, direct box and actual CBPF CLI geometry checks; real editor check when gui also selected | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
 
-Run selected tasks in this order. Build the application once if selected. The transport, execution and cbpf-source tasks are independent and can run without the application build. Reuse the target directory; acquire pinned CBPF source and GUI driver preparation once when both relevant checks are selected. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
+Run selected standard tasks in this order. The secure-engine job runs independently. Build the application once if selected. The transport, execution and cbpf-source tasks are independent and can run without the application build. Reuse the target directory; acquire pinned CBPF source and GUI driver preparation once when both relevant checks are selected. Do not edit source for routine builds. A failed prerequisite blocks dependent tasks; record blocked and failed tasks separately. Independent checks may continue. Required failures fail the run.
 
 Tests of all three tooling modules run for build configuration, tooling and product changes. They verify the resolver as well as helpers. Record elapsed time for every command, but only run repeated builds when performance is selected.
 
@@ -80,27 +83,27 @@ flowchart TD
     G --> H[Evidence and report]
 ```
 
-Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. The WASM guest check uses the existing cbpf-source task and native runner, never the offline prepared image. Its evidence is separate from application executable and CAD verification. Changes to verification module implementation qualify the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
+Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. The WASM guest check uses the separate `wasm` task and its own native runner, never the offline prepared image. Its evidence is separate from application executable and CAD verification. Changes to verification module implementation test the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
 
 | Change or event | Required tasks |
 | --- | --- |
 | Documentation only (docs/**, AGENTS.md, README.md) | No product or module tests |
 | build.yml only, module tests only, independent image maintenance helpers | Module tests; no product tasks |
 | Ordinary application source/tests | build, test |
-| Transport crate production | build, test, transport, control |
+| Transport crate production | build, test, transport, control; separate wasm job |
 | Transport crate test-only | transport |
 | Standalone execution crate production | build, test, execution, cbpf-source; CAD-facing execution also control |
 | Execution test-only | execution; actual CBPF source and WASM validation tests also cbpf-source |
-| WASM guest crate | cbpf-source; both platforms for manifest and build script |
+| WASM guest and WASM-specific host/test source | wasm only; both platforms for guest manifest, build script and WASM integration tests |
 | GUI source | build, test, gui, control; GUI tests retain GUI, editor subtree retains control |
 | CAD connection/model-run production and parameter code | build, test, control |
 | Shared entrypoint | build, test, gui, control |
 | Shared tooling, verification implementation or unknown impact | All seven product tasks, both platforms |
 | Prepared image recipe | build, test |
 | DEV push | Required checks by changed responsibilities; ignore stale build.yml |
-| PR to main / main product push / explicit full run | All eight tasks |
+| PR to main / main product push / hosted full run | Separate standard and secure-engine jobs |
 
-Linux is the ordinary platform. Windows-specific files, embedded engine, crate manifests, source fixture test, source pin, shared tooling, verification implementation and unknown impact retain both-platform checks. A matched temporary selection may add Windows. Module tests and image maintenance keep their existing isolated qualification.
+Linux is the ordinary platform. Windows-specific files, embedded engine, crate manifests, source fixture test, source pin, shared tooling, verification implementation and unknown impact retain both-platform checks. A matched temporary selection may add Windows. Module tests and image maintenance keep their existing isolated testing.
 
 A matching build.yml may add tasks and platforms but cannot remove required checks. A stale selection is ignored and recorded. Unknown tasks, duplicates, unsupported schema or missing prerequisites fail validation. Documentation-only combined with build.yml must still validate selection; an explicit request to run product tasks is honored on temporary branches. On DEV/main do not use a previous issue branch's selection. Do not rely on labels or commit messages to determine scope.
 
@@ -119,9 +122,10 @@ python -m pip install ./modules/build ./modules/verification ./modules/ci
 python -m cbpf_remote_ci
 python -m cbpf_remote_ci --tasks build,test
 python -m cbpf_remote_ci --full
+python -m cbpf_remote_ci --tasks wasm
 ```
 
-Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test,transport. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
+Local `--full` means the complete standard scope. Use `--tasks wasm` separately for the engine. A mixed local selection is rejected. Explicit local selections allow focused development; they are not merge acceptance evidence. The no-argument local default uses a matching build.yml or build,test,transport. Use --plan to inspect the scope without running product commands. A full local run requires an installed SolidCraft desktop. The hosted module receives trusted event and changed-path information; the planner invokes --ci --plan, and selected runners invoke --ci with the bound plan. Hosted CI validates required scope itself and does not accept a local override as evidence.
 
 The workflow invokes the same resolver and task functions directly from source via PYTHONPATH. Ordinary Linux application build scopes without desktop/source/benchmark tasks use the immutable prepared image when its exact tracked inputs match. Missing or stale pin falls back to native; small standalone checks remain native. The prepared runner binds the digest to the plan, uses the standard Cargo target-directory override and offline Cargo, and exports the actual binary. No SolidCraft or image construction in an ordinary prepared build. I020a separately adds compiled external dependency reuse to ordinary hosted jobs that do not use the prepared image. The pinned Rust Cache action saves dependency artifacts, not product binaries or incremental workspace files. Cargo checks fingerprints; every build and product test records compiler-artifact freshness. A cache restore is not a successful reuse measurement unless Cargo reports the relevant external artifacts fresh. Keep the existing-target edit benchmark distinct from cache transfer and initial dependency preparation. The image omits debugger symbols but retains assertions; native debug and full verification are unchanged. Only pinned external PyYAML is installed. Internal wheel packaging is not required for normal CI. Do not install SolidCraft for build/test-only runs. The artifact uploader must accept evidence-only runs without requiring a product executable. Documentation pushes may run a lightweight plan job, but must not cancel an in-progress product run. Cancel superseded work only within the same temporary PR; preserve independent DEV evidence. Do not make a new build service.
 
@@ -139,7 +143,7 @@ The workflow invokes the same resolver and task functions directly from source v
 
 Steps 5 and 6 are independent. If DEV fails, inspect the failure promptly; do not merge dependent changes or promote main until repaired. Independent design or implementation may continue. A failed or cancelled run is not proof of success. Re-run the affected scope against the relevant source if evidence is missing. Do not silently substitute evidence from a different source tree.
 
-Reports never trigger product qualification by themselves. A report-only commit cannot invalidate successful evidence for unchanged product source. A report may remain pending while DEV runs. Do not rewrite earlier session reports.
+Reports never trigger product testing by themselves. A report-only commit cannot invalidate successful evidence for unchanged product source. A report may remain pending while DEV runs. Do not rewrite earlier session reports.
 
 ## 6. Evidence
 
