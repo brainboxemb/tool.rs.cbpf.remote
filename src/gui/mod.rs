@@ -3,6 +3,10 @@
 #[cfg(any(target_os="linux",windows))]
 mod assistant;
 mod commands;
+mod incoming_mcp;
+mod local_mcp;
+mod local_mcp_bridge;
+mod mcp_http_policy;
 mod diagnostics;
 mod history;
 mod reference;
@@ -12,6 +16,7 @@ mod project;
 mod parameters;
 mod theme;
 mod smoke;
+mod smoke_mcp;
 mod smoke_capture;
 mod view;
 #[cfg(windows)]

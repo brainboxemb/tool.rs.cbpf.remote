@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier == "MCP-001":
+        return "I075"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
@@ -264,6 +266,25 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
          "representative-models.json", "control")
+
+    mcp = read("mcp-connection-check.json")
+    mcp_observation = mcp.get("observation", {})
+    mcp_trace = mcp.get("communication", {})
+    rows = mcp_trace.get("exchanges", [])
+    expected_trace = [(action_id, action, operation) for action_id, action in
+                      ((1,"Connect"),(2,"Check"),(4,"Connect"))
+                      for operation in ("document.revision","document.list","document.revision")]
+    case("MCP-001", "Actual local MCP connects, checks, disconnects and reconnects to SolidCraft through the workbench owner; invalid or ungranted requests refused; listener revoked; independent revision and previous geometry preserved.",
+         mcp, mcp.get("action_ids") == [1,2,3,4]
+         and all(mcp.get(k) is True for k in ("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
+             "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
+             "workbench_observation_verified","previous_documents_preserved","independent_observation_verified"))
+         and mcp_observation.get("stable") is True
+         and mcp.get("independent_revision") == {k:mcp_observation.get(k) for k in ("document_id","revision")}
+         and mcp_trace.get("omitted") == 0
+         and [(row.get("action_id"),row.get("action"),row.get("operation")) for row in rows] == expected_trace
+         and all(row.get("status") == "Success" for row in rows),
+         "mcp-connection-check.json", "control")
 
     gui = read("gui-model-check.json")
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",
