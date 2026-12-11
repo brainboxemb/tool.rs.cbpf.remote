@@ -104,7 +104,7 @@ impl Validator{
         let mut store=Store::new(&self.engine,StoreState{
             limits,
             #[cfg(feature="wasm-execution")]
-            probe,
+            execution,
         });
         store.limiter(|state|&mut state.limits);
         store.set_fuel(fuel).map_err(ValidationFailure::boundary)?;
