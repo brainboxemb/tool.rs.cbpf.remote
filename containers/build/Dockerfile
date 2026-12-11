@@ -43,6 +43,7 @@ COPY crates/model-execution/Cargo.toml crates/model-execution/Cargo.toml
 COPY crates/model-guest/Cargo.toml crates/model-guest/Cargo.toml
 RUN mkdir -p src crates/control/src crates/model-execution/src crates/model-guest/src crates/model-execution/tests \
     && printf 'fn main() {}\n' > src/main.rs \
+    && printf 'fn main() {}\n' > crates/model-guest/build.rs \
     && touch crates/control/src/lib.rs crates/model-execution/src/lib.rs crates/model-guest/src/lib.rs \
     && touch crates/model-execution/tests/wasm_validation.rs crates/model-execution/tests/wasm_execution_probe.rs crates/model-execution/tests/wasm_cad.rs \
     && cargo build --locked \

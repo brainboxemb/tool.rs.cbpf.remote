@@ -76,6 +76,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier == "APP-002":
+        return "I045b"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
@@ -161,6 +163,18 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
               re.fullmatch(r"[0-9a-f]{64}", manifest.get("sha256", "")) and
               tested.get("sha256") == manifest.get("sha256") == manifest.get("gui_executable_sha256") == final.get("sha256")),
          "portable-manifest.json", "control")
+
+    embedded = read("embedded-guest.json")
+    guest_identity = read("wasm-execution-identity.json")
+    guest_digest = embedded.get("sha256", "")
+    case("APP-002", "Exact WASM guest bytes are embedded in the tested executable; relocated local model validation succeeds without CAD or a guest file.",
+         embedded, bool(embedded.get("embedded_bytes_verified") is True
+                        and isinstance(guest_digest, str) and re.fullmatch(r"[0-9a-f]{64}", guest_digest)
+                        and embedded.get("binary_sha256") == tested.get("sha256") == final.get("sha256")
+                        and embedded.get("relocated_validation") == {"status": "valid", "diagnostic": None, "cad_executed": False}
+                        and (tasks.get("cbpf-source", {}).get("status") != "passed"
+                             or guest_identity.get("sha256") == guest_digest)),
+         "embedded-guest.json", "test")
 
     imports = read("linked-imports.json")
     case("PY-001", "Frozen CBPF and standard library imports; complete Box ModelIR matches the pinned reference.",

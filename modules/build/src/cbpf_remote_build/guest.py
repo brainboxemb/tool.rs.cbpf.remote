@@ -30,7 +30,7 @@ def prepare_execution_guest(*, offline: bool = False, target_ready: bool = False
                   "wasm-execution-guest", env=guest_environment())
     source = target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm"
     data = source.read_bytes()
-    if not data.startswith(b"\x00asm") or len(data) > 128 * 1024 * 1024:
+    if not data.startswith(b"\x00asm\x01\x00\x00\x00") or not 8 < len(data) <= 128 * 1024 * 1024:
         raise ValueError("Invalid compiled execution guest")
     destination = execution_guest_path()
     destination.parent.mkdir(parents=True, exist_ok=True)

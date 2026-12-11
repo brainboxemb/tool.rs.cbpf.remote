@@ -62,6 +62,10 @@ class ReportTests(unittest.TestCase):
 
             write("test-binary.json", {"sha256": digest, "unchanged": True})
             write("final-binary.json", {"sha256": digest})
+            write("embedded-guest.json", {"sha256": "b" * 64, "bytes": 100,
+                "binary_sha256": digest, "embedded_bytes_verified": True,
+                "relocated_validation": {"status": "valid", "diagnostic": None, "cad_executed": False}})
+            write("wasm-execution-identity.json", {"sha256": "b" * 64})
             manifest = {"sha256": digest, "gui_executable_sha256": digest, "single_executable": True,
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
@@ -157,7 +161,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 41)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 42)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

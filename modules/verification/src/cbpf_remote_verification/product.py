@@ -55,8 +55,6 @@ def test(binary: Path, ci: bool) -> None:
     result = measured("CLI smoke", [str(binary), "--hello"], capture_output=True, timeout=30)
     if result.stdout not in (b"Hello, world!\n", b"Hello, world!\r\n") or result.stderr:
         raise ValueError("Unexpected CLI output")
-
-
     verify_embedded_guest(binary)
 
 
@@ -65,7 +63,8 @@ def verify_embedded_guest(binary: Path) -> None:
     if Path(os.environ["CBPF_EMBEDDED_WASM_GUEST"]).resolve() != guest:
         raise ValueError("Unexpected embedded guest input path")
     data = guest.read_bytes()
-    if data not in binary.read_bytes():
+    executable = binary.read_bytes()
+    if data not in executable:
         raise ValueError("Exact execution guest bytes missing from the built application")
     # Verify a relocated executable with no adjacent guest or runtime.
     with tempfile.TemporaryDirectory(prefix="cbpf-embedded-guest-") as directory:
@@ -85,5 +84,6 @@ def verify_embedded_guest(binary: Path) -> None:
             raise ValueError("Unexpected embedded guest diagnostics")
     (EVIDENCE / "embedded-guest.json").write_text(json.dumps({
         "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data),
+        "binary_sha256": hashlib.sha256(executable).hexdigest(),
         "embedded_bytes_verified": True, "relocated_validation": observed,
     }, indent=2) + "\n", encoding="utf-8")
