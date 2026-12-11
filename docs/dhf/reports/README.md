@@ -180,6 +180,14 @@ Write a report after every work session. A report records results, not intended 
 
 | [I064-02](I064-02.md) | Negotiated grant merged; required permanent Linux passed |
 
+| [I058-02](I058-02.md) | Both permanent platforms passed; live generic CAD |
+
+| [I065-02](I065-02.md) | PR both platforms and permanent Linux passed; Windows test executable |
+
+| [I045b-01](I045b-01.md) | Shared admission and portable guest draft, qualification pending |
+
+| [I059-01](I059-01.md) | Cancellation transport draft, Linux passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
