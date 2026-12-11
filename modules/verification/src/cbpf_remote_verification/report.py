@@ -293,7 +293,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     mcp = read("mcp-connection-check.json")
     mcp_observation = mcp.get("observation", {})
     mcp_trace = mcp.get("communication", {})
-    rows = mcp_trace.get("exchanges", [])
+    mcp_rows = mcp_trace.get("exchanges", [])
     expected_trace = [(action_id, action, operation) for action_id, action in
                       ((1,"Connect"),(2,"Check"),(4,"Connect"))
                       for operation in ("document.revision","document.list","document.revision")]
@@ -305,8 +305,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and mcp_observation.get("stable") is True
          and mcp.get("independent_revision") == {k:mcp_observation.get(k) for k in ("document_id","revision")}
          and mcp_trace.get("omitted") == 0
-         and [(row.get("action_id"),row.get("action"),row.get("operation")) for row in rows] == expected_trace
-         and all(row.get("status") == "Success" for row in rows),
+         and [(row.get("action_id"),row.get("action"),row.get("operation")) for row in mcp_rows] == expected_trace
+         and all(row.get("status") == "Success" for row in mcp_rows),
          "mcp-connection-check.json", "control")
 
     gui = read("gui-model-check.json")
