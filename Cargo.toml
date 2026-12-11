@@ -16,6 +16,9 @@ rmcp = { version = "=3.12.1", default-features = false, features = ["server", "t
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 hyper = { version = "=1.13.0", features = ["server", "http1"] }
+
+[dev-dependencies]
+hyper = { version = "=1.13.0", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 tower = { version = "=0.5.3", features = ["util"] }
 getrandom = "=0.4.3"
