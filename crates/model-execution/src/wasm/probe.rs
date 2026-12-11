@@ -75,7 +75,7 @@ impl ExecutionProbe{
         let state=state.lock().unwrap();
         let result=if let Some(message)=&state.denial{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
-            Err(ValidationFailure{message:message.clone(),progress,resource:None})
+            Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
             result.and_then(|result|{
                 if state.accepted!=1{
