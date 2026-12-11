@@ -78,6 +78,15 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |
 | I049 | [Workbench layout and editing actions](dhf/changes/0049-editor-actions.md) | Restore standard editing and visual hierarchy; actual native-platform render evidence. |
 
+### Ordinary workflow recovery priority (11 December 2026)
+
+Maintainer acceptance reported connection discovery, catalog project Run and parameter-read failures, and insufficient Communication diagnostics. [Issue #195](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/195) blocks release acceptance. Restore the normal workbench before further Assistant expansion.
+
+| Step | Goal | Scope |
+| --- | --- | --- |
+| I066 | [Shared workbench commands](dhf/changes/0066-workbench-commands.md) | Common owner-side command names, submission IDs, GUI and executable smoke dispatch; no listener yet. |
+| Follow-up | Local MCP and ordinary workflow | Restore the previous authenticated local MCP server as a thin adapter; qualify actual catalog source/project, parameters, Apply and Communication. Keep test authorization separate from autonomous Assistant grants. |
+
 ### Assistant restoration priority (11 December 2026)
 
 Restore the previous Remote's existing authoring workflow rather than introduce a new skills system. Keep two selectable modes: Authoring (proposed default; user initiates isolated Run) and Authoring & Execution (agent may also Run and inspect the exact result). Expose validation as a separate follow-up to authoring; source/model validity is not proof of geometry. The mode must control actual tool capabilities. Reuse the previous role, tool schemas, version-matched catalog and regression cases; adapt their implementation to the current document owner and WASM path. No old Runtime dependency. External provider containment is required in both modes. Keep Assistant launch disabled until the applicable boundaries are qualified.
