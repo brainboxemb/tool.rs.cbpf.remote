@@ -1,9 +1,13 @@
-//! Actual import-free guest validation. No CAD callbacks, WASI or agent launch.
+//! Actual CBPF guest validation and bounded execution. No WASI or agent launch.
 //! Each evaluation owns a fresh instance. Only the trusted build supplies WASM.
 use serde_json::Value;
 use std::{sync::mpsc,time::{Duration,Instant},thread};
 use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimits,StoreLimitsBuilder,Trap};
 
+#[cfg(feature="wasm-execution")]
+mod execution;
+#[cfg(feature="wasm-execution")]
+pub use execution::{Execution,ExecutionResult,ExecutionReport};
 #[cfg(feature="wasm-execution-probe")]
 mod probe;
 #[cfg(feature="wasm-execution-probe")]
@@ -11,14 +15,14 @@ pub use probe::{ExecutionProbe,ProbeExecution,ProbeObservation};
 
 enum EvaluationMode {
     Validate,
-    #[cfg(feature="wasm-execution-probe")]
-    Probe(std::sync::Arc<std::sync::Mutex<probe::State>>),
+    #[cfg(feature="wasm-execution")]
+    Execute(std::sync::Arc<std::sync::Mutex<execution::State>>),
 }
 
 struct StoreState {
     limits:StoreLimits,
-    #[cfg(feature="wasm-execution-probe")]
-    probe:Option<std::sync::Arc<std::sync::Mutex<probe::State>>>,
+    #[cfg(feature="wasm-execution")]
+    execution:Option<std::sync::Arc<std::sync::Mutex<execution::State>>>,
 }
 
 const MEMORY:usize=256*1024*1024;
@@ -88,19 +92,19 @@ impl Validator{
         }
         let limits=StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(10000)
             .instances(1).tables(1).memories(1).trap_on_grow_failure(true).build();
-        #[cfg(feature="wasm-execution-probe")]
-        let probe=match mode{
+        #[cfg(feature="wasm-execution")]
+        let execution=match mode{
             EvaluationMode::Validate=>None,
-            EvaluationMode::Probe(state)=>Some(state),
+            EvaluationMode::Execute(state)=>Some(state),
         };
-        #[cfg(feature="wasm-execution-probe")]
-        let execute=probe.is_some();
-        #[cfg(not(feature="wasm-execution-probe"))]
+        #[cfg(feature="wasm-execution")]
+        let execute=execution.is_some();
+        #[cfg(not(feature="wasm-execution"))]
         let execute={let _=mode; false};
         let mut store=Store::new(&self.engine,StoreState{
             limits,
-            #[cfg(feature="wasm-execution-probe")]
-            probe,
+            #[cfg(feature="wasm-execution")]
+            execution,
         });
         store.limiter(|state|&mut state.limits);
         store.set_fuel(fuel).map_err(ValidationFailure::boundary)?;
@@ -113,12 +117,12 @@ impl Validator{
         }).map_err(ValidationFailure::boundary)?;
         let result=(||{
             // Ordinary validation always instantiates with no imports.
-            // Only the explicit test probe links its single fixed fixture handler.
-            #[cfg(feature="wasm-execution-probe")]
+            // Only explicit execution links the caller-owned handler.
+            #[cfg(feature="wasm-execution")]
             let imports:Vec<wasmtime::Extern>=if execute{
-                vec![wasmtime::Func::wrap(&mut store,probe::dispatch).into()]
+                vec![wasmtime::Func::wrap(&mut store,execution::dispatch).into()]
             }else{vec![]};
-            #[cfg(not(feature="wasm-execution-probe"))]
+            #[cfg(not(feature="wasm-execution"))]
             let imports:Vec<wasmtime::Extern>=vec![];
             let instance=Instance::new(&mut store,&self.module,&imports).map_err(ValidationFailure::boundary)?;
             let memory=instance.get_memory(&mut store,"memory").ok_or_else(||ValidationFailure::boundary("Guest memory missing"))?;

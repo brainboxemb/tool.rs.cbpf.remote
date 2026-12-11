@@ -1,7 +1,69 @@
 //! Actual pinned CBPF backend with one test-only command import.
-use cbpf_remote_model_execution::wasm::{ExecutionProbe,Validator};
+use cbpf_remote_model_execution::wasm::{Execution,ExecutionProbe,Validator};
 use serde_json::{Value,json};
 use std::path::PathBuf;
+
+fn same_json(actual:&Value,expected:&Value)->bool{
+    match (actual,expected){
+        (Value::Number(a),Value::Number(b))=>a==b||a.as_f64().zip(b.as_f64())
+            .is_some_and(|(x,y)|x.abs()<=1000.0&&y.abs()<=1000.0&&x==y),
+        (Value::Array(a),Value::Array(b))=>a.len()==b.len()&&a.iter().zip(b).all(|(a,b)|same_json(a,b)),
+        (Value::Object(a),Value::Object(b))=>a.len()==b.len()&&a.iter()
+            .all(|(k,v)|b.get(k).is_some_and(|e|same_json(v,e))),
+        _=>actual==expected,
+    }
+}
+
+fn generic_models(root:&std::path::Path,guest:&[u8])->Value{
+    use std::{collections::BTreeMap,sync::{Arc,Mutex}};
+    let mut execution=Execution::new(guest).unwrap();
+    let mut evidence=serde_json::Map::new();
+    for (name,count,bodies) in [
+        ("independent_bodies",2,json!(["FixtureBody","SecondObserved"])),
+        ("parameter_box",6,json!(["FixtureBody"])),
+    ]{
+        let directory=root.join("examples").join(name);
+        let source=std::fs::read_to_string(directory.join("model.py")).unwrap();
+        let fixture:Value=serde_json::from_slice(&std::fs::read(directory.join("connector-fixture.json")).unwrap()).unwrap();
+        let key=|command:&str,params:&Value|->Option<(String,String)>{
+            let identity=params.get("body_name").or_else(||params.get("name"))?.as_str()?;
+            Some((command.to_owned(),identity.to_owned()))
+        };
+        let mut responses=BTreeMap::new();
+        let mut expected=Vec::new();
+        for row in fixture.as_array().unwrap().iter().filter(|row|row["request"]["params"]["name"]=="execute"){
+            let request=row["request"]["params"]["arguments"].clone();
+            let reply:Value=serde_json::from_str(row["response"]["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            let identity=key(request["command"].as_str().unwrap(),&request["params"]).unwrap();
+            assert!(responses.insert(identity,reply).is_none());
+            expected.push(request);
+        }
+        // The synthetic backend supplies responses by command/entity identity,
+        // not an expected sequence or geometry implementation. Sequence is
+        // compared independently only after the actual guest has completed.
+        let observed=Arc::new(Mutex::new(Vec::new()));
+        let capture=observed.clone();
+        let report=execution.run(&source,move|command,params,left|{
+            assert!(!left.is_zero());
+            let identity=key(command,&params).ok_or("Unknown synthetic entity")?;
+            capture.lock().unwrap().push(json!({"command":command,"params":params}));
+            responses.get(&identity).cloned().ok_or_else(||"Unknown synthetic command".into())
+        });
+        assert_eq!((report.attempts,report.accepted),(count,count),"{name}: {report:?}");
+        assert!(report.denial.is_none());
+        let result=report.result.unwrap();
+        assert_eq!(result.value["backend"],"solidcraft");
+        assert_eq!(result.value["bodies"],bodies);
+        let actual=observed.lock().unwrap();
+        assert_eq!(actual.len(),expected.len());
+        assert!(actual.iter().zip(&expected).all(|(a,b)|same_json(a,b)),"{name}: {actual:?} != {expected:?}");
+        evidence.insert(name.into(),json!({"attempts":report.attempts,"accepted":report.accepted,
+            "request_bytes":report.request_bytes,"reply_bytes":report.reply_bytes,
+            "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0,
+            "observed":&*actual}));
+    }
+    Value::Object(evidence)
+}
 
 #[test]
 #[ignore="Requires the actual execution-test WASM guest and pinned CBPF"]
@@ -50,7 +112,7 @@ fn actual_cbpf_backend_command(){
     let oversized=probe.execute(&source,expected.clone(),json!({"padding":"x".repeat(65536)}),false);
     assert!(oversized.result.is_err());
     assert_eq!((oversized.attempts,oversized.accepted),(1,0));
-    assert_eq!(oversized.denial.as_deref(),Some("Fixture response exceeds callback buffer"));
+    assert_eq!(oversized.denial.as_deref(),Some("Host response exceeds callback buffer"));
 
     let refused=probe.execute(&source,expected.clone(),response.clone(),true);
     assert!(refused.result.is_err());
@@ -81,7 +143,9 @@ EmbeddedConnector.call = duplicate
     let recovered=recovery.result.unwrap();
     assert_eq!(result.value,recovered.value);
 
+    let generic=generic_models(&root,&guest);
     let evidence=json!({
+        "generic_models":generic,
         "guest_bytes":guest.len(),"imports":["remote.command"],"synthetic":true,
         "request":first.observed,"response":response,"result":result.value,
         "first_ms":result.elapsed.as_secs_f64()*1000.0,
