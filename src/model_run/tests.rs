@@ -109,6 +109,11 @@ fn callback_scope_is_independent_of_model_operation() {
         ("model.faces", json!({"body":"Actual"})),
         ("view.pick", json!({"arbitrary_engine_field":true})),
         ("solid.future_operation", json!({"new_parameter":"unchanged"})),
+        ("config.configure", json!({"parameters":["size_mm"]})),
+        ("config.row", json!({"name":"Medium","values":{"param:size_mm":"80 mm"}})),
+        ("config.activate", json!({"name":"Medium"})),
+        ("sheet.manage_rules", json!({"name":"Forge Sheet","thickness":2})),
+        ("material.create", json!({"name":"PETG prototype","density_g_cm3":1.27})),
     ] {
         assert!(validate_callback(name, &args).is_ok(), "{name}: {args}");
     }
@@ -116,7 +121,8 @@ fn callback_scope_is_independent_of_model_operation() {
         "plugin.run", "engine.commands", "ui.palette", "view.next_tab", "settings.profile.apply",
         "component.insert_design", "component.save_part", "component.links", "assembly.propagate",
         "inspect.where_used", "sketch.insert_future_format", "parameters.export", "sheet.export_dxf",
-        "sketch.insert_svg", "solid..box", ""] {
+        "sketch.insert_svg", "config.export", "sheet.rule_library", "plastic.manage_rules",
+        "material.edit", "material.delete", "appearance.favorite", "solid..box", ""] {
         assert!(validate_callback(name, &json!({})).is_err(), "{name}");
     }
     for args in [json!({"document":"original"}), json!({"document_id":"original"}),

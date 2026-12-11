@@ -115,6 +115,22 @@ class ReportTests(unittest.TestCase):
             representative["sketch_plate"]["sketches"] = [{"name":"Plate","profiles":3}]
             representative["flex_bench_dog"] = model(11711.40681062187, [-11,-11,-20], [11,11,20])
             representative["flex_bench_dog"]["native_calls"] = 40
+            for name, volume, calls in (("configured_body",6400,9), ("sheet_blank",6400,8), ("presentation",1000,6)):
+                representative[name] = model(volume, [0,0,0], [1,1,1])
+                representative[name].update(native_calls=calls, previous_revisions_preserved=True,
+                                            original_local_state_preserved=True)
+            representative["configured_body"]["document_local_state"] = {"configuration": {
+                "active": "Medium", "matches": True, "columns": ["param:size_mm"],
+                "rows": [{"name": "Medium", "values": {"param:size_mm": "80 mm"}},
+                         {"name": "Small", "values": {"param:size_mm": "60 mm"}}]}}
+            representative["sheet_blank"]["document_local_state"] = {"sheet_rules": {
+                "active": "Forge Sheet", "rules": [{"rule": {"name": "Forge Sheet"},
+                    "values": {"thickness": 2, "bend_radius": 2, "k_factor": .44}}]}}
+            representative["presentation"]["measurement"]["bodies"][0].update(
+                material="PETG prototype", density_g_cm3=1.27, mass_g=1.27)
+            representative["presentation"]["document_local_state"] = {
+                "material_definition": {"user": True, "density_g_cm3": 1.27, "appearance": {"color": "#30343B"}},
+                "appearance": {"body": {"appearance": {"color": "#B80D0A"}}}}
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
             parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
@@ -163,7 +179,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 42)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 43)
+            broken = copy.deepcopy(representative)
+            broken["sheet_blank"]["previous_revisions_preserved"] = False
+            write("representative-models.json", broken)
+            self.assertFalse(generate(root, {}, tasks)["automated_acceptance"])
+            write("representative-models.json", representative)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

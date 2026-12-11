@@ -17,8 +17,10 @@ pub(super) fn validate_callback(name: &str, params: &Value) -> Result<(), String
     let model_local = matches!(family, "solid" | "surface" | "sketch" | "construct" |
         "parameters" | "body" | "component" | "occurrence" | "joint" | "sheet" |
         "plastic" | "model" | "timeline" | "named_selection" | "assembly" | "inspect" |
-        "explode" | "appearance" | "material" | "expr")
+        "explode" | "appearance" | "material" | "expr" | "config")
         || matches!(name, "view.pick" | "document.inspect" | "document.revision");
+    // Configurations, sheet.manage_rules and material.create own design state
+    // in the pinned SolidCraft release (#102, I030s).
     // These otherwise model-related actions own external resources, global
     // state, or another document. They are not geometry-specific restrictions.
     // SolidCraft v0.57.0 engine/src/plugin.rs FILE_COMMANDS also classifies
@@ -31,8 +33,8 @@ pub(super) fn validate_callback(name: &str, params: &Value) -> Result<(), String
             "component.edit_in_place" | "component.extract" | "component.save_part" |
             "component.link_mode" | "component.set_link_parameters" | "component.unlock" |
             "component.links" | "assembly.propagate" | "inspect.where_used" |
-            "sketch.insert_dxf" | "sketch.insert_svg" | "sheet.manage_rules" |
-            "sheet.rule_library" | "plastic.manage_rules" | "material.create" |
+            "sketch.insert_dxf" | "sketch.insert_svg" |
+            "sheet.rule_library" | "plastic.manage_rules" |
             "material.delete" | "material.edit" | "appearance.favorite");
     if !valid_name || !model_local || external {
         return Err(format!("CAD command outside model document scope: {name}"));

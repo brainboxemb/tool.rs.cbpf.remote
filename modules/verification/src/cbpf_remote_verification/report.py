@@ -41,6 +41,11 @@ def observed_summary(identifier, observed):
                 f"{observed.get('wrong_token_refused', '?')}; closed host refused: "
                 f"{observed.get('closed_desktop_refused', '?')}; previous geometry preserved: "
                 f"{observed.get('original_geometry_preserved', '?')}.")
+    if identifier == "CAD-012":
+        return "; ".join(f"{name}: {row.get('native_calls', '?')} callbacks; "
+                         f"{(row.get('independent_measurement', {}).get('bodies') or [{}])[0].get('volume_mm3', '?')} mm³; "
+                         f"original state preserved: {row.get('original_local_state_preserved', '?')}"
+                         for name, row in observed.items())
     if identifier.startswith("CAD-") or identifier == "GUI-001":
         geometry = observed.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
@@ -100,6 +105,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier == "CAD-012":
+        return "I030s"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -280,6 +287,43 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          dog, isinstance(dog_calls, int) and dog_calls > 8 and
          geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
+         "representative-models.json", "control")
+
+    local_models = {name: models.get(name, {}) for name in ("configured_body", "sheet_blank", "presentation")}
+    def local_model_completed(name, volume):
+        item = local_models[name]
+        geometry = item.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        return (model_completed(name, None, 1) and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, .001)
+                and item.get("design", {}).get("bodies") == [body.get("name")]
+                and all(item.get(key) is True for key in ("parameter_observation_verified",
+                    "previous_revisions_preserved", "original_local_state_preserved")))
+    configuration = local_models["configured_body"].get("document_local_state", {}).get("configuration", {})
+    sheet_rules = local_models["sheet_blank"].get("document_local_state", {}).get("sheet_rules", {})
+    sheet_rule = next((row.get("values", {}) for row in sheet_rules.get("rules", [])
+                       if row.get("rule", {}).get("name") == "Forge Sheet"), {}) or {}
+    presentation = local_models["presentation"]
+    material = presentation.get("document_local_state", {}).get("material_definition", {})
+    appearance = presentation.get("document_local_state", {}).get("appearance", {})
+    presented = (presentation.get("independent_measurement", {}).get("bodies") or [{}])[0]
+    case("CAD-012", "Ordinary WASM Run accepts document-owned configurations, sheet rules and custom material; exact native metadata, geometry, prior revisions and original state verified.",
+         local_models if any(local_models.values()) else {},
+         all(local_model_completed(name, volume) for name, volume in (
+             ("configured_body",6400), ("sheet_blank",6400), ("presentation",1000)))
+         and configuration.get("active") == "Medium" and configuration.get("matches") is True
+         and configuration.get("columns") == ["param:size_mm"]
+         and [(row.get("name"), row.get("values", {}).get("param:size_mm"))
+              for row in configuration.get("rows", [])] == [("Medium","80 mm"),("Small","60 mm")]
+         and sheet_rules.get("active") == "Forge Sheet"
+         and all(near(sheet_rule.get(key), expected, .001) for key, expected in (
+             ("thickness",2), ("bend_radius",2), ("k_factor",.44)))
+         and presented.get("material") == "PETG prototype"
+         and near(presented.get("density_g_cm3"),1.27,.001) and near(presented.get("mass_g"),1.27,.001)
+         and material.get("user") is True and near(material.get("density_g_cm3"),1.27,.001)
+         and str((material.get("appearance") or {}).get("color", "")).upper() == "#30343B"
+         and str(((appearance.get("body") or {}).get("appearance") or {}).get("color", "")).upper() == "#B80D0A",
          "representative-models.json", "control")
 
     gui = read("gui-model-check.json")

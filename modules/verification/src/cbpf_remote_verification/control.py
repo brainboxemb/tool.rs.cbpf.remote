@@ -351,14 +351,26 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
     previous = None
+    previous_revisions = None
+    original_state = None
+    local_cases = {"configured_body": 6400, "sheet_blank": 6400, "presentation": 1000}
+
+    def local_state(document):
+        return {key: execute(command, {}, document) for key, command in (
+            ("configuration", "config.table"), ("sheet_rules", "sheet.rules"), ("materials", "material.list"))}
+
     for name, calls, count in (("parameter_box", 6, 1),
                                ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
-                               ("flex_bench_dog", None, 1)):
+                               ("flex_bench_dog", None, 1), ("configured_body", 9, 1),
+                               ("sheet_blank", 8, 1), ("presentation", 6, 1)):
         path = (Path(__file__).resolve().parents[2] / "fixtures" / "flex_bench_dog.py"
                 if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, previous)
+        if name in local_cases and previous_revisions is None:
+            previous_revisions = {document: execute("document.revision", {}, document) for document in previous}
+            original_state = local_state(original)
         result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
                           capture_output=True, timeout=45, env=app_env, cwd=cwd)
         observed = json.loads(result.stdout)
@@ -401,6 +413,38 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
+        elif name in local_cases:
+            body = geometry["bodies"][0]
+            assert body["closed"] is True and abs(body["volume_mm3"] - local_cases[name]) <= 0.001
+            state = local_state(target)
+            if name == "configured_body":
+                table = state["configuration"]
+                assert table["active"] == "Medium" and table["matches"] is True
+                assert table["columns"] == ["param:size_mm"]
+                assert [(row["name"], row["values"]["param:size_mm"]) for row in table["rows"]] == [
+                    ("Medium", "80 mm"), ("Small", "60 mm")]
+            elif name == "sheet_blank":
+                rules = state["sheet_rules"]
+                assert rules["active"] == "Forge Sheet"
+                rule = next(row["values"] for row in rules["rules"] if row["rule"]["name"] == "Forge Sheet")
+                assert all(abs(rule[key] - expected) <= 0.001 for key, expected in (
+                    ("thickness", 2), ("bend_radius", 2), ("k_factor", 0.44)))
+            else:
+                assert body["material"] == "PETG prototype"
+                assert abs(body["density_g_cm3"] - 1.27) <= 0.001 and abs(body["mass_g"] - 1.27) <= 0.001
+                definition = execute("material.inspect", {"material": "PETG prototype"}, target)
+                assert definition["user"] is True and abs(definition["density_g_cm3"] - 1.27) <= 0.001
+                assert definition["appearance"]["color"].upper() == "#30343B"
+                appearance = execute("appearance.list", {"body": body["name"]}, target)
+                assert appearance["body"]["appearance"]["color"].upper() == "#B80D0A"
+                state.update(material_definition=definition, appearance=appearance)
+            assert set(previous_revisions) == set(previous)
+            assert all(execute("document.revision", {}, document) == expected
+                       for document, expected in previous_revisions.items())
+            assert local_state(original) == original_state
+            previous_revisions[target] = revision
+            observed.update(document_local_state=state, previous_revisions_preserved=True,
+                            original_local_state_preserved=True)
         verify_preserved_geometry(execute, previous)
         previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
@@ -839,7 +883,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      "wasm" if wasm_cad else ""], timeout=420 if wasm_cad else 240)
 
 
 if __name__ == "__main__":
