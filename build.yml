@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/151-i051-assistant-context
+branch: issue/163-i056-uncertain-control-delivery
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test, transport, control]
 platforms: [linux, windows]
