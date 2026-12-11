@@ -8,6 +8,8 @@ mod error;
 #[cfg(feature = "wasm-validation")]
 pub mod wasm;
 mod model;
+mod model_validation;
+pub use model_validation::ModelValidation;
 mod output;
 mod process;
 mod strict_json;

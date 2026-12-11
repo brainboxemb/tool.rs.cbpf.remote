@@ -123,6 +123,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I061 | [Restore scoped model authoring tools](0061-model-authoring.md) |
 | I062 | [Generic bounded WASM command transport](0062-generic-wasm-transport.md) |
 
+| I063 | [Restore revision-bound model validation](0063-model-validation.md) |
+
+| I064 | [Restore negotiated authoring grant](0064-authoring-grant.md) |
+
 | I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
 
 ## Evidence

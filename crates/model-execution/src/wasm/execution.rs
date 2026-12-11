@@ -65,7 +65,7 @@ impl Execution{
         let state=state.lock().expect("callback state");
         let result=if let Some(message)=&state.denial{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
-            Err(ValidationFailure{message:message.clone(),progress,resource:None})
+            Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
             result.map(|result|ExecutionResult{value:result.ir,memory_bytes:result.memory_bytes,
                 fuel_used:result.fuel_used,elapsed:result.elapsed})
