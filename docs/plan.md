@@ -78,6 +78,10 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |
 | I049 | [Workbench layout and editing actions](dhf/changes/0049-editor-actions.md) | Restore standard editing and visual hierarchy; actual native-platform render evidence. |
 
+### Independent product and isolation tracks (maintainer decision, 11 December 2026)
+
+The maintainer directed a split at 17:41 UTC: finish and release the ordinary trusted-local Remote with the existing embedded RustPython, while developing the isolated WASM execution independently. See [Verification Specification](verification.md) and [I071](dhf/changes/0071-verification-specification.md). Track A must build and qualify without Wasmtime or the guest. Track B keeps the I043 isolation requirements and its own engine qualification; integrate the isolated variant only after acceptance. Use shared workbench, document, CAD operation and transport code in one workspace. No untrusted/agent-originated native execution, no autonomous Assistant in the ordinary release. The eventual shared isolated path is not a gate for Track A. The precise build variant and CI changes remain to be implemented and verified.
+
 ### Ordinary workflow recovery priority (11 December 2026)
 
 Maintainer acceptance reported connection discovery, catalog project Run and parameter-read failures, and insufficient Communication diagnostics. [Issue #195](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/195) blocks release acceptance. Restore the normal workbench before further Assistant expansion.
@@ -103,9 +107,9 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 | I065 | [Assistant owner bridge](dhf/changes/0065-assistant-owner-bridge.md) | Restore bounded session-specific owner queue and editor undo. |
 | Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
 
-### Sandbox migration priority
+### Sandbox migration priority (Track B, independent of ordinary release)
 
-The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.
+The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features in Track B; do not block the ordinary Track A release on these milestones.
 
 - Extract the existing revision-bound document owner (I044). Enforce provenance and fail-closed native admission before enabling any new agent operation; independently verify session grants.
 - Independently qualify embedded WASM evaluation with RustPython and actual CBPF, bounded resources and no ambient I/O. Measure normal incremental build and runtime cost.
