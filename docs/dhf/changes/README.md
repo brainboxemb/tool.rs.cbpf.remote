@@ -94,6 +94,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
+| I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
+
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
@@ -117,6 +119,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I057 | [Host-owned document scope in control transport](0057-scoped-control-request.md) |
 
 | I060 | [Restore Assistant API reference tools](0060-assistant-reference.md) |
+
+| I061 | [Restore scoped model authoring tools](0061-model-authoring.md) |
 
 ## Evidence
 

@@ -3,9 +3,14 @@
 use crate::model_run::{ModelInput, ModelSource, read_source_file, validate_source};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SourceOrigin { Unknown, Agent }
+
 pub(crate) struct Tab {
     id: u64,
     revision: u64,
+    origin: SourceOrigin,
+    name: Option<String>,
     path: String,
     identity: Option<PathBuf>,
     text: String,
@@ -14,7 +19,7 @@ pub(crate) struct Tab {
 
 impl Tab {
     fn blank(id: u64) -> Self {
-        Self { id, revision: 0, path: String::new(), identity: None, text: String::new(), saved: String::new() }
+        Self { id, revision: 0, origin: SourceOrigin::Unknown, name: None, path: String::new(), identity: None, text: String::new(), saved: String::new() }
     }
 
     pub(crate) fn id(&self) -> u64 { self.id }
@@ -36,6 +41,14 @@ impl Tab {
         }
     }
 
+    fn set_agent_text(&mut self, text: String) {
+        if self.origin != SourceOrigin::Agent || self.text != text {
+            self.origin = SourceOrigin::Agent;
+            self.text = text;
+            self.advance_revision();
+        }
+    }
+
     fn advance_revision(&mut self) {
         // MAX is an exhausted, non-matchable revision, never a reusable identity.
         self.revision = self.revision.saturating_add(1);
@@ -43,27 +56,28 @@ impl Tab {
 
     fn matches_source(&self, source: &RunSource) -> bool {
         self.revision != u64::MAX && self.id == source.id && self.revision == source.revision
-            && self.path == source.path && self.text == source.text
+            && self.origin == source.origin && self.path == source.path && self.text == source.text
     }
 
     pub(crate) fn dirty(&self) -> bool { self.text != self.saved }
 
     pub(crate) fn label(&self) -> String {
         if self.path.is_empty() {
-            format!("Untitled {}", self.id)
+            self.name.clone().unwrap_or_else(|| format!("Untitled {}", self.id))
         } else {
             Path::new(&self.path).file_name().and_then(|name| name.to_str())
                 .unwrap_or(&self.path).to_owned()
         }
     }
 
-    fn pristine_blank(&self) -> bool { self.path.is_empty() && self.text.is_empty() && !self.dirty() }
+    fn pristine_blank(&self) -> bool { self.name.is_none() && self.path.is_empty() && self.text.is_empty() && !self.dirty() }
 }
 
 /// Captured source metadata, not a reference to mutable editor text.
 pub(crate) struct RunSource {
     id: u64,
     revision: u64,
+    origin: SourceOrigin,
     label: String,
     path: String,
     text: String,
@@ -72,6 +86,8 @@ pub(crate) struct RunSource {
 impl RunSource {
     pub(crate) fn tab_id(&self) -> u64 { self.id }
     pub(crate) fn text(&self) -> &str { &self.text }
+    #[cfg(test)]
+    pub(crate) fn is_agent_origin(&self) -> bool { self.origin == SourceOrigin::Agent }
 }
 
 pub(crate) struct Editor {
@@ -112,6 +128,13 @@ impl Editor {
     pub(crate) fn identity(&self) -> Option<&Path> { self.current().identity.as_deref() }
     pub(crate) fn text(&self) -> &str { &self.current().text }
     pub(crate) fn set_text(&mut self, text: String) { self.current_mut().set_text(text); }
+    /// Accepting a proposal records its origin, not permission to execute it.
+    pub(crate) fn accept_agent_source(&mut self, capture: &RunSource, replacement: String) -> Result<(), String> {
+        if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
+        validate_source(&replacement)?;
+        self.current_mut().set_agent_text(replacement);
+        Ok(())
+    }
     pub(crate) fn tabs(&self) -> &[Tab] { &self.tabs }
     pub(crate) fn active_tab_mut(&mut self) -> &mut Tab { self.current_mut() }
     pub(crate) fn dirty(&self) -> bool { self.current().dirty() }
@@ -154,9 +177,10 @@ impl Editor {
         }
         let text = read_source_file(file).map_err(|error| format!("{path}: {error}"))?;
         let reuse = self.tabs.len() == 1 && self.current().pristine_blank();
-        let id = if reuse { self.current().id } else { self.allocate()? };
-        let revision = if reuse { self.current().revision.saturating_add(1) } else { 0 };
-        let tab = Tab { id, revision, path: path.into(), identity: Some(identity), saved: text.clone(), text };
+        // A new file is a different model even when it replaces the placeholder.
+        // Never allow a model grant to follow the placeholder into another file.
+        let id = self.allocate()?;
+        let tab = Tab { id, revision: 0, origin: SourceOrigin::Unknown, name: None, path: path.into(), identity: Some(identity), saved: text.clone(), text };
         if reuse { self.tabs[self.active] = tab; } else { self.append(tab); }
         Ok(())
     }
@@ -230,7 +254,7 @@ impl Editor {
     pub(crate) fn capture_source(&self) -> RunSource {
         let tab = self.current();
         let label = if tab.path.is_empty() { tab.label() } else { tab.path.clone() };
-        RunSource { id: tab.id, revision: tab.revision, label, path: tab.path.clone(), text: tab.text.clone() }
+        RunSource { id: tab.id, revision: tab.revision, origin: tab.origin, label, path: tab.path.clone(), text: tab.text.clone() }
     }
 
     pub(crate) fn capture_run(&self) -> Result<(ModelInput, RunSource), String> {
@@ -259,6 +283,10 @@ impl Editor {
         format!("Run source: {}{suffix}", source.label)
     }
 }
+
+// The Assistant remains disabled until its execution and provider boundaries qualify.
+#[cfg(test)]
+mod authoring;
 
 #[cfg(test)]
 mod tests;

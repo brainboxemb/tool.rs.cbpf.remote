@@ -72,6 +72,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I042 | [Retained result request bound](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/133) | Preserve the previous preview on serialized request overflow. |
 | I043 | [Mandatory sandbox and document interface](dhf/changes/0043-sandbox-document-interface.md) | Record approved target and scope; no new execution authority. |
 | I044 | [Shared document revisions](dhf/changes/0044-document-revisions.md) | Extract the existing document owner; invalidate stale source captures even after text is restored. |
+| I045 | [Source provenance and execution admission](dhf/changes/0045-source-execution-admission.md) | Integrate restrictive origin tracking separately; I045b #173 remains the mandatory shared execution boundary. |
 
 | I047 | [Independent measurement reuse](dhf/changes/0047-independent-measurement-reuse.md) | Keep geometry verification coverage; PR and permanent DEV passed. |
 | I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |
@@ -85,7 +86,8 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 | --- | --- | --- |
 | I060 | [Restore API index and lookup](dhf/changes/0060-assistant-reference.md) | Reuse the current catalog and old reference lookup behavior; test-only adapter, no new agent grant. |
 | I045 / I054 | Source admission and isolated CAD Run | Existing prerequisites for safe user-initiated Run of agent-authored source. |
-| Later | Restore existing scoped model tools and validation | Use current document revisions and I052; qualify authoring without autonomous Run. |
+| I061 | [Restore scoped model authoring tools](dhf/changes/0061-model-authoring.md) | Reuse existing model tools and current document owner; no autonomous Run. |
+| Later | Restore model validation | Use I052 and exact source revisions. |
 | Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
 
 ### Sandbox migration priority

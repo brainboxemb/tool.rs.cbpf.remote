@@ -184,7 +184,8 @@ fn open_reuse_save_as_and_discard_advance_only_changed_source_identity() {
     let mut editor = Editor::default();
     let blank = editor.capture_source();
     editor.open_path(first.to_str().unwrap()).unwrap();
-    assert_eq!(editor.active_id(), blank.id);
+    assert_ne!(editor.active_id(), blank.id);
+    assert_eq!(editor.tab_count(), 1);
     assert!(!editor.matches_run(&blank));
     editor.set_text("model = 1".into());
     let before_save = editor.capture_source();
@@ -217,4 +218,51 @@ fn exhausted_revision_cannot_match_or_capture_run() {
     assert!(editor.capture_run().is_err());
     editor.set_text("model = 1".into());
     assert_eq!(editor.current().revision, u64::MAX);
+}
+
+#[test]
+fn agent_origin_invalidates_identical_capture_and_remains_restrictive() {
+    let dir = Directory::new();
+    let path = dir.0.join("agent.py");
+    let mut editor = Editor::default();
+    editor.set_text("model = 1".into());
+    let unknown = editor.capture_source();
+    assert_eq!(unknown.origin, SourceOrigin::Unknown);
+    editor.accept_agent_source(&unknown, "model = 1".into()).unwrap();
+    let agent = editor.capture_source();
+    assert_eq!(agent.origin, SourceOrigin::Agent);
+    assert!(!editor.matches_run(&unknown));
+    assert!(editor.accept_agent_source(&unknown, "stale".into()).is_err());
+    assert!(editor.matches_run(&agent));
+    editor.set_text("model = 2".into());
+    editor.set_text("model = 1".into());
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Agent);
+    editor.save_path(path.to_str().unwrap()).unwrap();
+    editor.set_text("local edit".into());
+    editor.discard();
+    assert_eq!(editor.text(), "model = 1");
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Agent);
+    let agent_tab = editor.active_id();
+    editor.new_buffer().unwrap();
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Unknown);
+    editor.select(agent_tab).unwrap();
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Agent);
+    editor.close_tab(agent_tab, false).unwrap();
+    editor.open_path(path.to_str().unwrap()).unwrap();
+    // An ordinary source file is not independent proof of native trust.
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Unknown);
+}
+
+#[test]
+fn invalid_agent_replacement_preserves_origin_and_revision() {
+    let mut editor = Editor::default();
+    editor.set_text("local".into());
+    let original = editor.capture_source();
+    assert!(editor.accept_agent_source(&original, "invalid\0source".into()).is_err());
+    assert!(editor.matches_run(&original));
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Unknown);
+    editor.accept_agent_source(&original, "agent replacement".into()).unwrap();
+    assert_eq!(editor.text(), "agent replacement");
+    assert_eq!(editor.capture_source().origin, SourceOrigin::Agent);
+    assert!(!editor.matches_run(&original));
 }

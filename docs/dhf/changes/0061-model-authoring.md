@@ -16,7 +16,7 @@ Adapt the old Remote's `model_access.rs` and `forge_model.rs` behavior. A grant 
 | model_update | model_id, revision, source | replacement at exact expected revision; no file save or CAD |
 | api_index / api_lookup | existing I060 arguments | existing verified reference |
 
-Use the same model name, request ID, JSON size and creation count bounds as the previous Remote. A create does not select a different tab; it creates a dirty unsaved model in the existing editor. The owner records Agent origin; edits preserve restrictive origin. An identical update to a previously unknown-origin model invalidates old captures. Closing a model never reuses its identity. Revocation prevents further tools, including reference access. A user controls eventual save and local Run.
+Use the same model name, request ID, JSON size and creation count bounds as the previous Remote. A create does not select a different tab; it creates a named unsaved model in the existing editor (dirty when the source differs from the empty saved buffer). Replacing a pristine placeholder with an opened file allocates a fresh ID rather than reusing the placeholder's grant. The visible single-tab behavior is unchanged. The owner records Agent origin; edits preserve restrictive origin. An identical update to a previously unknown-origin model invalidates old captures. Closing a model never reuses its identity. Revocation prevents further tools, including reference access. A user controls eventual save and local Run.
 
 ## Verification
 
@@ -27,4 +27,4 @@ Use the same model name, request ID, JSON size and creation count bounds as the 
 
 ## Status
 
-Independent implementation branch, pending Stage A provenance integration and focused qualification. No production Assistant grant.
+Stage A provenance tracking is integrated. Focused qualification pending. No production Assistant grant.

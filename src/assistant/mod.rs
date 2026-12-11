@@ -3,6 +3,8 @@
 // Adapted from Forge CAD Remote 6a236ac32bbc6cfce22b17c67fce7bf1191732b3 (MIT).
 // See LICENSES/forge-cad-remote-MIT.txt.
 pub mod wire;
+#[cfg(test)]
+mod model_access;
 #[cfg(any(target_os="linux",windows))]
 pub mod discovery;
 #[cfg(any(target_os="linux",windows))]
