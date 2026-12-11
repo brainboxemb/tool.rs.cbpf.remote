@@ -23,3 +23,7 @@ Do not interrupt the active I045b retry. Apply this correction only if the exist
 See issue #192 for the measured earlier cancelled Windows jobs. The proposed correction is not qualified yet.
 
 The retry on I045b commit `dcff5d2d` (job 150049049356) passed compilation, Rust tests, GUI smoke and the real-CAD WASM fixture, then was cancelled during product CAD verification at the 20-minute ceiling. Apply the correction on the I045b candidate; no product code change is included in this correction.
+
+## Qualification observations and Linux correction
+
+On unchanged product head `05b5a554b0dd`, Windows job 150063804273 completed successfully and uploaded executable artifact 16536992758, including the live CAD fixture (81.796 s) and actual GUI parameter Apply (36.016 s). The same run's Linux job 150063804105 reached the 300 s aggregate Xvfb fixture deadline after all eleven model cases succeeded, before completing GUI qualification. The earlier complete Linux fixture on job 150049136974 took 271.347 s. Keep individual request and case limits and all checks unchanged; increase only the aggregate WASM desktop fixture limit on Linux from 300 to 420 s, leaving non-WASM at 240 s. This is not a product execution deadline or performance target. Qualify the resulting exact revision on both platforms before acceptance.
