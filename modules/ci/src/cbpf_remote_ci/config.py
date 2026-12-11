@@ -7,9 +7,16 @@ import yaml
 from .environment import prepared_image
 
 # The runner defines execution order and prerequisites.
-TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "control", "performance")
+TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "control", "wasm", "performance")
 APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
 LOCAL_DEFAULT = ("build", "test", "transport")
+TRACKS = ("standard", "secure-engine")
+
+
+def track_tasks(tasks, track):
+    if track not in TRACKS:
+        raise ValueError("Invalid build track")
+    return [task for task in tasks if (task == "wasm") == (track == "secure-engine")]
 
 
 def validate_list(chosen, allowed, label, *, allow_empty=False):
@@ -103,22 +110,24 @@ def product_scope(path):
     both = windows or manifest
 
     if path == ".gitmodules" or path == "vendor/cbpf" or path.startswith("vendor/cbpf/"):
-        return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
+        return {"build", "test", "execution", "cbpf-source", "gui", "control", "wasm"}, True
 
     if path.startswith("crates/control/"):
         tasks = {"transport"}
         if not test:
-            tasks.update(("build", "test", "control"))
+            tasks.update(("build", "test", "control", "wasm"))
         return tasks, both
 
     if path.startswith("crates/model-guest/"):
-        return {"build", "test", "cbpf-source", "control"}, both or path.endswith("/build.rs")
+        return {"wasm"}, both or path.endswith("/build.rs")
 
     if path.startswith("crates/model-execution/"):
-        if path.endswith("/tests/wasm_cad.rs"):
-            return {"build", "test", "cbpf-source", "control"}, True
+        if path.startswith("crates/model-execution/tests/wasm_"):
+            return {"wasm"}, True
+        if path.startswith("crates/model-execution/src/wasm"):
+            return {"wasm"}, both
         if path.endswith("/build.rs"):
-            return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
+            return {"build", "test", "execution", "cbpf-source", "gui", "control", "wasm"}, True
         tasks = {"execution"}
         if test:
             actual_source = path.endswith(("/cbpf_source.rs", "/wasm_validation.rs", "/wasm_execution_probe.rs"))
@@ -126,12 +135,15 @@ def product_scope(path):
                 tasks.add("cbpf-source")
             return tasks, both or actual_source
         tasks.update(("build", "test", "cbpf-source"))
-        if path.startswith("crates/model-execution/src/wasm"):
-            tasks.add("control")
+        if path.endswith(("/src/lib.rs", "/Cargo.toml")):
+            tasks.add("wasm")
         if path.startswith(tuple(f"crates/model-execution/src/{part}/"
                                  for part in ("embedded", "callback", "model", "process", "python"))):
             tasks.add("control")
         return tasks, both or "/embedded/" in path
+
+    if path == "modules/verification/src/cbpf_remote_verification/wasm.py":
+        return {"wasm"}, True
 
     if path.startswith(("src/", "tests/")):
         tasks = {"build", "test"}
@@ -208,7 +220,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
     else:
         reason = "local development"
         if full:
-            required = set(tasks)
+            required = set(track_tasks(tasks, "standard"))
         elif explicit is not None:
             required = set(validate_tasks(explicit, tasks))
         elif chosen is not None:
@@ -219,7 +231,9 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         platforms = set()
         module_tests = False
     selected = [task for task in tasks if task in required]
-    image, image_reason = prepared_image(root, selected) if hosted and "linux" in platforms else (
+    if not hosted and "wasm" in selected and len(selected) != 1:
+        raise ValueError("Run wasm separately from standard tasks")
+    image, image_reason = prepared_image(root, track_tasks(selected, "standard")) if hosted and "linux" in platforms else (
         "", "local or native-only environment")
     return {
         "prepared_image": image,
@@ -234,6 +248,13 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
 def matrix(config, resolved):
     if not resolved["tasks"] and not resolved["module_tests"]:
         return []
-    return [{"platform": name, **config["runners"][name],
-             "image": resolved["prepared_image"] if name == "linux" else ""}
-            for name in resolved["platforms"]]
+    rows = []
+    for track in TRACKS:
+        tasks = track_tasks(resolved["tasks"], track)
+        if not tasks and not (track == "standard" and not resolved["tasks"] and resolved["module_tests"]):
+            continue
+        for name in resolved["platforms"]:
+            rows.append({"platform": name, **config["runners"][name], "track": track,
+                         "binary": config["runners"][name]["binary"] if "build" in tasks else "",
+                         "image": resolved["prepared_image"] if name == "linux" and track == "standard" else ""})
+    return rows

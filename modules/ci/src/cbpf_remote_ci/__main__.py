@@ -16,8 +16,8 @@ from cbpf_remote_build.build import EVIDENCE, build, measured, performance, targ
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
-from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve
-from cbpf_remote_verification.control import control, control_settings
+from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve, track_tasks
+from cbpf_remote_verification.control import control, control_settings, wasm_control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
@@ -47,7 +47,7 @@ def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda re
     if module_tests:
         run("module_tests", module_tests)
     # The performance task edits and rebuilds source. Complete the restored
-    # build before testing the final executable, not after its qualification.
+    # build before testing the final executable, not after its tests.
     ordered = list(tasks)
     if "performance" in ordered and "build" in ordered:
         ordered.remove("performance")
@@ -70,7 +70,7 @@ def main():
     parser.add_argument("--ci", action="store_true", help="Resolve hosted scope and prepare test dependencies")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tasks", help="Comma-separated local tasks")
-    mode.add_argument("--full", action="store_true", help="Run all local tasks")
+    mode.add_argument("--full", action="store_true", help="Run all standard product tasks locally; use --tasks wasm separately")
     args = parser.parse_args()
     if args.ci and (args.tasks is not None or args.full):
         parser.error("Use workflow_dispatch for a hosted full run")
@@ -141,9 +141,17 @@ def main():
         host = "windows" if os.name == "nt" else "linux"
         if expected is None or json.loads(expected) != binding or host not in resolved["platforms"]:
             raise ValueError("Runner scope does not match the hosted plan")
-        selected_image = resolved["prepared_image"] if host == "linux" else ""
-        if os.getenv("CBPF_CI_IMAGE", "") != selected_image:
-            raise ValueError("Runner environment does not match the hosted plan")
+        track = os.getenv("CBPF_CI_TRACK", "")
+        selected = [row for row in matrix(config, resolved) if row["platform"] == host and row["track"] == track]
+        if len(selected) != 1 or os.getenv("CBPF_CI_IMAGE", "") != selected[0]["image"]:
+            raise ValueError("Runner track or environment does not match the hosted plan")
+    else:
+        track = "secure-engine" if tasks == ["wasm"] else "standard"
+    plan["requested_tasks"] = tasks
+    tasks = track_tasks(tasks, track)
+    plan.update(track=track, tasks=tasks, full_scope=tasks == track_tasks(config["tasks"], track))
+    write_json("build-plan.json", plan)
+    print("Build track:", track, "| Tasks:", ", ".join(tasks) or "module tests", flush=True)
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
@@ -194,7 +202,12 @@ def main():
         record_rustc()
         source = get_source()
         cbpf_source(dependencies["cbpf"], args.ci, source)
+
+    def verify_wasm():
+        record_rustc()
+        source = get_source()
         wasm_validation(source, dependencies["cbpf"]["revision"])
+        wasm_control(control_config, args.ci, source)
 
     runners = {
         "build": compile_product,
@@ -205,8 +218,8 @@ def main():
         "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
         "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
-                                   rustpython_revision=dependencies["rustpython"]["revision"],
-                                   wasm_cad="cbpf-source" in tasks),
+                                   rustpython_revision=dependencies["rustpython"]["revision"]),
+        "wasm": verify_wasm,
         "performance": performance,
     }
     def unit():
