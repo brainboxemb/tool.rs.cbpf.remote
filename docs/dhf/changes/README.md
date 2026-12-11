@@ -137,6 +137,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I072 | [Separate ordinary product and WASM engine builds](0072-separate-builds.md) |
 
+| I067 | [SolidCraft discovery diagnostics](0067-discovery-diagnostics.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
