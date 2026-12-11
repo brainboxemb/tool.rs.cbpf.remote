@@ -141,6 +141,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I068 | [Communication command names and actions](0068-communication-command-names.md) |
 
+| I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
+
 | I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
 
 | I075 | [Verify local MCP against actual desktop](0075-mcp-live-desktop.md) |
