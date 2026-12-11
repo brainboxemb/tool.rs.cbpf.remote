@@ -144,19 +144,6 @@ def main():
         selected_image = resolved["prepared_image"] if host == "linux" else ""
         if os.getenv("CBPF_CI_IMAGE", "") != selected_image:
             raise ValueError("Runner environment does not match the hosted plan")
-    # Temporary I069 dependency-resolution candidate only. Remove this block
-    # and commit the exact generated lock before any product qualification.
-    if args.ci and branch == "issue/195-i069-local-mcp":
-        import base64
-        measured("Resolve candidate MCP lock", ["cargo", "update", "--workspace"], timeout=180)
-        lock = Path("Cargo.lock").read_bytes()
-        (EVIDENCE / "mcp-candidate-Cargo.lock").write_bytes(lock)
-        print("MCP_LOCK_SHA256", hashlib.sha256(lock).hexdigest(), flush=True)
-        encoded = base64.b64encode(lock).decode("ascii")
-        for index in range(0, len(encoded), 1000):
-            print(f"MCP_LOCK {index//1000:04d} {encoded[index:index+1000]}", flush=True)
-        raise SystemExit("Lock candidate only. No product qualification was run.")
-
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
