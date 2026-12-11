@@ -48,7 +48,7 @@ impl Catalog {
             [] => return Err("Unknown public modeling operation; call api_index and use its exact ID".into()),
             [row] => {
                 let mut detail = row.detail.clone();
-                if let Some(examples) = detail["examples"].as_array_mut() {
+                if let Some(examples) = detail.get_mut("examples").and_then(Value::as_array_mut) {
                     for example in examples {
                         if let Some(fields) = example.as_object_mut() {
                             fields.remove("expected");
