@@ -16,8 +16,8 @@ I001–I009 are accepted direct-control foundations. I010–I012a retain experim
 | I010 | [Python reference investigation](dhf/changes/0010-python-execution.md) | Historical evidence; Runtime selection withdrawn |
 | I011 | [Shared Runtime integration](dhf/changes/0011-cbpf-runtime.md) | Merged historically; recovery required |
 | I012/I012a | Editor / build experiments | Open experimental PRs; selectively review independent work |
-| I013 | [Independent execution architecture](dhf/changes/0013-independent-execution.md) | Restore baseline, audit, then qualify a standalone experiment |
-| I014 | [Source-only CBPF experiment](dhf/changes/0014-cbpf-source.md) | Prove qualified source loading without CAD |
+| I013 | [Independent execution architecture](dhf/changes/0013-independent-execution.md) | Restore baseline, audit, then test a standalone experiment |
+| I014 | [Source-only CBPF experiment](dhf/changes/0014-cbpf-source.md) | Prove verified source loading without CAD |
 | I015 | [Separate transport and verification](dhf/changes/0015-control-separation.md) | Independent protocol library and preserved fixture regression |
 
 | I016a | [Actual native callback](dhf/changes/0016-native-callback.md) | Real CBPF command through Rust with upstream synthetic response |
@@ -54,17 +54,17 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I028 | [Workbench](dhf/changes/0028-workbench.md) | Restore menu, toolbar, editor, docking layout, status bar, themes and functional Problems, Output and Communication panels. |
 | I020a | [Reuse compiled dependencies](dhf/changes/0020a-compiled-dependencies.md) | Correct repeated cold builds before I029; prove reuse across separate hosted runs on both platforms. |
 | I029 | [Project Explorer](dhf/changes/0029-project-explorer.md) | Local files, directories and project descriptors. |
-| I030 | [Box Boolean qualification (historical)](dhf/changes/0030-box-booleans.md) | Operation-specific implementation superseded by I030r; retain regression evidence. |
-| I030r | [Generic CBPF model execution](dhf/changes/0030r-generic-execution.md) | Remove application CAD-operation dispatch, retain explicit document ownership, qualify representative real models. I030a/I030b operation slices superseded. |
+| I030 | [Box Boolean tests (historical)](dhf/changes/0030-box-booleans.md) | Operation-specific implementation superseded by I030r; retain regression evidence. |
+| I030r | [Generic CBPF model execution](dhf/changes/0030r-generic-execution.md) | Remove application CAD-operation dispatch, retain explicit document ownership, test representative real models. I030a/I030b operation slices superseded. |
 | I031 | [Parameters](dhf/changes/0031-parameters.md) | Read, edit and apply confirmed parameter values into a new CAD tab. |
 | I031a | [Close editor tabs](dhf/changes/0031a-tab-close.md) | Direct close controls and explicit dirty-source decision. |
 | I031b | [CI configuration alignment](dhf/changes/0031b-ci-alignment.md) | Restore SCPF/catalog conventions before Run History. |
 | I032 | [Run history](dhf/changes/0032-run-history.md) | Read-only retained Run and Apply observations for the active source tab. |
 | I033 | [API reference](dhf/changes/0033-api-reference.md) | Integrate the exact generated CBPF reference and read-only browser. |
-| I034 | [Assistant](dhf/changes/0034-assistant.md) | Explicit local ACP chat; PR and permanent DEV qualified. Real configured provider manual acceptance remains open. |
-| I035 | [Explicit model context](dhf/changes/0035-assistant-model-context.md) | Exact unsaved source and selected API entries; PR and permanent DEV qualified. |
-| I036 | [Source proposal selection](dhf/changes/0036-assistant-source-proposals.md) | Local review of a complete replacement from an eligible finished response; PR and permanent DEV qualified. |
-| I037 | [Compare and accept source](dhf/changes/0037-apply-assistant-proposal.md) | Guarded local unsaved replacement and editor Undo/Redo; PR and permanent DEV qualified. |
+| I034 | [Assistant](dhf/changes/0034-assistant.md) | Explicit local ACP chat; PR and permanent DEV tests passed. Real configured provider manual acceptance remains open. |
+| I035 | [Explicit model context](dhf/changes/0035-assistant-model-context.md) | Exact unsaved source and selected API entries; PR and permanent DEV tests passed. |
+| I036 | [Source proposal selection](dhf/changes/0036-assistant-source-proposals.md) | Local review of a complete replacement from an eligible finished response; PR and permanent DEV tests passed. |
+| I037 | [Compare and accept source](dhf/changes/0037-apply-assistant-proposal.md) | Guarded local unsaved replacement and editor Undo/Redo; PR and permanent DEV tests passed. |
 | I038 | [Reviewed source to SolidCraft](dhf/changes/0038-reviewed-model-run.md) | PR and permanent DEV passed; fixed reviewed source through ordinary Run and independent geometry checks. |
 | I039 | [Explicit retained Run context](dhf/changes/0039-run-result-context.md) | PR and permanent DEV passed; selected completed Run/Apply observation, explicit preview and no automatic sharing. |
 | I040 | [Hosted Linux setup](dhf/changes/0040-linux-gui-setup.md) | Existing bounded package-index recovery reused; PR and permanent DEV passed. |
@@ -80,7 +80,7 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 
 ### Independent product and isolation tracks (maintainer decision, 11 December 2026)
 
-The maintainer directed a split at 17:41 UTC: finish and release the ordinary trusted-local Remote with the existing embedded RustPython, while developing the isolated WASM execution independently. See [Verification Specification](verification.md) and [I071](dhf/changes/0071-verification-specification.md). Track A must build and qualify without Wasmtime or the guest. Track B keeps the I043 isolation requirements and its own engine qualification; integrate the isolated variant only after acceptance. Use shared workbench, document, CAD operation and transport code in one workspace. No untrusted/agent-originated native execution, no autonomous Assistant in the ordinary release. The eventual shared isolated path is not a gate for Track A. Both variants may continue to release independently, using separate build jobs, test reports and artifacts (maintainer clarification 17:43 UTC). No combined build or release gate. The precise build variant and CI changes remain to be implemented and verified.
+The maintainer directed a split at 17:41 UTC: finish and release the ordinary trusted-local Remote with the existing embedded RustPython, while developing the isolated WASM execution independently. See [Verification Specification](verification.md) and [I071](dhf/changes/0071-verification-specification.md). Track A must build and pass its tests without Wasmtime or the guest. Track B keeps the I043 isolation requirements and its own engine tests; integrate the isolated variant only after acceptance. Use shared workbench, document, CAD operation and transport code in one workspace. No untrusted/agent-originated native execution, no autonomous Assistant in the ordinary release. The eventual shared isolated path is not a gate for Track A. Both variants may continue to release independently, using separate build jobs, test reports and artifacts (maintainer clarification 17:43 UTC). No combined build or release gate. The precise build variant and CI changes remain to be implemented and verified.
 
 ### Ordinary workflow recovery priority (11 December 2026)
 
@@ -89,11 +89,11 @@ Maintainer acceptance reported connection discovery, catalog project Run and par
 | Step | Goal | Scope |
 | --- | --- | --- |
 | I066 | [Shared workbench commands](dhf/changes/0066-workbench-commands.md) | Common owner-side command names, submission IDs, GUI and executable smoke dispatch; no listener yet. |
-| Follow-up | Local MCP and ordinary workflow | Restore the previous authenticated local MCP server as a thin adapter; qualify actual catalog source/project, parameters, Apply and Communication. Keep test authorization separate from autonomous Assistant grants. |
+| Follow-up | Local MCP and ordinary workflow | Restore the previous authenticated local MCP server as a thin adapter; test actual catalog source/project, parameters, Apply and Communication. Keep test authorization separate from autonomous Assistant grants. |
 
 ### Assistant restoration priority (11 December 2026)
 
-Restore the previous Remote's existing authoring workflow rather than introduce a new skills system. Keep two selectable modes: Authoring (proposed default; user initiates isolated Run) and Authoring & Execution (agent may also Run and inspect the exact result). Expose validation as a separate follow-up to authoring; source/model validity is not proof of geometry. The mode must control actual tool capabilities. Reuse the previous role, tool schemas, version-matched catalog and regression cases; adapt their implementation to the current document owner and WASM path. No old Runtime dependency. External provider containment is required in both modes. Keep Assistant launch disabled until the applicable boundaries are qualified.
+Restore the previous Remote's existing authoring workflow rather than introduce a new skills system. Keep two selectable modes: Authoring (proposed default; user initiates isolated Run) and Authoring & Execution (agent may also Run and inspect the exact result). Expose validation as a separate follow-up to authoring; source/model validity is not proof of geometry. The mode must control actual tool capabilities. Reuse the previous role, tool schemas, version-matched catalog and regression cases; adapt their implementation to the current document owner and WASM path. No old Runtime dependency. External provider containment is required in both modes. Keep Assistant launch disabled until the applicable boundary tests pass.
 
 | Step | Goal | Scope |
 | --- | --- | --- |
@@ -112,9 +112,9 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features in Track B; do not block the ordinary Track A release on these milestones.
 
 - Extract the existing revision-bound document owner (I044). Enforce provenance and fail-closed native admission before enabling any new agent operation; independently verify session grants.
-- Independently qualify embedded WASM evaluation with RustPython and actual CBPF, bounded resources and no ambient I/O. Measure normal incremental build and runtime cost.
-- Qualify the trusted host CAD document capability and isolated Run/inspection with real SolidCraft on both platforms. Keep existing native path limited to trusted local source until equivalent WASM acceptance.
-- Qualify agent process/tool containment, revocation and repeated edit/validate/run/inspect without per-action approvals. Consider retirement of native evaluation only as a separate future product decision; equivalent isolated acceptance does not automatically end the ordinary release track.
+- Independently test embedded WASM evaluation with RustPython and actual CBPF, bounded resources and no ambient I/O. Measure normal incremental build and runtime cost.
+- Test the trusted host CAD document capability and isolated Run/inspection with real SolidCraft on both platforms. Keep existing native path limited to trusted local source until equivalent WASM acceptance.
+- Test agent process/tool containment, revocation and repeated edit/validate/run/inspect without per-action approvals. Consider retirement of native evaluation only as a separate future product decision; equivalent isolated acceptance does not automatically end the ordinary release track.
 
 Measure startup, incremental GUI and execution rebuilds, CI feedback and representative model run times as development proceeds. Do not introduce a new build architecture without measured need. Every acceptance ZIP contains one standalone executable and an automatically generated report with individual test cases. Keep manual acceptance and public redistribution rights separate.
 
