@@ -87,7 +87,8 @@ class ReportTests(unittest.TestCase):
                                          "closed_desktop_refused": True, "original_geometry_preserved": True,
                                          "independent_revision_before": 1, "independent_revision_after": 1})
             absolute = model(24000, [-30,-20,20], [30,20,30])
-            absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True)
+            absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True,
+                            load_callback_refused=True, scope_denial_sticky=True, partial_stage_not_activated=True)
             write("model-check.json", absolute)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -98,6 +99,7 @@ class ReportTests(unittest.TestCase):
                 "join": model(3700, [-10,-10,-2.5], [10,10,10.5]),
                 "intersect": model(2000, [-10,-5,-5], [10,5,5]),
             }
+            primitives["large_box"]["diagnostic_verified"] = True
             for name in ("cut", "join", "intersect"):
                 primitives[name]["native_calls"] = 2
             write("primitive-check.json", primitives)

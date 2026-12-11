@@ -218,10 +218,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          control.get("independent_revision_before") == control.get("independent_revision_after") and
          tasks.get("control", {}).get("status") == "passed", "control-check.json", "control")
     model = read("model-check.json")
-    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and missing model source refused; previous documents unchanged.",
+    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and missing model source refused; load callback and post-write scope denial checked; partial stage not activated; previous documents unchanged.",
          model, geometry_matches(model, 24000, [-30,-20,20], [30,20,30], .001, .001) and
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
-             "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "new_tab_active")),
+             "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "load_callback_refused",
+             "scope_denial_sticky", "partial_stage_not_activated", "new_tab_active")),
          "model-check.json", "control")
 
     primitives = read("primitive-check.json")
@@ -234,6 +235,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         result = primitives.get(name, {})
         valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6) and
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
+        if name == "large_box":
+            valid = valid and result.get("diagnostic_verified") is True
         case(identifier, f"{name}: one closed body; volume {volume:.9f} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
