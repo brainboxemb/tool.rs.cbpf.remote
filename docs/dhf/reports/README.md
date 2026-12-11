@@ -148,6 +148,8 @@ Write a report after every work session. A report records results, not intended 
 | [I053-01](I053-01.md) | Actual synthetic WASM command probe qualified; DEV merge, permanent checks pending |
 | [I053-02](I053-02.md) | Permanent DEV and independent image qualification passed |
 
+| [I056-01](I056-01.md) | PR Linux/Windows and required permanent DEV scope passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
