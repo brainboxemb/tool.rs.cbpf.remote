@@ -25,10 +25,16 @@ windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "W
 
 [workspace]
 resolver = "3"
-members = ["crates/model-execution", "crates/control"]
+members = ["crates/model-execution", "crates/control", "crates/model-guest"]
 default-members = ["."]
 
 # Optimize linked dependencies without optimizing ordinary application edits.
 [profile.dev.package."*"]
 opt-level = 1
 debug = 0
+
+[profile.guest]
+inherits = "dev"
+opt-level = 1
+debug = 0
+panic = "abort"

@@ -135,6 +135,13 @@ Write a report after every work session. A report records results, not intended 
 
 | [I051-01](I051-01.md) | ForgeScript role; uncontained Assistant launch refused; restricted PR and permanent DEV qualified |
 
+| [I052-01](I052-01.md) | First WASM guest compiled; CBPF import failed; corrected locked qualification pending |
+
+| [I052-02](I052-02.md) | Integrated DEV; locked Linux qualification started |
+| [I052-03](I052-03.md) | Actual Linux CBPF WASM validation passed; permanent candidate pending |
+
+| [I052-04](I052-04.md) | Ordinary Linux pass; Windows CRLF blob mismatch reproduced and corrected; retry pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

@@ -128,3 +128,7 @@ The full CI uses the exact application executable for frozen imports, pinned cal
 ## Version-matched API reference
 
 The existing product build checks the unchanged generated artifact at src/reference/modeling.json against provenance.json and the verified CBPF submodule revision before Cargo. Preserve its exact bytes on Windows via .gitattributes. A normal bare Cargo build without the verified revision marker leaves the reference browser unavailable; use the existing Python build module for a matched reference. Update provenance and the generated upstream artifact together with the CBPF source pin. No runtime network access or extra distribution file.
+
+## I052 isolated model validation
+
+`python -m cbpf_remote_ci --tasks cbpf-source` also builds the pinned RustPython/CBPF guest with `cargo build --locked` for `wasm32-unknown-unknown` and runs the explicit Wasmtime validation tests. The task installs that Rust target when needed, so it uses the native development runner, not the offline dependency-only image. `wasm-identity.json` and `wasm-validation.json` record guest identity and actual validation evidence separately from application and CAD results. I052 is not a product Run path and does not enable the Assistant.

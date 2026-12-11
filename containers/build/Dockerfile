@@ -39,9 +39,10 @@ WORKDIR /work
 COPY Cargo.toml Cargo.lock ./
 COPY crates/control/Cargo.toml crates/control/Cargo.toml
 COPY crates/model-execution/Cargo.toml crates/model-execution/Cargo.toml
-RUN mkdir -p src crates/control/src crates/model-execution/src \
+COPY crates/model-guest/Cargo.toml crates/model-guest/Cargo.toml
+RUN mkdir -p src crates/control/src crates/model-execution/src crates/model-guest/src \
     && printf 'fn main() {}\n' > src/main.rs \
-    && touch crates/control/src/lib.rs crates/model-execution/src/lib.rs \
+    && touch crates/control/src/lib.rs crates/model-execution/src/lib.rs crates/model-guest/src/lib.rs \
     && cargo build --locked \
     && cargo test --locked --no-run \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \
