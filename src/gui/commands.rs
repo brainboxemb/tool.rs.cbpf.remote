@@ -5,12 +5,12 @@ use serde_json::{Value,json};
 
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum WorkbenchCommand {
-    Connect, Check, Disconnect, Run, Apply, ConnectionStatus, Commands,
+    Connect, Check, Disconnect, Run, Apply, ConnectionStatus, Commands, Communication, Parameters, RunResult,
 }
 
 impl WorkbenchCommand {
-    const ALL: [Self;7] = [Self::Connect,Self::Check,Self::Disconnect,Self::Run,
-        Self::Apply,Self::ConnectionStatus,Self::Commands];
+    const ALL: [Self;10] = [Self::Connect,Self::Check,Self::Disconnect,Self::Run,
+        Self::Apply,Self::ConnectionStatus,Self::Commands,Self::Communication,Self::Parameters,Self::RunResult];
 
     pub(super) fn id(self) -> &'static str {
         match self {
@@ -21,6 +21,9 @@ impl WorkbenchCommand {
             Self::Apply => "parameters.apply",
             Self::ConnectionStatus => "connection.status",
             Self::Commands => "app.commands",
+            Self::Communication => "communication.list",
+            Self::Parameters => "parameters.list",
+            Self::RunResult => "run.result",
         }
     }
 
@@ -47,7 +50,7 @@ mod tests {
     #[test]
     fn stable_unique_commands_and_strict_arguments() {
         let ids = WorkbenchCommand::ALL.map(WorkbenchCommand::id);
-        assert_eq!(ids.into_iter().collect::<std::collections::BTreeSet<_>>().len(),7);
+        assert_eq!(ids.into_iter().collect::<std::collections::BTreeSet<_>>().len(),10);
         for command in WorkbenchCommand::ALL {
             assert_eq!(WorkbenchCommand::parse(command.id(),&json!({})),Ok(command));
             for args in [Value::Null,json!([]),json!({"document":"other"})] {
