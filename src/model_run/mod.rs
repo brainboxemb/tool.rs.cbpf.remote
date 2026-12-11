@@ -145,13 +145,15 @@ impl RunEngine {
             applied_parameters = Some(json!({"source_document":edit.document_id,
                 "source_revision":edit.revision,"changes":edit.changes,"native_batch":batch}));
         }
-        let measurement = target.finish(client, deadline, stop)
-            .map_err(|error| format!("Model inspection (document: {}): {error}", target.id))?;
+        // Verify Apply's resulting parameter values before publishing the stage.
+        // An ordinary Run may still report a parameter observation error.
         let parameters = read_parameters(client, &target.id, deadline, stop);
         if let Some((edit, confirmed)) = &original {
             let actual = parameters.as_ref().map_err(|error| partial(error.clone()))?;
             edit.verify_after(confirmed, actual).map_err(&partial)?;
         }
+        let measurement = target.finish(client, deadline, stop)
+            .map_err(|error| format!("Model inspection (document: {}): {error}", target.id))?;
         Ok(ModelResult {
             document_id: target.id, execution, measurement, parameters, applied_parameters, native_calls, native_duration,
             elapsed: started.elapsed(),
