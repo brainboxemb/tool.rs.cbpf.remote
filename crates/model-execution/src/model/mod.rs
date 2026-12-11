@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, path::Path};
 use std::time::{Duration, Instant};
 
 const ADAPTER: &str = include_str!("../python/model.py");
+const PROJECT_ADAPTER: &str = include_str!("../python/project_imports.py");
 /// Maximum UTF-8 model source bytes, shared with the application editor.
 pub const MODEL_SOURCE_LIMIT: usize = 128 * 1024;
 
@@ -86,8 +87,11 @@ fn model_fixture(cbpf_source: Option<&Path>, filename: &str, source: &str,
     // These JSON string literals are data, not concatenated executable model statements.
     let project = imports.map(|input| json!(input.json().to_string()).to_string())
         .unwrap_or_else(|| "None".to_owned());
+    // Keep the ordinary source fixture small; project preparation is only
+    // included when a project was actually captured.
+    let helper = if imports.is_some() { PROJECT_ADAPTER } else { "" };
     Ok(format!(
-        "cbpf_source = {}\nmodel_filename = {}\nmodel_source = {}\nproject_imports_json = {}\n{}",
-        root, json!(filename), json!(source), project, ADAPTER,
+        "cbpf_source = {}\nmodel_filename = {}\nmodel_source = {}\nproject_imports_json = {}\n{}\n{}",
+        root, json!(filename), json!(source), project, helper, ADAPTER,
     ))
 }
