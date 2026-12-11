@@ -80,7 +80,7 @@ pub fn box_once(config: Config) -> Result<Value, Box<dyn std::error::Error>> {
 }
 
 
-/// Run explicit trusted model source through the same sole-owner worker.
+/// Run explicit model source through the same isolated sole-owner worker.
 pub fn run_model_once(config: Config, input: ModelInput) -> io::Result<Value> {
     let (mut client, worker) = Worker::start()?;
     let result = (|| {
@@ -99,6 +99,7 @@ pub fn run_model_once(config: Config, input: ModelInput) -> io::Result<Value> {
         }
         Ok(json!({
             "document_id": result.document_id,
+            "execution_engine": "wasm",
             "design": result.execution.value,
             "diagnostic": result.execution.diagnostic,
             "execution_ms": result.execution.elapsed.as_secs_f64() * 1000.0,

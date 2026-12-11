@@ -7,6 +7,7 @@ forge.configure_backend(SolidCraftBackend(connector=EmbeddedConnector(call)))
 with forge:
     design = forge.execute(model)
 result = json.dumps(
-    {"backend": design.backend, "bodies": list(design.created_bodies)},
+    {"backend": design.backend, "bodies": list(design.created_bodies),
+     "diagnostic": _remote_output.result()},
     allow_nan=False,
 )

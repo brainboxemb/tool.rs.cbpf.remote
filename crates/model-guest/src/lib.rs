@@ -82,7 +82,7 @@ fn evaluate(seed:u32,execute:bool)->u32{
             PROGRESS.store(1,Ordering::Relaxed);
             let scope=vm.new_scope_with_builtins();
             if scope.globals.set_item("source",vm.ctx.new_str(source).into(),vm).is_err(){return 2;}
-            let prelude="import encodings, json, _imp, sys\nsys.path.clear()\nassert _imp.is_frozen('cbpf')\nfrom cbpf.forge import Forge";
+            let prelude=include_str!("setup.py");
             let Ok(code)=vm.compile(prelude,Mode::Exec,"<validation setup>")else{return 2;};
             if let Err(error)=vm.run_code_obj(code,scope.clone()){
                 let mut detail=String::new();

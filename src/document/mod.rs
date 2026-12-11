@@ -74,6 +74,7 @@ impl Tab {
 }
 
 /// Captured source metadata, not a reference to mutable editor text.
+#[derive(Clone)]
 pub(crate) struct RunSource {
     id: u64,
     revision: u64,
@@ -86,7 +87,10 @@ pub(crate) struct RunSource {
 impl RunSource {
     pub(crate) fn tab_id(&self) -> u64 { self.id }
     pub(crate) fn text(&self) -> &str { &self.text }
-    #[cfg(test)]
+    pub(crate) fn into_execution_text(self) -> (String, String) {
+        let filename = if self.path.is_empty() { format!("<editor-{}>", self.id) } else { self.path };
+        (filename, self.text)
+    }
     pub(crate) fn is_agent_origin(&self) -> bool { self.origin == SourceOrigin::Agent }
 }
 
@@ -262,11 +266,9 @@ impl Editor {
         if tab.revision == u64::MAX { return Err("Source revision identifiers exhausted".into()); }
         if tab.text.trim().is_empty() { return Err("Enter model source".into()); }
         validate_source(&tab.text)?;
-        let input = ModelInput { source: ModelSource::Text {
-            filename: if tab.path.is_empty() { format!("<editor-{}>", tab.id) } else { tab.path.clone() },
-            text: tab.text.clone(),
-        }};
-        Ok((input, self.capture_source()))
+        let source = self.capture_source();
+        let input = ModelInput { source: ModelSource::Captured(source.clone()) };
+        Ok((input, source))
     }
 
     pub(crate) fn matches_run(&self, source: &RunSource) -> bool {

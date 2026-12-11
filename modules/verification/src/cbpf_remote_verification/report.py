@@ -41,6 +41,11 @@ def observed_summary(identifier, observed):
                 f"{observed.get('wrong_token_refused', '?')}; closed host refused: "
                 f"{observed.get('closed_desktop_refused', '?')}; previous geometry preserved: "
                 f"{observed.get('original_geometry_preserved', '?')}.")
+    if identifier == "CAD-012":
+        return "; ".join(f"{name}: {row.get('native_calls', '?')} callbacks; "
+                         f"{(row.get('independent_measurement', {}).get('bodies') or [{}])[0].get('volume_mm3', '?')} mm³; "
+                         f"original state preserved: {row.get('original_local_state_preserved', '?')}"
+                         for name, row in observed.items())
     if identifier.startswith("CAD-") or identifier == "GUI-001":
         geometry = observed.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
@@ -76,6 +81,8 @@ def observed_summary(identifier, observed):
 
 
 def requirement(identifier):
+    if identifier == "APP-002":
+        return "I045b"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
@@ -98,6 +105,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier == "CAD-012":
+        return "I030s"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -133,7 +142,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         def coords(actual, expected):
             return isinstance(actual, list) and len(actual) == 3 and all(
                 near(x, y, max(bounds_floor, relative * abs(y))) for x, y in zip(actual, expected))
-        return (geometry.get("body_count") == 1 and body.get("closed") is True
+        return (observed.get("execution_engine") == "wasm" and geometry.get("body_count") == 1 and body.get("closed") is True
                 and near(body.get("volume_mm3"), volume, max(volume_floor, relative * abs(volume)))
                 and coords(bounds.get("min"), low) and coords(bounds.get("max"), high)
                 and observed.get("measurement") == geometry
@@ -162,16 +171,28 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
               tested.get("sha256") == manifest.get("sha256") == manifest.get("gui_executable_sha256") == final.get("sha256")),
          "portable-manifest.json", "control")
 
+    embedded = read("embedded-guest.json")
+    guest_identity = read("wasm-execution-identity.json")
+    guest_digest = embedded.get("sha256", "")
+    case("APP-002", "Exact WASM guest bytes are embedded in the tested executable; relocated local model validation succeeds without CAD or a guest file.",
+         embedded, bool(embedded.get("embedded_bytes_verified") is True
+                        and isinstance(guest_digest, str) and re.fullmatch(r"[0-9a-f]{64}", guest_digest)
+                        and embedded.get("binary_sha256") == tested.get("sha256") == final.get("sha256")
+                        and embedded.get("relocated_validation") == {"status": "valid", "diagnostic": None, "cad_executed": False}
+                        and (tasks.get("cbpf-source", {}).get("status") != "passed"
+                             or guest_identity.get("sha256") == guest_digest)),
+         "embedded-guest.json", "test")
+
     imports = read("linked-imports.json")
     case("PY-001", "Frozen CBPF and standard library imports; complete Box ModelIR matches the pinned reference.",
-         imports, all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
+         imports, imports.get("execution_engine") == "wasm" and all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
          "linked-imports.json", "test")
 
     callbacks = read("linked-callbacks.json")
     for identifier, name in (("PY-002", "absolute_box"), ("PY-003", "absolute_sphere"),
                              ("PY-004", "cylinder_z"), ("PY-005", "large_box")):
         observed = callbacks.get(name, {})
-        valid = observed.get("reference_equal") is True and observed.get("calls") == 1
+        valid = observed.get("execution_engine") == "wasm" and observed.get("reference_equal") is True and observed.get("calls") == 1
         if name == "large_box":
             valid = valid and 32768 < observed.get("source_bytes", 0) <= 131072
         case(identifier, f"{name}: exact pinned native callback and result; one call.", observed, valid,
@@ -186,9 +207,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          {k: recovery[k] for k in ("invalid", "refusal") if k in recovery},
          recovery.get("invalid") == "Runtime" and recovery.get("refusal") == "CallbackRejected",
          "linked-recovery.json", "test")
-    case("PY-008", "Observe entry into an infinite loop; stop within the 8 s deadline plus at most 4 s overhead; next actual CBPF run matches the reference.",
-         recovery, recovery.get("loop_started") is True and recovery.get("timeout") == "Timeout" and
-         recovery.get("timeout_ms", math.inf) < 12000 and recovery.get("recovery", {}).get("reference_equal") is True,
+    case("PY-008", "Observe entry into an infinite loop inside the guest; interrupt by fuel or the 15 s deadline plus at most 3 s overhead; next actual CBPF run matches the reference.",
+         recovery, recovery.get("loop_started") is True and recovery.get("timeout") in ("OutOfFuel", "Interrupt") and
+         recovery.get("execution_engine") == "wasm" and recovery.get("timeout_ms", math.inf) < 18000 and recovery.get("recovery", {}).get("reference_equal") is True,
          "linked-recovery.json", "test")
 
     booleans = read("linked-booleans.json")
@@ -204,10 +225,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          control.get("independent_revision_before") == control.get("independent_revision_after") and
          tasks.get("control", {}).get("status") == "passed", "control-check.json", "control")
     model = read("model-check.json")
-    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and missing model source refused; previous documents unchanged.",
+    case("CAD-002", "Actual CBPF Box: one closed body, volume 24000 mm³, exact independent measurement, no interpreter on PATH; invalid and missing model source refused; load callback and post-write scope denial checked; partial stage not activated; previous documents unchanged.",
          model, geometry_matches(model, 24000, [-30,-20,20], [30,20,30], .001, .001) and
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
-             "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "new_tab_active")),
+             "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "load_callback_refused",
+             "scope_denial_sticky", "partial_stage_not_activated", "new_tab_active")),
          "model-check.json", "control")
 
     primitives = read("primitive-check.json")
@@ -220,6 +242,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         result = primitives.get(name, {})
         valid = (geometry_matches(result, volume, low, high, 1e-5, 1e-6, 1e-6) and
                  all(result.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
+        if name == "large_box":
+            valid = valid and result.get("diagnostic_verified") is True
         case(identifier, f"{name}: one closed body; volume {volume:.9f} mm³; bounds {low} to {high} mm; exact independent measurement; source and earlier CAD documents unchanged.",
              result, valid, "primitive-check.json", "control")
 
@@ -244,7 +268,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     def model_completed(name, calls, bodies):
         item = models.get(name, {})
         geometry = item.get("independent_measurement", {})
-        return (isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
+        return (item.get("execution_engine") == "wasm" and isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
                 and item.get("design", {}).get("backend") == "solidcraft"
                 and geometry.get("body_count") == bodies and item.get("measurement") == geometry
                 and all(item.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))
@@ -263,6 +287,43 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          dog, isinstance(dog_calls, int) and dog_calls > 8 and
          geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
+         "representative-models.json", "control")
+
+    local_models = {name: models.get(name, {}) for name in ("configured_body", "sheet_blank", "presentation")}
+    def local_model_completed(name, volume):
+        item = local_models[name]
+        geometry = item.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        return (model_completed(name, None, 1) and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, .001)
+                and item.get("design", {}).get("bodies") == [body.get("name")]
+                and all(item.get(key) is True for key in ("parameter_observation_verified",
+                    "previous_revisions_preserved", "original_local_state_preserved")))
+    configuration = local_models["configured_body"].get("document_local_state", {}).get("configuration", {})
+    sheet_rules = local_models["sheet_blank"].get("document_local_state", {}).get("sheet_rules", {})
+    sheet_rule = next((row.get("values", {}) for row in sheet_rules.get("rules", [])
+                       if row.get("rule", {}).get("name") == "Forge Sheet"), {}) or {}
+    presentation = local_models["presentation"]
+    material = presentation.get("document_local_state", {}).get("material_definition", {})
+    appearance = presentation.get("document_local_state", {}).get("appearance", {})
+    presented = (presentation.get("independent_measurement", {}).get("bodies") or [{}])[0]
+    case("CAD-012", "Ordinary WASM Run accepts document-owned configurations, sheet rules and custom material; exact native metadata, geometry, prior revisions and original state verified.",
+         local_models if any(local_models.values()) else {},
+         all(local_model_completed(name, volume) for name, volume in (
+             ("configured_body",6400), ("sheet_blank",6400), ("presentation",1000)))
+         and configuration.get("active") == "Medium" and configuration.get("matches") is True
+         and configuration.get("columns") == ["param:size_mm"]
+         and [(row.get("name"), row.get("values", {}).get("param:size_mm"))
+              for row in configuration.get("rows", [])] == [("Medium","80 mm"),("Small","60 mm")]
+         and sheet_rules.get("active") == "Forge Sheet"
+         and all(near(sheet_rule.get(key), expected, .001) for key, expected in (
+             ("thickness",2), ("bend_radius",2), ("k_factor",.44)))
+         and presented.get("material") == "PETG prototype"
+         and near(presented.get("density_g_cm3"),1.27,.001) and near(presented.get("mass_g"),1.27,.001)
+         and material.get("user") is True and near(material.get("density_g_cm3"),1.27,.001)
+         and str((material.get("appearance") or {}).get("color", "")).upper() == "#30343B"
+         and str(((appearance.get("body") or {}).get("appearance") or {}).get("color", "")).upper() == "#B80D0A",
          "representative-models.json", "control")
 
     gui = read("gui-model-check.json")

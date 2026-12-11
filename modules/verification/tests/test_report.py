@@ -55,18 +55,22 @@ class ReportTests(unittest.TestCase):
             def model(volume, low, high):
                 geometry = {"body_count": 1, "bodies": [{"name": "Body", "closed": True,
                              "volume_mm3": volume, "bbox": {"min": low, "max": high}}]}
-                return {"measurement": geometry, "independent_measurement": geometry,
+                return {"execution_engine": "wasm", "measurement": geometry, "independent_measurement": geometry,
                         "native_calls": 1, "design": {"backend": "solidcraft", "bodies": ["Body"]},
                         "previous_documents_preserved": True, "source_file_unchanged": True,
                         "new_tab_active": True}
 
             write("test-binary.json", {"sha256": digest, "unchanged": True})
             write("final-binary.json", {"sha256": digest})
+            write("embedded-guest.json", {"sha256": "b" * 64, "bytes": 100,
+                "binary_sha256": digest, "embedded_bytes_verified": True,
+                "relocated_validation": {"status": "valid", "diagnostic": None, "cad_executed": False}})
+            write("wasm-execution-identity.json", {"sha256": "b" * 64})
             manifest = {"sha256": digest, "gui_executable_sha256": digest, "single_executable": True,
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
-            write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
-            callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100}
+            write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True, "execution_engine":"wasm"})
+            callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100, "execution_engine":"wasm"}
                          for name in ("absolute_box", "absolute_sphere", "cylinder_z", "large_box")}
             callbacks["large_box"]["source_bytes"] = 49152
             callbacks["oversize"] = {"kind": "InvalidInput", "limit_bytes": 131072}
@@ -77,13 +81,14 @@ class ReportTests(unittest.TestCase):
                 name: {"reference_equal":True,"calls":count} for name,count in
                 (("parameter_box",6),("sketch_plate",5),("independent_bodies",2),("nested_components",15))})
             write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
-                                           "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
+                                           "loop_started": True, "timeout": "OutOfFuel", "timeout_ms": 8100, "execution_engine":"wasm",
                                            "recovery": {"reference_equal": True}})
             write("control-check.json", {"automatic_discovery_verified": True, "wrong_token_refused": True,
                                          "closed_desktop_refused": True, "original_geometry_preserved": True,
                                          "independent_revision_before": 1, "independent_revision_after": 1})
             absolute = model(24000, [-30,-20,20], [30,20,30])
-            absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True)
+            absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True,
+                            load_callback_refused=True, scope_denial_sticky=True, partial_stage_not_activated=True)
             write("model-check.json", absolute)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -94,6 +99,7 @@ class ReportTests(unittest.TestCase):
                 "join": model(3700, [-10,-10,-2.5], [10,10,10.5]),
                 "intersect": model(2000, [-10,-5,-5], [10,5,5]),
             }
+            primitives["large_box"]["diagnostic_verified"] = True
             for name in ("cut", "join", "intersect"):
                 primitives[name]["native_calls"] = 2
             write("primitive-check.json", primitives)
@@ -109,6 +115,22 @@ class ReportTests(unittest.TestCase):
             representative["sketch_plate"]["sketches"] = [{"name":"Plate","profiles":3}]
             representative["flex_bench_dog"] = model(11711.40681062187, [-11,-11,-20], [11,11,20])
             representative["flex_bench_dog"]["native_calls"] = 40
+            for name, volume, calls in (("configured_body",6400,9), ("sheet_blank",6400,8), ("presentation",1000,6)):
+                representative[name] = model(volume, [0,0,0], [1,1,1])
+                representative[name].update(native_calls=calls, previous_revisions_preserved=True,
+                                            original_local_state_preserved=True)
+            representative["configured_body"]["document_local_state"] = {"configuration": {
+                "active": "Medium", "matches": True, "columns": ["param:size_mm"],
+                "rows": [{"name": "Medium", "values": {"param:size_mm": "80 mm"}},
+                         {"name": "Small", "values": {"param:size_mm": "60 mm"}}]}}
+            representative["sheet_blank"]["document_local_state"] = {"sheet_rules": {
+                "active": "Forge Sheet", "rules": [{"rule": {"name": "Forge Sheet"},
+                    "values": {"thickness": 2, "bend_radius": 2, "k_factor": .44}}]}}
+            representative["presentation"]["measurement"]["bodies"][0].update(
+                material="PETG prototype", density_g_cm3=1.27, mass_g=1.27)
+            representative["presentation"]["document_local_state"] = {
+                "material_definition": {"user": True, "density_g_cm3": 1.27, "appearance": {"color": "#30343B"}},
+                "appearance": {"body": {"appearance": {"color": "#B80D0A"}}}}
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
             parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
@@ -157,7 +179,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 41)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 43)
+            broken = copy.deepcopy(representative)
+            broken["sheet_blank"]["previous_revisions_preserved"] = False
+            write("representative-models.json", broken)
+            self.assertFalse(generate(root, {}, tasks)["automated_acceptance"])
+            write("representative-models.json", representative)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

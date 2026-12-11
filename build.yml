@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/183-i065-owner-bridge
+branch: issue/102-i030s-product-scope
 modules: all
-tasks: [build, test]
+tasks: [build, test, cbpf-source, control]
 platforms: [linux, windows]

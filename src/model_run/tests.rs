@@ -29,6 +29,12 @@ fn request(stream: &mut BufReader<TcpStream>, name: &str, target: Option<&str>, 
     writeln!(stream.get_mut(), "{}", json!({"id": message["id"], "ok": true, "result": result})).unwrap();
 }
 
+fn stage_inventory() -> Value {
+    let mut value = inventory(true);
+    value["active_document_id"] = json!("original");
+    value
+}
+
 fn inventory(new: bool) -> Value {
     let mut rows = vec![json!({"document_id":"original", "path":null})];
     if new { rows.push(json!({"document_id":"new-tab", "path":null})); }
@@ -41,7 +47,10 @@ fn fresh_document_uses_explicit_target_and_checks_inventory() {
         request(&mut stream, "document.list", None, inventory(false));
         request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":1,"bodies":[{"name":"actual"}]}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "document.activate", None, json!({}));
         request(&mut stream, "document.list", None, inventory(true));
     });
@@ -100,16 +109,25 @@ fn callback_scope_is_independent_of_model_operation() {
         ("model.faces", json!({"body":"Actual"})),
         ("view.pick", json!({"arbitrary_engine_field":true})),
         ("solid.future_operation", json!({"new_parameter":"unchanged"})),
+        ("config.configure", json!({"parameters":["size_mm"]})),
+        ("config.row", json!({"name":"Medium","values":{"param:size_mm":"80 mm"}})),
+        ("config.activate", json!({"name":"Medium"})),
+        ("sheet.manage_rules", json!({"name":"Forge Sheet","thickness":2})),
+        ("material.create", json!({"name":"PETG prototype","density_g_cm3":1.27})),
     ] {
         assert!(validate_callback(name, &args).is_ok(), "{name}: {args}");
     }
     for name in ["file.new", "file.save", "document.activate", "document.close",
         "plugin.run", "engine.commands", "ui.palette", "view.next_tab", "settings.profile.apply",
-        "component.insert_design", "component.save_part", "parameters.export", "sheet.export_dxf",
-        "sketch.insert_svg", "solid..box", ""] {
+        "component.insert_design", "component.save_part", "component.links", "assembly.propagate",
+        "inspect.where_used", "sketch.insert_future_format", "parameters.export", "sheet.export_dxf",
+        "sketch.insert_svg", "config.export", "sheet.rule_library", "plastic.manage_rules",
+        "material.edit", "material.delete", "appearance.favorite", "solid..box", ""] {
         assert!(validate_callback(name, &json!({})).is_err(), "{name}");
     }
-    for args in [json!({"document":"original"}), json!({"document_id":"original"}), json!([])] {
+    for args in [json!({"document":"original"}), json!({"document_id":"original"}),
+        json!({"owner":"guest"}), json!({"allow_paths":["."]}), json!({"design_folders":[]}),
+        json!({"allow_open_design":true}), json!([])] {
         assert!(validate_callback("solid.box", &args).is_err());
     }
 }
@@ -120,9 +138,12 @@ fn non_body_callback_replies_are_forwarded_unchanged() {
         request(&mut stream, "document.list", None, inventory(false));
         request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "parameters.add", Some("new-tab"), json!({"name":"width","value":60}));
         request(&mut stream, "sketch.create", Some("new-tab"), json!({"name":"Plate"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "document.activate", None, json!({}));
         request(&mut stream, "document.list", None, inventory(true));
     });
@@ -166,6 +187,9 @@ fn parameter_read_targets_generated_document_and_checks_revision() {
 
 #[test]
 fn stale_parameter_apply_refuses_before_creating_a_document() {
+    // Module compilation precedes any CAD read. Keep TCP timeout testing
+    // independent of first-use trusted compilation.
+    let mut engine = RunEngine { execution: Some(Execution::embedded().unwrap()) };
     let table = json!({"count":1,"cycles":[],"parameters":[{
         "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
         "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
@@ -183,9 +207,74 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
         assert_eq!(stream.read_line(&mut line).unwrap(),0);
     });
     let mut client = Connection::connect(port,TOKEN.into()).unwrap();
-    let input = ModelInput { source:ModelSource::Text { filename:"model.py".into(),text:"model = None".into() } };
-    let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
+    let mut editor = crate::document::Editor::default();
+    editor.set_text("model = None".into());
+    let (input, _) = editor.capture_run().unwrap();
+    let mut client = Some(client);
+    let error = engine.apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
     assert!(error.contains("Run again") && error.contains("No CAD document was created."));
-    client.close();
+    client.as_mut().unwrap().close();
+    worker.join().unwrap();
+}
+
+
+#[test]
+fn agent_capture_refuses_run_and_apply_before_any_cad_request() {
+    let mut editor = crate::document::Editor::default();
+    editor.set_text("model = None".into());
+    let original = editor.capture_source();
+    editor.accept_agent_source(&original, "model = None".into()).unwrap();
+    // Ordinary local editing must not elevate the recorded origin.
+    editor.set_text("model = 42".into());
+    let (run, _) = editor.capture_run().unwrap();
+    let (apply, _) = editor.capture_run().unwrap();
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table,&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let edit = draft.prepare(&snapshot).unwrap();
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut client = Some(client);
+    let mut engine = RunEngine::default();
+    for error in [engine.execute(&mut client, run, &stop).unwrap_err(),
+                  engine.apply_parameters(&mut client, apply, edit, &stop).unwrap_err()] {
+        assert!(error.contains("requires isolated WASM execution"));
+        assert!(error.contains("No CAD document was created."));
+    }
+    client.as_mut().unwrap().close();
+    worker.join().unwrap();
+}
+
+#[test]
+fn missing_file_refuses_apply_before_any_cad_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = ModelInput { source: ModelSource::File(directory.path().join("missing.py")) };
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table,&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let edit = draft.prepare(&snapshot).unwrap();
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let mut client = Some(client);
+    let error = RunEngine::default().apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
+    assert!(error.contains("Model file:"));
+    client.as_mut().unwrap().close();
     worker.join().unwrap();
 }

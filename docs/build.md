@@ -1,6 +1,6 @@
 # Build and performance
 
-Use standard Cargo with the committed lockfile. Debug builds are the development baseline.
+Use standard Cargo with the committed lockfile. Debug builds are the development baseline. The I045b candidate requires the exact embedded WASM guest to be prepared before the application build. Use `python -m cbpf_remote_ci --tasks build,test` to prepare it and build/test the application. The helper uses ordinary locked Cargo for the guest and application; direct application Cargo commands require the same `CBPF_EMBEDDED_WASM_GUEST` path. The executable contains the guest, not a runtime file dependency. `cbpf-remote --validate-model MODEL_FILE` performs isolated model validation without CAD; exit 0 valid, 1 invalid, 2 unavailable.
 
 ```sh
 cargo build --locked --timings
