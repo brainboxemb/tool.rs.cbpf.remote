@@ -60,6 +60,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I028a | [Source editor line numbers](0028a-editor-line-numbers.md) |
 
 | I020a | [Reuse compiled dependencies](0020a-compiled-dependencies.md) |
+| I020b | [Complete cold Windows qualification](0020b-windows-qualification-timeout.md) |
 | I029 | [Local Project Explorer](0029-project-explorer.md) |
 
 | I030 | [Model execution: primitive box Boolean operations (superseded)](0030-box-booleans.md) |
