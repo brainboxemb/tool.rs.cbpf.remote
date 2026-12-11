@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/183-i065-owner-bridge
+branch: issue/195-i067-discovery
 modules: all
-tasks: [build, test]
+tasks: [build, test, gui, control]
 platforms: [linux, windows]
