@@ -1,12 +1,25 @@
 # CBPF Remote — Verification Specification
 
-Status: proposed recovery baseline, 2026-12-11. Review before changing product code or CI scope. Applies to issues #195 (working application), #192 (build and qualification), and the approved I043 isolation target. Evidence baseline: DEV 5aba74bb6827b9d4b0d0dc8607043bedb69f6c2d. This is a specification, not a test result.
+Status: recovery specification, 2026-12-11. The maintainer directed two independent development tracks at 17:41 UTC. The implementation and CI selection still require verification. Applies to issues #195 (working application), #192 (build and qualification), and the approved I043 isolation target. Evidence baseline: DEV 5aba74bb6827b9d4b0d0dc8607043bedb69f6c2d. This is a specification, not a test result.
 
 ## 1. Goal
 
 Deliver one working Remote executable. Build and verify each functional block independently where possible. Test the actual product through its shared application commands and local MCP interface; use the GUI for interaction and rendering checks. Do not repeatedly qualify CBPF or SolidCraft geometry algorithms in Remote.
 
-One Cargo workspace, one lockfile, one delivered executable, one shared Run/Apply implementation. Keep the existing transport, document ownership and I043 sandbox boundary. No new test framework, build framework, runtime, service or protocol. A functional block is a responsibility, not necessarily a new crate.
+One Cargo workspace, one lockfile, one executable per release variant, one shared application-level Run/Apply workflow. Keep the existing transport, document ownership and I043 sandbox boundary. No new test framework, build framework, runtime, service or protocol. A functional block is a responsibility, not necessarily a new crate.
+
+### Two independent development tracks (maintainer decision, 2026-12-11)
+
+| Track | Deliverable | Required qualification |
+| --- | --- | --- |
+| A — ordinary Remote | Working trusted-local CAD workbench using the existing embedded RustPython execution; no Wasmtime or WASM guest requirement | Connect, editor, project imports, Run, parameters, Apply, Communication, local MCP testing, exact executable on Linux and Windows |
+| B — isolated execution | Independently buildable and testable WASM execution block, then an isolated Remote variant using the same workbench | I043 V01–V09 as applicable, guest/host resource limits, CAD scope, provenance, cancellation, external agent containment, then the common product workflow |
+
+Track A can release while Track B is unfinished. Track B can develop and qualify its engine without compiling the GUI or blocking Track A releases. Both share the application command and CAD transport interfaces; no fork of the editor, project management, parameter state or CAD semantics. Proposed implementation: existing native evaluator for A and existing WASM crate/feature boundary for B, with explicitly selected build variants, not a third interpreter or two divergent products. The eventual common isolated execution goal remains open; migration is a later separately accepted integration, not a prerequisite for the ordinary release.
+
+Track A is not a security sandbox. Retain restrictive provenance and admission; no agent-originated or unknown-provenance source in its trusted execution path. Its local MCP test interface may automate explicitly authorized trusted local fixtures/workspace actions, not inject arbitrary agent code or grant general host/CAD access. Assistant autonomous authoring/execution and uncontained agent launch remain unavailable until Track B meets the applicable isolation and containment requirements. Build variant selection cannot bypass these checks.
+
+The ordinary release must be demonstrably free of Wasmtime and WASM guest build/runtime requirements. Prove with Cargo dependency graph, build log and relocated executable, not just a runtime switch. Track B retains its own guest and host tests. Shared source/interface changes select the affected checks in both tracks; a B-only failure does not invalidate a qualified A executable unless a shared requirement is affected.
 
 ## 2. Functional blocks
 
@@ -14,9 +27,9 @@ One Cargo workspace, one lockfile, one delivered executable, one shared Run/Appl
 | --- | --- | --- | --- |
 | B01 Control transport | crates/control | cargo test --locked -p cbpf-remote-control | Protocol and TCP only; no GUI, Python or SolidCraft installation |
 | B02 Document and workspace | src/document, src/project, src/explorer, editor state | Application Rust tests filtered to relevant modules | Source revisions, tabs, files, project snapshots; no CAD or interpreter |
-| B03 Model execution | crates/model-execution | cargo test --locked -p cbpf-remote-model-execution; selected feature-specific tests | Execution and isolation; no GUI or production socket ownership |
-| B04 WASM guest | crates/model-guest | cargo build --locked -p cbpf-remote-model-guest --target wasm32-unknown-unknown --profile guest (existing pinned flags through build module) | RustPython and CBPF; one production guest identity after I045b |
-| B05 Application CAD operations | src/connection, src/model_run, src/parameters | Application Rust tests filtered to owner/parameter modules | Shared connection, Run, Apply, publication and document scope; depends on B01–B04 |
+| B03 Model execution | crates/model-execution | cargo test --locked -p cbpf-remote-model-execution; selected feature-specific tests | Separate trusted-local and isolated build configurations; no GUI or production socket ownership |
+| B04 WASM guest | crates/model-guest | cargo build --locked -p cbpf-remote-model-guest --target wasm32-unknown-unknown --profile guest (existing pinned flags through build module) | Track B only: RustPython and CBPF; one production guest identity after I045b |
+| B05 Application CAD operations | src/connection, src/model_run, src/parameters | Application Rust tests filtered to owner/parameter modules | Shared connection, Run, Apply, publication and document scope; depends on B01/B02 and selected B03 execution; B04 only in Track B |
 | B06 Local MCP and commands | src/gui/commands.rs (I066), proposed I069 listener/bridge | Application command and HTTP tests; I069 not integrated | Thin authenticated adapter to B02/B05; never a second CAD execution path |
 | B07 Workbench | src/gui, src/reference | Application Rust tests plus targeted GUI smoke | Presentation and user input; same application commands as B06 |
 | B08 Assistant | src/assistant, src/gui/assistant | Application Rust tests with deterministic peer | Optional agent adapter; depends on scoped document/command interface; no direct CAD or ambient tools |
@@ -47,6 +60,8 @@ Test inputs and expected results are specified before implementation. Tests use 
 
 T11 must also compare all expected parameter values from the fixture, not merely count rows. T12 must compare the catalog expected parameter values: flange diameter 100 mm, thickness 10 mm, hub diameter 44 mm, hub height 16 mm, bore diameter 24 mm, bolt diameter 9 mm, bolt circle 70 mm, bolt count 6 (unitless). The catalog remains responsible for complete hole and face verification. For project imports, verify a small project with a helper first; do not pretend the standalone catalog source tests imports.
 
+Track A requires T01–T03, T05–T13 and T15, plus trusted-local execution, refusal of untrusted source, bounded failure and recovery. T14 and the isolation portions of T04 are Track B requirements; the ordinary product must explicitly report them as outside its supported scope, never as passed. Track B first qualifies T04 and I043 V01–V09 independently, then the common product cases for its own binary.
+
 For T04 retain negative tests for isolation, memory/fuel/traffic bounds, authorization, cancellation, stale document and sticky failure. They are mandatory, not optional speed optimizations. Replace large repeated interpreter evaluations with small deterministic test inputs when the property is independent of Python/CBPF. Keep one representative actual guest check to catch integration errors. Do not reuse guest mutable state between untrusted runs. Reuse an immutable compiled guest module when safe and identity-matched; fresh Store/instance and session state per evaluation.
 
 ## 4. Qualification levels and build scope
@@ -55,9 +70,11 @@ For T04 retain negative tests for isolation, memory/fuel/traffic bounds, authori
 | --- | --- | --- |
 | L1 Block | Relevant unit/component tests; independently build affected existing crate, or filtered app test binary | Every change; fastest feedback |
 | L2 Integration | Actual dependent blocks, exact executable build once, relevant product command flow; focused GUI or actual SolidCraft only when behavior requires it | PR and DEV changed responsibility |
-| L3 Product | T01–T15 as applicable; exact single executable and actual workflow on Linux and Windows; all isolation requirements, manual visual/installation acceptance and report | Release/promotion or changed shared execution/dependencies |
+| L3 Product | Track-specific required cases; exact single executable and actual workflow on Linux and Windows; Track B includes all applicable isolation requirements; manual visual/installation acceptance and report | Release/promotion or changed shared execution/dependencies |
 
 Target behavior: ordinary editor change -> document/editor checks, app build, focused interaction; not standalone guest experiments. Transport change -> transport tests and relevant product connection/CAD checks; not unrelated Assistant tests. Guest or execution change -> guest/host isolation and actual Run/Apply, no unrelated UI requalification unless its boundary changes. Project/parameter change -> focused source/parameter and actual product CAD flow. MCP change -> HTTP/command equivalence and affected product actions. Unknown/shared interface change -> conservative dependent scope. Windows-specific change requires Windows; final product acceptance requires both. Changes to tooling qualify the actual affected task and resolver; no blanket product rerun solely because a report or fixture file changed, once the new resolver's selection tests prove coverage. Documentation-only changes have no product build.
+
+Track A build/test and release selection must not invoke B-only guest builds, Wasmtime probes or live WASM CAD fixtures. Track B build/test does not require the workbench except for its product integration gate. Qualify selection with a regression proving that an intentionally failing B-only test cannot block A and that a shared interface regression selects both affected tracks. Use the existing module runner, Cargo package/feature selections and task ownership; do not introduce a parallel CI framework.
 
 Existing CI tasks and paths are in docs/architecture/build-ci.md. The present resolver widens changes under modules/verification implementation to all owned tasks and both platforms, and cbpf-source invokes multiple historical WASM builds and probes. The above is the proposed replacement policy; until revised and verified, existing required checks remain binding. Do not bypass them with a branch selection.
 
@@ -92,7 +109,7 @@ I070 Linux run 48826784342, job 150130278493: measured command wall times includ
 
 The 79.932 s command runs actual_cbpf_backend_command in crates/model-execution/tests/wasm_execution_probe.rs: eight probe evaluations (success, invalid, early callback, unexpected command, oversized reply, refusal, repeated call, recovery) plus two representative models. It also constructs separate ExecutionProbe and Execution instances from a 52,617,030-byte guest. Recorded individual successful evaluation times: first 0.781 s, recovery 0.742 s, independent_bodies 0.922 s, parameter_box 0.851 s. These values do not explain all wall time. Measure host compilation, Cargo build, instantiation and each case before changing code. Do not conclude that one model evaluation took 80 s.
 
-Keep the actual product workflow as the acceptance route. Once I045b #187 and I069 #199 are qualified, migrate equivalent historical probe and live CAD coverage to the single production guest and actual executable command tests. For every old case, record its property, replacement test ID and passing evidence before retiring it; preserve any unique sandbox/admission evidence. Until that is proven, do not delete the old tests or relax guards. Do not rebuild a second experimental guest for an ordinary app-only change after equivalent production coverage exists.
+Keep the actual product workflow as the acceptance route. Restore I069 #199 for Track A trusted-local tests independently of I045b #187. On Track B, once I045b is qualified, migrate equivalent historical probe and live CAD coverage to the single production guest and actual isolated executable command tests. For every old case, record its property, replacement test ID and passing evidence before retiring it; preserve any unique sandbox/admission evidence. Until that is proven, do not delete the old tests or relax guards. Do not rebuild a second experimental guest for an ordinary app-only change after equivalent production coverage exists.
 
 I066/I067/I070 Windows app cold builds 547.297/458.594/460.437 s versus I067 repeat 31.468 s with the same cache key; source-only changes should not routinely recompile external dependencies. Logs show explicit No cache found; cause not verified because cache inventory access was denied by the connector. I070 Linux exact catalog Run passed (1.714 s CLI, 27 CAD calls, no parameter error); Windows job cancelled at 20 minutes. I069 HTTP initialization and command count tests failed. I045b Windows GUI Apply failed. These are open product blockers, not green acceptance.
 
@@ -100,7 +117,7 @@ I066/I067/I070 Windows app cold builds 547.297/458.594/460.437 s versus I067 rep
 
 For each case: ID, block, exact executable/guest hash where relevant, source revision and dependency pins, preconditions, expected result, actual result, platform, elapsed time, PASS/FAIL/BLOCKED/NOT RUN and evidence path. A skipped or cancelled required case cannot pass. Record failed test evidence even if later cases are blocked. Existing report.py and evidence directory remain the reporting mechanism; adapt rather than add another framework.
 
-Recovery order: approve this specification; establish reliable warm build and independent block selection; finish shared production execution and local MCP; run the basic product workflow and fix failures; replace proven duplicate experimental checks; qualify both platforms and the exact binary. No new feature expansion until the ordinary workflow is accepted.
+Recovery order: implement independent track selection and reliable warm builds; finish Track A local MCP, Connect, Run, Apply, project imports and Communication; qualify and release the ordinary executable on both platforms. In parallel, qualify Track B independently, simplify duplicate probes and complete I045b and containment before integrating the isolated variant. Do not make Track A release depend on unfinished Track B. No unrelated feature expansion until the ordinary workflow is accepted.
 
 ## References
 
