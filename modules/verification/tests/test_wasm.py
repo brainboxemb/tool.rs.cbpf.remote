@@ -17,7 +17,7 @@ class WasmFixtureTests(unittest.TestCase):
         self.evidence = self.root / "evidence"
         self.evidence.mkdir()
         self.target = self.root / "target"
-        self.guest = self.target / "wasm32-unknown-unknown/guest/cbpf_remote_model_guest.wasm"
+        self.guest = self.target / "embedded-guest/cbpf_remote_model_guest.wasm"
         self.guest.parent.mkdir(parents=True)
         self.guest.write_bytes(b"fixture bytes")
         self.revision = "a" * 40
@@ -32,6 +32,9 @@ class WasmFixtureTests(unittest.TestCase):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = patch("cbpf_remote_build.guest.target_directory", lambda: self.target)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = patch("cbpf_remote_verification.wasm.subprocess.check_output",
                         return_value=self.revision + "\n")
         patcher.start()

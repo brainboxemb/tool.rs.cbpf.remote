@@ -12,7 +12,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_yaml_ng = "=0.10.0"
 tempfile = "=3.27.0"
 cbpf-remote-control = { path = "crates/control" }
-cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
+cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python", "embedded-wasm"] }
 
 # ACP process-group termination uses the existing locked nix release.
 [target.'cfg(target_os = "linux")'.dependencies]

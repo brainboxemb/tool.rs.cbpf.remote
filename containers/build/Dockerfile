@@ -19,6 +19,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev libffi-dev pkg-config git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir PyYAML==6.0.2 \
+    && rustup target add wasm32-unknown-unknown \
     && rustc --version && cargo --version
 
 # Size-optimized external dependencies only. Local workspace code remains
@@ -46,6 +47,8 @@ RUN mkdir -p src crates/control/src crates/model-execution/src crates/model-gues
     && touch crates/model-execution/tests/wasm_validation.rs crates/model-execution/tests/wasm_execution_probe.rs crates/model-execution/tests/wasm_cad.rs \
     && cargo build --locked \
     && cargo test --locked --no-run \
+    && CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS='--cfg=getrandom_backend="unsupported" -Clink-arg=--max-memory=268435456 -Clink-arg=-zstack-size=16777216' cargo build --locked -p cbpf-remote-model-guest --features execution-test --target wasm32-unknown-unknown --profile guest \
+    && cargo clean --locked -p cbpf-remote-model-guest --target wasm32-unknown-unknown --profile guest \
     && cargo clean --locked -p cbpf-remote -p cbpf-remote-control -p cbpf-remote-model-execution \
     && rm -rf /work/src /work/crates /work/Cargo.toml /work/Cargo.lock \
     && test ! -f /opt/remote-target/debug/cbpf-remote \

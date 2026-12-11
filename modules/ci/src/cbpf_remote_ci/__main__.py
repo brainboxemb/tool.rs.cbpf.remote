@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
+from cbpf_remote_build.guest import prepare_execution_guest
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
@@ -85,7 +86,7 @@ def main():
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
                  "wasm-identity.json", "wasm-validation.json", "wasm-epoch.json",
-                 "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
+                 "embedded-guest.json", "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -155,11 +156,16 @@ def main():
             plan["rustc"] = subprocess.check_output(["rustc", "--version"], text=True).strip()
             write_json("build-plan.json", plan)
 
+    embedded_guest = None
+
     def compile_product():
+        nonlocal embedded_guest
         record_rustc()
         get_source()
         revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
         os.environ["CBPF_REFERENCE_REVISION"] = revision
+        embedded_guest = prepare_execution_guest(offline=bool(args.ci and os.getenv("CBPF_CI_IMAGE")))
+        os.environ["CBPF_EMBEDDED_WASM_GUEST"] = str(embedded_guest)
         build("performance" in tasks)
 
     def verify_transport():
@@ -194,7 +200,7 @@ def main():
         record_rustc()
         source = get_source()
         cbpf_source(dependencies["cbpf"], args.ci, source)
-        wasm_validation(source, dependencies["cbpf"]["revision"])
+        wasm_validation(source, dependencies["cbpf"]["revision"], embedded_guest)
 
     runners = {
         "build": compile_product,

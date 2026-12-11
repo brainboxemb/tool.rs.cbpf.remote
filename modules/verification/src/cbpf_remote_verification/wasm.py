@@ -8,19 +8,19 @@ import sys
 
 from cbpf_remote_build.build import EVIDENCE, cargo_command, measured, target_directory
 
-TARGET = "wasm32-unknown-unknown"
+from cbpf_remote_build.guest import TARGET, guest_environment, execution_guest_path, prepare_execution_guest
 
 
-def validation(source: Path, revision: str) -> None:
+def validation(source: Path, revision: str, product_guest: Path | None = None) -> None:
     if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip() != revision:
         raise ValueError("Wrong pinned CBPF source")
     if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
         raise ValueError("Modified pinned CBPF source")
     for name in ("wasm-identity.json", "wasm-validation.json", "wasm-epoch.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
-    measured("WASM target setup", ["rustup", "target", "add", TARGET])
-    env = dict(os.environ,
-               CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS='--cfg=getrandom_backend="unsupported" -Clink-arg=--max-memory=268435456 -Clink-arg=-zstack-size=16777216')
+    if product_guest is None:
+        measured("WASM target setup", ["rustup", "target", "add", TARGET])
+    env = guest_environment()
     cargo_command("Actual CBPF WASM guest build", ["cargo", "build", "--locked", "-p",
                   "cbpf-remote-model-guest", "--target", TARGET, "--profile", "guest"], "wasm-guest", env=env)
     guest = (target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm").resolve()
@@ -44,18 +44,18 @@ def validation(source: Path, revision: str) -> None:
     epoch = json.loads((EVIDENCE / "wasm-epoch.json").read_text(encoding="utf-8"))
     if epoch.get("resource") != "Interrupt" or epoch.get("progress") != 2:
         raise ValueError("Missing independent WASM epoch interruption evidence")
-    execution_probe(source, revision, env)
+    execution_probe(source, revision, env, product_guest)
 
 
-def execution_probe(source: Path, revision: str, env: dict) -> None:
+def execution_probe(source: Path, revision: str, env: dict, product_guest: Path | None = None) -> None:
     """Build the same guest with one explicit test-only command capability."""
     for name in ("wasm-execution-identity.json", "wasm-execution-probe.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
-    # This runs after zero-import qualification. Keep its identity separate.
-    cargo_command("Actual CBPF WASM execution probe build", ["cargo", "build", "--locked", "-p",
-                  "cbpf-remote-model-guest", "--features", "execution-test", "--target",
-                  TARGET, "--profile", "guest"], "wasm-execution-guest", env=env)
-    guest = (target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm").resolve()
+    # Reuse the exact guest already embedded in the product. A standalone
+    # source check builds it here instead; the zero-import guest is independent.
+    guest = product_guest if product_guest is not None else prepare_execution_guest(target_ready=True)
+    if guest != execution_guest_path():
+        raise ValueError("Unexpected execution guest path")
     with guest.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     identity = {"target": TARGET, "cbpf_revision": revision, "bytes": guest.stat().st_size,
@@ -96,7 +96,7 @@ REAL_CAD_COMMAND = ["cargo", "test", "--locked", "-p", "cbpf-remote-model-execut
 def verified_execution_guest(source: Path) -> Path:
     identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
     evidence = json.loads((EVIDENCE / "wasm-execution-probe.json").read_text(encoding="utf-8"))
-    guest = (target_directory() / TARGET / "guest/cbpf_remote_model_guest.wasm").resolve()
+    guest = execution_guest_path()
     revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     with guest.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()

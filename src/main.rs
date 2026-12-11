@@ -35,6 +35,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", cli::check_once(connection::discover()?)?);
         return Ok(());
     }
+    if argument.as_deref() == Some("--validate-model") {
+        let path = PathBuf::from(std::env::args_os().nth(2).ok_or("Missing model file")?);
+        if std::env::args_os().nth(3).is_some() { return Err("Unexpected validation argument".into()); }
+        let result = match model_run::read_source_file(&path) {
+            Ok(source) => match cbpf_remote_model_execution::wasm::Execution::embedded() {
+                Ok(mut execution) => execution.validate_model(&source),
+                Err(message) => cbpf_remote_model_execution::ModelValidation::Unavailable(message).bounded(),
+            },
+            Err(message) => cbpf_remote_model_execution::ModelValidation::Unavailable(message).bounded(),
+        };
+        use cbpf_remote_model_execution::ModelValidation;
+        let (status, diagnostic, exit) = match result {
+            ModelValidation::Valid => ("valid", None, 0),
+            ModelValidation::Invalid(message) => ("invalid", Some(message), 1),
+            ModelValidation::Unavailable(message) => ("unavailable", Some(message), 2),
+        };
+        println!("{}", serde_json::json!({"status":status,"diagnostic":diagnostic,"cad_executed":false}));
+        if exit != 0 { std::process::exit(exit); }
+        return Ok(());
+    }
     if argument.as_deref() == Some("--hello") {
         println!("Hello, world!");
         return Ok(());

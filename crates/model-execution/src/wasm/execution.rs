@@ -47,6 +47,13 @@ pub struct ExecutionReport{
 }
 
 impl Execution{
+    /// Product builds include the exact prepared guest in the executable.
+    /// No guest file or runtime search is performed at execution time.
+    #[cfg(feature="embedded-wasm")]
+    pub fn embedded()->Result<Self,String>{
+        Self::new(include_bytes!(env!("CBPF_EMBEDDED_WASM_GUEST")))
+    }
+
     /// The caller must supply the trusted, version-matched execution guest.
     pub fn new(guest:&[u8])->Result<Self,String>{
         Ok(Self(Validator::compile(guest,true)?))
