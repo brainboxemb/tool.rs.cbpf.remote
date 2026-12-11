@@ -525,7 +525,34 @@ def check_assistant_blocked(port: int, token: str, binary: Path, original: str,
     print("I051_ASSISTANT_BLOCKED_EVIDENCE", json.dumps(observed), flush=True)
 
 
-def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | None = None,
+def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path,
+                      original: str, before: dict, original_geometry: dict) -> None:
+    """Independent SolidCraft observations for the engine-only test."""
+    wasm = real_cad_fixture(cbpf_source, port, token_file)
+    for model in (*wasm["models"].values(), *wasm["generic"]["models"].values()):
+        actual = reference_call(port, token, "engine.execute", {
+            "command": "inspect.measure", "params": {}, "document": model["document_id"]})
+        if actual != model["measurement"]:
+            raise AssertionError("Independent WASM CAD measurement mismatch")
+    models = wasm["generic"]["models"]
+    parameters = reference_call(port, token, "engine.execute", {
+        "command": "parameters.list", "params": {"filter": "user"},
+        "document": models["parameter_box"]["document_id"]})
+    assert parameters == models["parameter_box"]["parameter_table"]
+    sketches = reference_call(port, token, "engine.execute", {
+        "command": "document.inspect", "params": {},
+        "document": models["sketch_plate"]["document_id"]})["sketches"]
+    assert sketches == models["sketch_plate"]["sketches"]
+    assert read_revision(port, token) == before
+    assert reference_call(port, token, "engine.execute", {
+        "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
+    wasm["independent_reference_verified"] = True
+    wasm["generic"]["independent_reference_verified"] = True
+    (EVIDENCE / "wasm-real-cad.json").write_text(
+        json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
+
+
+def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: Path | None = None,
             *, wasm_cad: bool = False) -> None:
     with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
         root = Path(directory)
@@ -573,6 +600,14 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         "command": "inspect.measure", "params": {}, "document": original})
                     assert original_geometry["body_count"] == 1
                     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
+                    if wasm_cad:
+                        if binary is not None or gui_binary is not None:
+                            raise ValueError("WASM engine test must not use a Remote executable")
+                        check_wasm_models(cbpf_source, port, token, token_file, original, before, original_geometry)
+                        check_scope(port, token, root / "scope")
+                        return
+                    if binary is None:
+                        raise ValueError("Standard product test requires its executable")
                     result = measured_control_check("Direct control check", "direct-control-error", token,
                                       [str(binary), "--solidcraft-check", str(port), str(token_file)],
                                       timeout=15)
@@ -623,29 +658,6 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                     observed["box_check_completed"] = False
                     (EVIDENCE / "control-check.json").write_text(
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
-                    if wasm_cad:
-                        wasm = real_cad_fixture(cbpf_source, port, token_file)
-                        for model in (*wasm["models"].values(), *wasm["generic"]["models"].values()):
-                            actual = reference_call(port, token, "engine.execute", {
-                                "command": "inspect.measure", "params": {}, "document": model["document_id"]})
-                            if actual != model["measurement"]:
-                                raise AssertionError("Independent WASM CAD measurement mismatch")
-                        models = wasm["generic"]["models"]
-                        parameters = reference_call(port, token, "engine.execute", {
-                            "command": "parameters.list", "params": {"filter": "user"},
-                            "document": models["parameter_box"]["document_id"]})
-                        assert parameters == models["parameter_box"]["parameter_table"]
-                        sketches = reference_call(port, token, "engine.execute", {
-                            "command": "document.inspect", "params": {},
-                            "document": models["sketch_plate"]["document_id"]})["sketches"]
-                        assert sketches == models["sketch_plate"]["sketches"]
-                        assert read_revision(port, token) == before
-                        assert reference_call(port, token, "engine.execute", {
-                            "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
-                        wasm["independent_reference_verified"] = True
-                        wasm["generic"]["independent_reference_verified"] = True
-                        (EVIDENCE / "wasm-real-cad.json").write_text(
-                            json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
                     observed["box_check_completed"] = True
                     app_env = isolated_environment(env, binary.parent)
@@ -697,8 +709,7 @@ def control_settings(solidcraft: dict) -> dict:
 
 
 def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
-            gui_binary: Path | None = None, *, rustpython_revision: str,
-            wasm_cad: bool = False) -> None:
+            gui_binary: Path | None = None, *, rustpython_revision: str) -> None:
     """Verify the exact application by itself, not a package with a runtime."""
     with tempfile.TemporaryDirectory(prefix="cbpf-single-exe-") as directory:
         root = Path(directory)
@@ -721,8 +732,7 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                 driver = gui_binary.parent / "opengl32.dll"
                 if driver.is_file():
                     shutil.copy2(driver, gui_dir / driver.name)
-        prepared_wasm = prepare_real_cad_fixture(cbpf_source) if wasm_cad else False
-        _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui, wasm_cad=prepared_wasm)
+        _control_desktop(settings, relocated, ci, cbpf_source, relocated_gui)
         assert list(destination.iterdir()) == [relocated]
         assert hashlib.sha256(relocated.read_bytes()).hexdigest() == digest
         if relocated_gui is not None:
@@ -743,7 +753,14 @@ def control(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
         # report and both platform results are available.
 
 
-def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
+def wasm_control(settings: dict, ci: bool, cbpf_source: Path) -> None:
+    """Build and test the isolated engine against SolidCraft without Remote."""
+    if not prepare_real_cad_fixture(cbpf_source):
+        raise ValueError("WASM command probe evidence missing")
+    _control_desktop(settings, None, ci, cbpf_source, wasm_cad=True)
+
+
+def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source: Path,
                      gui_binary: Path | None = None, *, wasm_cad: bool = False) -> None:
     if not ci:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
@@ -782,12 +799,12 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
         else:
             measured("SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
-                      str(desktop), str(binary), str(cbpf_source),
+                      str(desktop), str(binary) if binary is not None else "", str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
                       "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
 
 
 if __name__ == "__main__":
-    fixture(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]),
+    fixture(Path(sys.argv[1]), Path(sys.argv[2]) if sys.argv[2] else None, Path(sys.argv[3]),
             Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
             wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm")

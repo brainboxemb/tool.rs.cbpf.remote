@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_ci.config import matrix, read_config, resolve
+from cbpf_remote_ci.config import matrix, read_config, resolve, track_tasks
 from cbpf_remote_ci.event import changed_paths, event_base
 from cbpf_remote_ci.__main__ import execute
 
@@ -23,7 +23,7 @@ class ConfigTests(unittest.TestCase):
             owner.write_bytes((project / "modules" / module / "ci.yml").read_bytes())
         self.owner = self.root / "modules/ci/ci.yml"
         self.config = read_config(self.root)
-        self.product = ["build", "test", "transport", "execution", "cbpf-source", "gui", "control"]
+        self.product = ["build", "test", "transport", "execution", "cbpf-source", "gui", "control", "wasm"]
         self.full = self.product + ["performance"]
 
     def select(self, tasks="[test, build]", modules="[ci, build, verification]", branch="issue/1", platforms="[linux]"):
@@ -44,7 +44,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "control"])
         self.assertEqual(resolve(self.root, self.config, "issue/1", explicit=["test", "build"])["tasks"],
                          ["build", "test"])
-        self.assertEqual(resolve(self.root, self.config, "issue/1", full=True)["tasks"], self.full)
+        self.assertEqual(resolve(self.root, self.config, "issue/1", full=True)["tasks"], track_tasks(self.full, "standard"))
 
     def test_local_override_not_hosted(self):
         with self.assertRaises(ValueError):
@@ -106,8 +106,8 @@ class ConfigTests(unittest.TestCase):
             ("src/main.rs", ["build", "test", "gui", "control"]),
             ("src/gui/editor/mod.rs", ["build", "test", "gui", "control"]),
             ("src/gui/tests.rs", ["build", "test", "gui"]),
-            ("crates/model-execution/src/lib.rs", ["build", "test", "execution", "cbpf-source"]),
-            ("crates/control/src/lib.rs", ["build", "test", "transport", "control"]),
+            ("crates/model-execution/src/lib.rs", ["build", "test", "execution", "cbpf-source", "wasm"]),
+            ("crates/control/src/lib.rs", ["build", "test", "transport", "control", "wasm"]),
             ("crates/control/src/tests.rs", ["transport"]),
             ("unknown.txt", self.product),
             ("Cargo.lock", self.product),
@@ -138,7 +138,7 @@ class ConfigTests(unittest.TestCase):
                          ["build", "test", "gui"])
         self.assertEqual(self.hosted(["docs/plan.md", "ci.yml"])["tasks"], self.product)
         self.assertEqual(self.hosted(["src/gui.rs", "crates/model-execution/src/lib.rs"])["tasks"],
-                         ["build", "test", "execution", "cbpf-source", "gui"])
+                         ["build", "test", "execution", "cbpf-source", "gui", "wasm"])
 
     def test_tooling_only_does_not_run_cad_or_benchmarks(self):
         for path in ("modules/ci/tests/test_config.py", "modules/verification/tests/test_control.py",
@@ -177,7 +177,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_transport_scope(self):
         result = self.hosted(["crates/control/src/lib.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "transport", "control"])
+        self.assertEqual(result["tasks"], ["build", "test", "transport", "control", "wasm"])
         self.assertEqual(result["platforms"], ["linux"])
         result = self.hosted(["crates/control/src/tests.rs"])
         self.assertEqual(result["tasks"], ["transport"])
@@ -185,12 +185,12 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["crates/control/Cargo.toml"])["platforms"],
                          ["linux", "windows"])
         self.assertEqual(self.hosted(["crates/control/src/lib.rs", "crates/model-execution/src/lib.rs"])["tasks"],
-                         ["build", "test", "transport", "execution", "cbpf-source", "control"])
+                         ["build", "test", "transport", "execution", "cbpf-source", "control", "wasm"])
         self.assertEqual(resolve(self.root, self.config, explicit=["transport"])["tasks"], ["transport"])
 
     def test_execution_scope(self):
         result = self.hosted(["crates/model-execution/src/lib.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source"])
+        self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source", "wasm"])
         self.assertEqual(result["platforms"], ["linux"])
         self.assertEqual(self.hosted(["crates/model-execution/src/tests.rs"])["tasks"], ["execution"])
         self.assertEqual(self.hosted(["crates/model-execution/tests/callback.rs"])["tasks"], ["execution"])
@@ -215,17 +215,34 @@ class ConfigTests(unittest.TestCase):
                      "crates/model-guest/build.rs", "crates/model-guest/Cargo.toml"):
             with self.subTest(path=path):
                 result = self.hosted([path], branch="dev", target="", event="push")
-                self.assertEqual(result["tasks"], ["build", "test", "cbpf-source", "control"])
+                self.assertEqual(result["tasks"], ["wasm"])
                 self.assertEqual(result["platforms"], ["linux", "windows"] if path.endswith(("/Cargo.toml", "/build.rs")) else ["linux"])
         for test in ("wasm_validation.rs", "wasm_execution_probe.rs"):
             result = self.hosted(["crates/model-execution/tests/" + test])
-            self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
+            self.assertEqual(result["tasks"], ["wasm"])
             self.assertEqual(result["platforms"], ["linux", "windows"])
         result = self.hosted(["crates/model-execution/src/wasm.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
+        self.assertEqual(result["tasks"], ["wasm"])
         result = self.hosted(["crates/model-execution/tests/wasm_cad.rs"])
-        self.assertEqual(result["tasks"], ["build", "test", "cbpf-source", "control"])
+        self.assertEqual(result["tasks"], ["wasm"])
         self.assertEqual(result["platforms"], ["linux", "windows"])
+
+    def test_independent_build_tracks(self):
+        ordinary = self.hosted(["src/gui/window.rs"])
+        self.assertEqual([r["track"] for r in matrix(self.config, ordinary)], ["standard"])
+        engine = self.hosted(["crates/model-guest/src/lib.rs"])
+        self.assertEqual([(r["track"], r["binary"]) for r in matrix(self.config, engine)],
+                         [("secure-engine", "")])
+        shared = self.hosted(["crates/control/src/lib.rs"])
+        self.assertEqual([r["track"] for r in matrix(self.config, shared)],
+                         ["standard", "secure-engine"])
+        self.assertEqual(track_tasks(shared["tasks"], "standard"), ["build", "test", "transport", "control"])
+        self.assertEqual(track_tasks(shared["tasks"], "secure-engine"), ["wasm"])
+        self.assertEqual(resolve(self.root, self.config, explicit=["wasm"])["tasks"], ["wasm"])
+        with self.assertRaisesRegex(ValueError, "separately"):
+            resolve(self.root, self.config, explicit=["build", "wasm"])
+        with self.assertRaises(ValueError):
+            track_tasks(shared["tasks"], "unknown")
 
     def test_executable_verification_scope(self):
         for path in ("modules/verification/src/cbpf_remote_verification/report.py",
@@ -363,6 +380,20 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(calls, ["execution", "execution"])
         self.assertEqual(result["test"]["status"], "blocked")
         self.assertEqual(result["execution"]["status"], "passed")
+
+    def test_wasm_failure_does_not_change_standard_result(self):
+        tasks = [*self.tasks, "wasm"]
+        selected = ["build", "test", "wasm"]
+        def fail():
+            raise ValueError("isolated engine failed")
+        standard = execute(track_tasks(selected, "standard"), tasks,
+                           {"build": lambda: None, "test": lambda: None})
+        secure = execute(track_tasks(selected, "secure-engine"), tasks, {"wasm": fail})
+        self.assertEqual(standard["build"]["status"], "passed")
+        self.assertEqual(standard["test"]["status"], "passed")
+        self.assertEqual(standard["wasm"]["status"], "skipped")
+        self.assertEqual(secure["wasm"]["status"], "failed")
+        self.assertEqual(secure["build"]["status"], "skipped")
 
     def test_transport_independent_of_build(self):
         calls = []
