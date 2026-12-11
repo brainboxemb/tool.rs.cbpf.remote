@@ -1,6 +1,6 @@
 //! Exercise the actual linked application, not an interpreter test executable.
 
-use cbpf_remote_model_execution::{run_linked_model, run_self_fixture, FailureKind, MODEL_SOURCE_LIMIT};
+use cbpf_remote_model_execution::{run_linked_model, run_linked_model_with_imports, run_self_fixture, FailureKind, MODEL_SOURCE_LIMIT, ProjectImports};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -173,4 +173,65 @@ fn linked_representative_model_callbacks() {
             "result":result.value,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
     }
     evidence("linked-representative-models", &Value::Object(observed));
+}
+
+
+#[test]
+fn linked_project_imports_use_cbpf_and_refuse_changed_snapshot() {
+    let (source, request, response) = fixture("absolute_box");
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let directory = root.join("models/project");
+    let first = root.join("components/a/cbpf");
+    let second = root.join("components/b/cbpf");
+    for path in [&directory, &first, &second] { std::fs::create_dir_all(path).unwrap(); }
+    let entry = directory.join("model.py");
+    let helper = first.join("helper.py");
+    let saved = "raise RuntimeError('disk helper must not replace the open buffer')\n";
+    std::fs::write(&helper, saved).unwrap();
+    std::fs::write(second.join("helper.py"), "raise RuntimeError('lookup order changed')\n").unwrap();
+    let entry_source = "from helper import model\n";
+    std::fs::write(&entry, entry_source).unwrap();
+    let as_text = |path: &Path| path.to_str().unwrap().to_owned();
+    let mut imports = ProjectImports {
+        root: as_text(&root), directory: as_text(&directory),
+        patterns: vec!["../../components/**/cbpf".into()],
+        buffers: [(as_text(&helper), source.clone())].into_iter().collect(),
+        restricted: vec![], expected_fingerprint: None,
+    };
+    let mut calls = 0;
+    let result = run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |command, params, _| {
+            calls += 1;
+            assert_eq!(request["command"].as_str(), Some(command));
+            assert!(equal(params, &request["params"]));
+            Ok(response.clone())
+        }).unwrap();
+    assert_eq!(calls, 1);
+    let digest = result.value["project_import_fingerprint"].as_str().unwrap();
+    assert_eq!(digest.len(), 64);
+    imports.expected_fingerprint = Some(digest.into());
+    imports.buffers.insert(as_text(&helper), format!("# changed\n{source}"));
+    let error = run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |_,_,_| panic!("changed import reached CAD")).unwrap_err();
+    assert!(error.diagnostic.contains("Project imports changed since Run"), "{error:?}");
+    imports.expected_fingerprint = None;
+    imports.restricted = vec![as_text(&helper)];
+    let error = run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |_,_,_| panic!("restricted helper reached CAD")).unwrap_err();
+    assert!(error.diagnostic.contains("not admitted"), "{error:?}");
+    imports.restricted.clear();
+    imports.patterns = vec!["../../missing".into()];
+    assert!(run_linked_model_with_imports(app(), &as_text(&entry), entry_source, Some(&imports),
+        BUDGET, |_,_,_| panic!("missing import reached CAD")).is_err());
+    imports.patterns = vec!["../../../outside".into()];
+    let error = run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |_,_,_| panic!("outside import reached CAD")).unwrap_err();
+    assert!(error.diagnostic.contains("outside the selected workspace"), "{error:?}");
+    assert_eq!(std::fs::read_to_string(&helper).unwrap(), saved);
+    assert_eq!(std::fs::read_to_string(&entry).unwrap(), entry_source);
+    evidence("linked-project-imports", &json!({"actual_cbpf":true,"ordered_import":true,
+        "buffer_used":true,"changed_refused":true,"restricted_refused":true,
+        "missing_refused":true,"outside_refused":true,"sources_unchanged":true,
+        "fingerprint":digest,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
 }
