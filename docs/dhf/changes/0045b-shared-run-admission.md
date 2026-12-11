@@ -19,3 +19,7 @@ This slice is deliberately incomplete: unknown input still uses the transitional
 - Inspect the shared internal native child entrypoint separately: its direct invocation is not containment of an arbitrary external process.
 
 Both platforms and real ordinary Run/Apply regression are required. The subsequent slices must embed the exact verified guest into the one executable, use existing worker/document/parameter/measurement ownership, enforce actual backend effects and qualify cancellation, uncertainty and publication. No native fallback for isolated input. I058 fixture results alone do not authorize production CAD.
+
+## Shared guest preparation
+
+Use the already qualified callback-enabled guest for both model validation and execution. Validation selects the existing validate_source export, links a deny-only callback, and returns bounded ModelValidation; any attempted callback is a sticky unavailable result even if Python catches it. The standalone zero-import validator stays unchanged and refuses callback-enabled modules. Verify valid, invalid, caught callback, recovery, then actual generic model execution on the same host object. This avoids embedding two large copies of RustPython/CBPF in the eventual application. No production embedding, command authority or native fallback is established by this slice.

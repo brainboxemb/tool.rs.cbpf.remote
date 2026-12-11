@@ -71,6 +71,7 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if (evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Missing or mismatched WASM command probe evidence")
+    require_shared_guest_validation(evidence)
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -78,6 +79,13 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
                 or len(row.get("observed", [])) != count
                 or not row.get("request_bytes") or not row.get("reply_bytes")):
             raise ValueError(f"Missing generic execution evidence: {name}")
+
+
+def require_shared_guest_validation(evidence: dict) -> None:
+    row = evidence.get("shared_guest_validation", {})
+    if (any(row.get(key) is not True for key in ("valid", "invalid", "caught_callback_refused", "recovery"))
+            or row.get("cad_executed") is not False):
+        raise ValueError("Missing or mismatched shared execution guest validation evidence")
 
 
 REAL_CAD_TEST = "actual_wasm_cad_fixture"
@@ -97,6 +105,7 @@ def verified_execution_guest(source: Path) -> Path:
             or evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Current execution guest identity or probe evidence mismatch")
+    require_shared_guest_validation(evidence)
     return guest
 
 
@@ -121,13 +130,26 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
     (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
     cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
-                  "wasm-real-cad", env=env, timeout=90)
+                  "wasm-real-cad", env=env, timeout=120)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
     if (evidence.get("real_solidcraft") is not True
             or evidence.get("explicit_empty_folder_scope") is not True
             or evidence.get("guest_bytes") != guest.stat().st_size
             or set(evidence.get("models", {})) != {"absolute_box", "cylinder_z", "plate"}):
         raise ValueError("Missing or mismatched live CAD fixture evidence")
+    generic = evidence.get("generic", {})
+    models = generic.get("models", {})
+    if (set(models) != {"parameter_box", "sketch_plate", "independent_bodies"}
+            or any(generic.get(key) is not True for key in ("invalid_source_no_cad",
+                "load_callback_no_cad", "forbidden_after_write_sticky", "partial_stage_not_published"))):
+        raise ValueError("Missing or mismatched generic live CAD evidence")
+    for name, count in (("parameter_box", 6), ("sketch_plate", 6), ("independent_bodies", 2)):
+        row = models[name]
+        if (len(row.get("requests", [])) != count or row.get("source_file_unchanged") is not True
+                or row.get("active_document_preserved") is not True
+                or row.get("previous_revisions_and_geometry_preserved") is not True
+                or row.get("unsaved_stage") is not True):
+            raise ValueError(f"Incomplete generic live CAD evidence: {name}")
     if verified_execution_guest(source) != guest:
         raise ValueError("Execution guest path changed during the live CAD fixture")
     current = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))

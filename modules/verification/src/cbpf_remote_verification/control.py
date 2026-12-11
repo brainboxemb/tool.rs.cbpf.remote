@@ -625,15 +625,25 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
                     if wasm_cad:
                         wasm = real_cad_fixture(cbpf_source, port, token_file)
-                        for model in wasm["models"].values():
+                        for model in (*wasm["models"].values(), *wasm["generic"]["models"].values()):
                             actual = reference_call(port, token, "engine.execute", {
                                 "command": "inspect.measure", "params": {}, "document": model["document_id"]})
                             if actual != model["measurement"]:
                                 raise AssertionError("Independent WASM CAD measurement mismatch")
+                        models = wasm["generic"]["models"]
+                        parameters = reference_call(port, token, "engine.execute", {
+                            "command": "parameters.list", "params": {"filter": "user"},
+                            "document": models["parameter_box"]["document_id"]})
+                        assert parameters == models["parameter_box"]["parameter_table"]
+                        sketches = reference_call(port, token, "engine.execute", {
+                            "command": "document.inspect", "params": {},
+                            "document": models["sketch_plate"]["document_id"]})["sketches"]
+                        assert sketches == models["sketch_plate"]["sketches"]
                         assert read_revision(port, token) == before
                         assert reference_call(port, token, "engine.execute", {
                             "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
                         wasm["independent_reference_verified"] = True
+                        wasm["generic"]["independent_reference_verified"] = True
                         (EVIDENCE / "wasm-real-cad.json").write_text(
                             json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)

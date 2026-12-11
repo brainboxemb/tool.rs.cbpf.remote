@@ -1,6 +1,6 @@
 //! Bounded guest command transport. The trusted caller owns CAD authorization.
 // No knowledge of model shape, command order, document identity or CAD schemas.
-use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator};
+use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator,project_model_validation};
 use crate::parse_bounded_json;
 use serde_json::Value;
 use std::panic::{catch_unwind,AssertUnwindSafe};
@@ -52,15 +52,25 @@ impl Execution{
         Ok(Self(Validator::compile(guest,true)?))
     }
 
+    /// Validate source using the same execution guest, but with no CAD
+    /// capability. Any attempted callback is sticky refusal, even if Python
+    /// catches its exception. The separate zero-import Validator remains strict.
+    pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
+        let state=Arc::new(Mutex::new(State::new(|_,_,_|Err("CAD is unavailable during model validation".into()))));
+        let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
+        let state=state.lock().expect("callback state");
+        if state.attempts!=0||state.denial.is_some(){
+            return crate::ModelValidation::Unavailable("CAD callback refused during model validation".into());
+        }
+        project_model_validation(result)
+    }
+
     /// The trusted handler must authorize every command and bound native I/O
     /// to the remaining deadline. The epoch cannot interrupt a blocking handler.
     /// No command sequence or CAD policy is encoded here.
     pub fn run(&mut self,source:&str,handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)
         ->ExecutionReport{
-        let state=Arc::new(Mutex::new(State{
-            handler:Box::new(handler),deadline:Instant::now()+DEADLINE,
-            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0,
-        }));
+        let state=Arc::new(Mutex::new(State::new(handler)));
         let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()));
         let state=state.lock().expect("callback state");
         let result=if let Some(message)=&state.denial{
@@ -116,6 +126,11 @@ fn decode_request(bytes:&[u8])->Result<(String,Value),String>{
 }
 
 impl State{
+    fn new(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->Self{
+        Self{handler:Box::new(handler),deadline:Instant::now()+DEADLINE,
+            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0}
+    }
+
     fn begin_attempt(&mut self)->Result<(),String>{
         self.attempts=self.attempts.saturating_add(1);
         if self.denial.is_some(){return Err("Previous callback refused".into());}
@@ -181,8 +196,7 @@ mod tests{
     use serde_json::json;
 
     fn state(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->State{
-        State{handler:Box::new(handler),deadline:Instant::now()+DEADLINE,attempts:0,accepted:0,
-            denial:None,request_bytes:0,reply_bytes:0}
+        State::new(handler)
     }
 
     #[test]
