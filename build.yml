@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/183-i065-owner-bridge
+branch: issue/195-i068-communication
 modules: all
-tasks: [build, test]
+tasks: [build, test, transport, gui, control]
 platforms: [linux, windows]
