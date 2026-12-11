@@ -300,9 +300,9 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
     previous = None
     for name, calls, count in (("parameter_box", 6, 1),
                                ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
-                               ("flex_bench_dog", None, 1)):
-        path = (Path(__file__).resolve().parents[2] / "fixtures" / "flex_bench_dog.py"
-                if name == "flex_bench_dog" else cbpf_source / "examples" / name / "model.py")
+                               ("flex_bench_dog", None, 1), ("bolted_flange", 5, 1)):
+        path = (Path(__file__).resolve().parents[2] / "fixtures" / f"{name}.py"
+                if name in ("flex_bench_dog", "bolted_flange") else cbpf_source / "examples" / name / "model.py")
         saved = path.read_bytes()
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, previous)
@@ -327,8 +327,16 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         assert observed["design"]["backend"] == "solidcraft", observed
         assert observed["native_calls"] > (8 if calls is None else 0), observed
         assert path.read_bytes() == saved
+        revision_before = execute("document.revision", {}, target)
         table_all = execute("parameters.list", {"filter":"all"}, target)
         revision = execute("document.revision", {}, target)
+        if name == "bolted_flange":
+            # Preserve the actual mismatched revision or parameter response on failure.
+            observed.update(independent_measurement=geometry, independent_parameter_table=table_all,
+                            independent_revision_before=revision_before, independent_revision_after=revision)
+            results[name] = observed
+            (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+            assert revision_before == revision, observed
         assert observed["parameter_error"] is None
         assert observed["parameter_observation"] == {**revision, "table": table_all}
         observed["parameter_observation_verified"] = True
@@ -347,6 +355,22 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert abs(body["volume_mm3"] - 11711.40681062187) <= 0.05, body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-11,-11,-20], strict=True)), body
             assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [11,11,20], strict=True)), body
+        elif name == "bolted_flange":
+            body = geometry["bodies"][0]
+            assert body["closed"] is True
+            assert abs(body["volume_mm3"] - 87289.15187999241) <= 0.01, body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["min"], [-50,-50,0], strict=True)), body
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"]["max"], [50,50,26], strict=True)), body
+            table = execute("parameters.list", {"filter":"user"}, target)
+            expected = {"flange_diameter_mm": (100, "mm"), "flange_thickness_mm": (10, "mm"),
+                        "hub_diameter_mm": (44, "mm"), "hub_height_mm": (16, "mm"),
+                        "bore_diameter_mm": (24, "mm"), "bolt_diameter_mm": (9, "mm"),
+                        "bolt_circle_mm": (70, "mm"), "bolt_count": (6, "")}
+            assert table["count"] == len(expected)
+            assert {row["name"]: (row["value"], row["unit"]) for row in table["parameters"]} == expected
+            assert all(row["error"] is None for row in table["parameters"])
+            observed["parameter_table"] = table
+            observed["catalog_source_blob"] = "5135ff31abeada8a62fb86d3c5486809e00d2055"
         verify_preserved_geometry(execute, previous)
         previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
