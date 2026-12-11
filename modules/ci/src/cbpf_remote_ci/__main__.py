@@ -84,6 +84,7 @@ def main():
                  "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
                  "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "wasm-identity.json", "wasm-validation.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     (EVIDENCE / "timings.txt").write_text("", encoding="utf-8")
@@ -109,9 +110,6 @@ def main():
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
                            event=event, paths=paths, full=args.full,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
-        # Temporary Linux-only guest qualification scope; remove before merging.
-        if args.ci and branch == "issue/153-i052-wasm-validation":
-            resolved.update(tasks=["execution"], platforms=["linux"], prepared_image="")
         tasks = resolved["tasks"]
         plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
     except Exception as error:
@@ -169,9 +167,6 @@ def main():
 
     def verify_execution():
         record_rustc()
-        if args.ci and branch == "issue/153-i052-wasm-validation":
-            wasm_validation(get_source(), dependencies["cbpf"]["revision"])
-            return
         execution(args.ci)
 
     # The pinned Git submodule is the same source used by the linked product and reference tests.
@@ -196,7 +191,9 @@ def main():
 
     def verify_cbpf_source():
         record_rustc()
-        cbpf_source(dependencies["cbpf"], args.ci, get_source())
+        source = get_source()
+        cbpf_source(dependencies["cbpf"], args.ci, source)
+        wasm_validation(source, dependencies["cbpf"]["revision"])
 
     runners = {
         "build": compile_product,

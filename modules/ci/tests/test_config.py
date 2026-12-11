@@ -210,6 +210,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["execution"])
         self.assertEqual(resolve(self.root, self.config, explicit=["execution"])["tasks"], ["execution"])
 
+    def test_wasm_source_scope(self):
+        for path in ("crates/model-guest/src/lib.rs", "crates/model-guest/portable.json",
+                     "crates/model-guest/build.rs", "crates/model-guest/Cargo.toml"):
+            with self.subTest(path=path):
+                result = self.hosted([path], branch="dev", target="", event="push")
+                self.assertEqual(result["tasks"], ["cbpf-source"])
+                self.assertEqual(result["platforms"], ["linux", "windows"] if path.endswith(("/Cargo.toml", "/build.rs")) else ["linux"])
+        result = self.hosted(["crates/model-execution/tests/wasm_validation.rs"])
+        self.assertEqual(result["tasks"], ["execution", "cbpf-source"])
+        self.assertEqual(result["platforms"], ["linux", "windows"])
+        result = self.hosted(["crates/model-execution/src/wasm.rs"])
+        self.assertIn("cbpf-source", result["tasks"])
+
     def test_executable_verification_scope(self):
         for path in ("modules/verification/src/cbpf_remote_verification/report.py",
                      "modules/verification/src/cbpf_remote_verification/portable.py"):

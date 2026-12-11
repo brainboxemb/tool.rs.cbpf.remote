@@ -44,7 +44,7 @@ Reuse the naming and separation. Remote does not need catalog model selection, n
 | test | cargo test --locked; dependency policy and CLI smoke | build |
 | transport | cargo test --locked -p cbpf-remote-control; independent graph check | None |
 | execution | cargo test --locked -p cbpf-remote-model-execution; independent graph check | None |
-| cbpf-source | pinned CBPF source, ModelIR and actual callback integration tests | None |
+| cbpf-source | pinned CBPF source, ModelIR and actual callback integration tests; locked WASM guest build and import-free validation | None |
 | gui | Start and close Remote window | build |
 | control | Start one SolidCraft desktop; connection, direct box and actual CBPF CLI geometry checks; real editor check when gui also selected | build |
 | performance | Warm unchanged, source-edit and restored-source builds; record target state | build |
@@ -80,7 +80,7 @@ flowchart TD
     G --> H[Evidence and report]
 ```
 
-Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. Changes to verification module implementation qualify the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
+Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. The WASM guest check uses the existing cbpf-source task and native runner, never the offline prepared image. Its evidence is separate from application executable and CAD verification. Changes to verification module implementation qualify the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
 
 | Change or event | Required tasks |
 | --- | --- |
@@ -90,7 +90,8 @@ Source impact uses the existing Rust responsibilities rather than a list of indi
 | Transport crate production | build, test, transport, control |
 | Transport crate test-only | transport |
 | Standalone execution crate production | build, test, execution, cbpf-source; CAD-facing execution also control |
-| Execution test-only | execution; actual CBPF source tests also cbpf-source |
+| Execution test-only | execution; actual CBPF source and WASM validation tests also cbpf-source |
+| WASM guest crate | cbpf-source; both platforms for manifest and build script |
 | GUI source | build, test, gui, control; GUI tests retain GUI, editor subtree retains control |
 | CAD connection/model-run production and parameter code | build, test, control |
 | Shared entrypoint | build, test, gui, control |

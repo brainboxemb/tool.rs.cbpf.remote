@@ -16,6 +16,8 @@ def validation(source: Path, revision: str) -> None:
         raise ValueError("Wrong pinned CBPF source")
     if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
         raise ValueError("Modified pinned CBPF source")
+    for name in ("wasm-identity.json", "wasm-validation.json"):
+        (EVIDENCE / name).unlink(missing_ok=True)
     measured("WASM target setup", ["rustup", "target", "add", TARGET])
     env = dict(os.environ,
                CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS='--cfg=getrandom_backend="unsupported" -Clink-arg=--max-memory=268435456 -Clink-arg=-zstack-size=16777216')
@@ -34,3 +36,6 @@ def validation(source: Path, revision: str) -> None:
                   "cbpf-remote-model-execution", "--features", "wasm-validation",
                   "--test", "wasm_validation", "--", "--include-ignored", "--nocapture"],
                   "wasm-validation", env=env)
+    evidence = json.loads((EVIDENCE / "wasm-validation.json").read_text(encoding="utf-8"))
+    if evidence.get("imports") != 0 or evidence.get("guest_bytes") != identity["bytes"]:
+        raise ValueError("Missing or mismatched WASM validation evidence")
