@@ -218,6 +218,13 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
              "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "new_tab_active")),
          "model-check.json", "control")
 
+    project_model = read("project-model-check.json")
+    case("CAD-014", "Run proj.yml and its local helper through the actual ordinary executable; closed 24000 mm³ box, stable parameters and preserved original sources/documents.",
+         project_model, geometry_matches(project_model, 24000, [-30,-20,20], [30,20,30], .001, .001)
+         and all(project_model.get(k) is True for k in ("parameter_observation_verified","source_file_unchanged","previous_documents_preserved","new_tab_active"))
+         and re.fullmatch(r"[0-9a-f]{64}", project_model.get("design", {}).get("project_import_fingerprint", "")) is not None,
+         "project-model-check.json", "control")
+
     primitives = read("primitive-check.json")
     for identifier, name, volume, low, high in (
         ("CAD-003", "centered_box", 24000, [-10,-15,-20], [10,15,20]),

@@ -66,6 +66,13 @@ class ReportTests(unittest.TestCase):
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
             write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
+            project_imports = dict.fromkeys(("actual_cbpf","ordered_import","buffer_used","changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"), True)
+            project_imports["fingerprint"] = digest
+            write("linked-project-imports.json", project_imports)
+            project_model = model(24000, [-30,-20,20], [30,20,30])
+            project_model["design"]["project_import_fingerprint"] = digest
+            project_model["parameter_observation_verified"] = True
+            write("project-model-check.json", project_model)
             callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100}
                          for name in ("absolute_box", "absolute_sphere", "cylinder_z", "large_box")}
             callbacks["large_box"]["source_bytes"] = 49152
@@ -153,11 +160,17 @@ class ReportTests(unittest.TestCase):
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
                           "linked_refusal_timeout_and_recovery",
-                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks"]
+                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                          "linked_project_imports_use_cbpf_and_refuse_changed_snapshot"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 41)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 43)
+            project_imports["changed_refused"] = False
+            write("linked-project-imports.json", project_imports)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "PY-011"), "FAIL")
+            project_imports["changed_refused"] = True
+            write("linked-project-imports.json", project_imports)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 

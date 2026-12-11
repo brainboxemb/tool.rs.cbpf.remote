@@ -184,6 +184,55 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def check_project_model(port, token, binary, token_file, cbpf_source, app_env, cwd):
+    """Actual ordinary executable with the pinned CBPF helper, not a second interpreter."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    previous = geometry_baseline(execute, execute("document.list", {}), None)
+    with tempfile.TemporaryDirectory(prefix="cbpf-project-run-", dir=cwd) as directory:
+        root = Path(directory)
+        helper = root / "helpers" / "helper.py"
+        helper.parent.mkdir()
+        helper.write_bytes((cbpf_source / "examples/absolute_box/model.py").read_bytes())
+        entry = root / "model.py"
+        entry.write_text("from helper import model\n", encoding="utf-8")
+        descriptor = root / "proj.yml"
+        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: [helpers]\n", encoding="utf-8")
+        saved = {path: path.read_bytes() for path in (helper, entry, descriptor)}
+        args = [str(binary), "--run-model", str(port), str(token_file), str(descriptor)]
+        result = measured_control_check("Actual CBPF project Run", "project-run-error", token,
+                                        args, timeout=45, env=app_env, cwd=cwd)
+        observed = json.loads(result.stdout)
+        target = observed["document_id"]
+        assert target not in previous
+        geometry = execute("inspect.measure", {}, target)
+        assert observed["measurement"] == geometry and geometry["body_count"] == 1
+        body = geometry["bodies"][0]
+        assert body["closed"] is True and abs(body["volume_mm3"] - 24000) <= .001
+        assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],[-30,-20,20],strict=True))
+        assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],[30,20,30],strict=True))
+        assert observed["native_calls"] == 1 and observed["design"]["bodies"] == [body["name"]]
+        assert observed["design"]["backend"] == "solidcraft"
+        assert len(observed["design"]["project_import_fingerprint"]) == 64
+        before = execute("document.revision", {}, target)
+        table = execute("parameters.list", {"filter":"all"}, target)
+        after = execute("document.revision", {}, target)
+        assert before == after and observed["parameter_error"] is None
+        assert observed["parameter_observation"] == {**after, "table":table}
+        inventory = execute("document.list", {})
+        assert inventory["active_document_id"] == target
+        assert {row["document_id"] for row in inventory["documents"]} == set(previous) | {target}
+        verify_preserved_geometry(execute, previous)
+        assert all(path.read_bytes() == data for path,data in saved.items())
+        observed.update(independent_measurement=geometry, parameter_observation_verified=True,
+                        source_file_unchanged=True, previous_documents_preserved=True, new_tab_active=True)
+        (EVIDENCE / "project-model-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
+
+
 def geometry_baseline(execute, inventory: dict, previous: dict | None) -> dict:
     """Keep independently verified geometry across contiguous cases."""
     identifiers = [row["document_id"] for row in inventory["documents"]]
@@ -664,6 +713,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                     check_model(port, token, binary, token_file, cbpf_source, original, before,
                                 original_geometry, app_env, root)
                     observed["model_check_completed"] = True
+                    check_project_model(port, token, binary, token_file, cbpf_source, app_env, root)
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)

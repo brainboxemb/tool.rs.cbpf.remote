@@ -1,7 +1,7 @@
 //! Automated checks exercise the same View actions as ordinary users.
 
 use super::{view::{View, WorkspaceDialog}, diagnostics::Tab, explorer::Action as ExplorerAction};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use crate::connection::{Client, State};
 use super::commands::WorkbenchCommand;
 use crate::model_run::{ModelInput, ModelSource};

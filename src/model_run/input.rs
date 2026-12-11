@@ -72,3 +72,24 @@ impl ModelInput {
         }
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn apply_requires_the_same_project_context() {
+        let mut input = ModelInput { source: ModelSource::Text { filename:"model.py".into(), text:"model = None".into() } };
+        assert!(input.bind_project_fingerprint(Some("previous")).is_err());
+        assert!(input.bind_project_fingerprint(None).is_ok());
+        let mut input = ModelInput { source: ModelSource::Project {
+            filename:"model.py".into(), text:"model = None".into(),
+            imports:ProjectImports { root:"root".into(), directory:"root".into(),
+                patterns:vec![], buffers:Default::default(), restricted:vec![], expected_fingerprint:None }
+        }};
+        assert!(input.bind_project_fingerprint(None).is_err());
+        input.bind_project_fingerprint(Some("previous")).unwrap();
+        let ModelSource::Project { imports, .. } = input.source else { panic!("expected project"); };
+        assert_eq!(imports.expected_fingerprint.as_deref(), Some("previous"));
+    }
+}
