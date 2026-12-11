@@ -142,6 +142,9 @@ Write a report after every work session. A report records results, not intended 
 
 | [I052-04](I052-04.md) | Ordinary Linux pass; Windows CRLF blob mismatch reproduced and corrected; retry pending |
 
+| [I052-05](I052-05.md) | Final ordinary PR and permanent DEV qualification green on both platforms |
+| [I052a-01](I052a-01.md) | Image workspace repair merged; product DEV and independent image qualification passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
