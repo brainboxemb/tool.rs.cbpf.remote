@@ -137,6 +137,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I072 | [Separate ordinary product and WASM engine builds](0072-separate-builds.md) |
 
+| I067 | [SolidCraft discovery diagnostics](0067-discovery-diagnostics.md) |
+
 | I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
 
 ## Evidence
