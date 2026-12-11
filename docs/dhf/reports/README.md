@@ -156,6 +156,12 @@ Write a report after every work session. A report records results, not intended 
 
 | [I056-01](I056-01.md) | PR Linux/Windows and required permanent DEV scope passed |
 
+| [I054-04](I054-04.md) | Permanent ordinary Linux/Windows passed; separate image repair |
+
+| [I054a-01](I054a-01.md) | Image repair merged; permanent ordinary and independent image qualification passed |
+
+| [I060-01](I060-01.md) | Reference tool restoration merged; both-platform PR and required permanent Linux passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
