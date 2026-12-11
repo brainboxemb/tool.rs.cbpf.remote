@@ -125,6 +125,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I063 | [Restore revision-bound model validation](0063-model-validation.md) |
 
+| I064 | [Restore negotiated authoring grant](0064-authoring-grant.md) |
+
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
 ## Evidence
