@@ -784,7 +784,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      "wasm" if wasm_cad else ""], timeout=420 if wasm_cad else 240)
 
 
 if __name__ == "__main__":

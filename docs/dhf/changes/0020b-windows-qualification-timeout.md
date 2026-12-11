@@ -21,3 +21,7 @@ Do not interrupt the active I045b retry. Apply this correction only if the exist
 ## Evidence
 
 See issue #192 for the measured earlier cancelled Windows jobs. The proposed correction is not qualified yet.
+
+## Additional measured Linux fixture limit
+
+I045b's first Linux job 150049136974 completed the full SolidCraft desktop fixture in 271.347 s. The unchanged product in job 150063804105 reached the 300 s outer Xvfb fixture deadline after all eleven model cases had succeeded but before GUI Run/Apply completed. Individual model CLI process times increased from about 11–12.6 s to 13.8–15.2 s, not a CAD assertion failure. Each CLI process compiles its own trusted embedded guest. Keep the existing per-request and per-case limits; increase only the aggregate WASM desktop fixture ceiling on Linux from 300 to 420 s. Leave the non-WASM fixture at 240 s. This is a finite qualification ceiling, not a performance target or a change to product Run/Apply. Do not remove any checks. The Windows desktop fixture is already invoked directly and is unaffected by this particular outer timeout. Do not cancel the still-running Windows qualification merely to apply this Linux correction.
