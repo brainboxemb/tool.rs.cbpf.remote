@@ -132,7 +132,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
             or any(generic.get(key) is not True for key in ("invalid_source_no_cad",
                 "load_callback_no_cad", "forbidden_after_write_sticky", "partial_stage_not_published"))):
         raise ValueError("Missing or mismatched generic live CAD evidence")
-    for name, count in (("parameter_box", 6), ("sketch_plate", 5), ("independent_bodies", 2)):
+    for name, count in (("parameter_box", 6), ("sketch_plate", 6), ("independent_bodies", 2)):
         row = models[name]
         if (len(row.get("requests", [])) != count or row.get("source_file_unchanged") is not True
                 or row.get("active_document_preserved") is not True
