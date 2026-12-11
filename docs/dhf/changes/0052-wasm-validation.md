@@ -27,3 +27,5 @@ The first actual zero-import guest compiled but failed during CBPF import becaus
 ## Permanent qualification
 
 Remove the temporary branch-specific scope. The existing cbpf-source task also builds the pinned guest with Cargo --locked and runs the Wasmtime validation checks. Guest changes and actual WASM tests select this task through the normal resolver. The ordinary execution task remains independent. Delete stale WASM evidence before each run and require the actual validation evidence to match the built guest size. No new task or workflow. The dependency-only Docker recipe includes the new workspace manifest and an unbuilt dummy guest target; it does not install or compile a WASM toolchain. The existing image pin remains subject to exact input matching. Both-platform qualification remains required for integration.
+
+The final candidate also checks runtime diagnostics, empty and NUL source refusal, interpreter state reset, oversized serialized output and allocation above the store limit. The environment probe does not supply the host marker to the guest. Record the observed resource trap; a fuel trap alone does not independently prove epoch interruption.

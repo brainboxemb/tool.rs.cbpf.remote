@@ -43,6 +43,12 @@ fn actual_cbpf_guest_validation_and_capability_denial(){
     let invalid=validator.validate("from cbpf import Box\nmodel = Box(").unwrap_err();
     assert_eq!(invalid.progress,2);
     assert!(invalid.message.contains("Syntax")||invalid.message.contains("SYNTAX"),"{}",invalid.message);
+    let runtime=validator.validate("raise RuntimeError('I052 runtime marker')").unwrap_err();
+    assert_eq!(runtime.progress,2,"{}",runtime.message);
+    assert!(runtime.message.contains("I052 runtime marker"),"{}",runtime.message);
+    for invalid in ["", "model = None\0"] {
+        assert_eq!(validator.validate(invalid).unwrap_err().progress,0);
+    }
     let oversize=validator.validate(&"x".repeat(MODEL_SOURCE_LIMIT+1)).unwrap_err();
     assert_eq!(oversize.progress,0);
     assert!(oversize.message.contains("Invalid source"));
@@ -58,7 +64,7 @@ fn actual_cbpf_guest_validation_and_capability_denial(){
     let listener=TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let python=std::env::var("CBPF_TEST_PYTHON").unwrap();
-    let secret_env=std::env::var("CBPF_WASM_TEST_SECRET").unwrap();
+    assert!(!std::env::var("CBPF_WASM_TEST_SECRET").unwrap().is_empty());
     let probe=format!(r#"from cbpf import Cylinder
 
 def test_denial():
@@ -98,19 +104,33 @@ def test_denial():
         value = os.environ.get('CBPF_WASM_TEST_SECRET')
     except Exception:
         value = None
-    assert value != {secret_env}
+    assert value is None
 
 test_denial()
 model = Cylinder(d=40, h=5)
 "#,secret=json!(secret),written=json!(written),port=listener.local_addr().unwrap().port(),
         python=json!(python),command=json!("import pathlib,sys; pathlib.Path(sys.argv[1]).touch()"),
-        launched=json!(launched),secret_env=json!(secret_env));
+        launched=json!(launched));
     let denied=validate(&mut validator,&probe);
     assert!(equal(&denied.ir,&plate.ir));
     assert_eq!(std::fs::read_to_string(&secret).unwrap(),"host-only-marker");
     assert!(!written.exists()&&!launched.exists());
     assert_eq!(listener.accept().unwrap_err().kind(),std::io::ErrorKind::WouldBlock);
     std::fs::remove_dir_all(&folder).unwrap();
+    // Guest code can modify its own interpreter, but not a subsequent instance.
+    let marker=validate(&mut validator,&format!("import builtins\nbuiltins._cbpf_i052_marker = True\n{PLATE}"));
+    assert!(equal(&marker.ir,&plate.ir));
+    let fresh=validate(&mut validator,&format!("import builtins\nassert not hasattr(builtins, '_cbpf_i052_marker')\n{PLATE}"));
+    assert!(equal(&fresh.ir,&plate.ir));
+    // Deliberately produce a result larger than the ABI permits. Guest IR is not trusted.
+    let oversized_result=validator.validate(&format!("from cbpf.ir.model import ModelIR\nModelIR.to_dict = lambda self: {{'type': 'model', 'objects': [], 'padding': 'x' * (2 * 1024 * 1024)}}\n{PLATE}")).unwrap_err();
+    assert_eq!(oversized_result.progress,3,"{}",oversized_result.message);
+    assert!(oversized_result.message.contains("exceeds limit"),"{}",oversized_result.message);
+    // Allocation above the store memory limit must fail before producing IR.
+    let memory_failure=validator.validate(&format!("data = bytearray(300 * 1024 * 1024)\n{PLATE}")).unwrap_err();
+    assert_eq!(memory_failure.progress,2,"{}",memory_failure.message);
+    assert!(memory_failure.message.to_lowercase().contains("memory") || memory_failure.message.to_lowercase().contains("alloc"),"{}",memory_failure.message);
+    assert_eq!(memory_failure.resource,None,"{}",memory_failure.message);
     let start=Instant::now();
     let exhausted=validator.validate("from cbpf import Cylinder\nwhile True: pass\nmodel = Cylinder(d=40,h=5)").unwrap_err();
     assert_eq!(exhausted.progress,2,"{}",exhausted.message);
@@ -118,8 +138,13 @@ model = Cylinder(d=40, h=5)
     assert!(start.elapsed()<Duration::from_secs(20));
     let recovery=validate(&mut validator,PLATE);
     assert!(equal(&recovery.ir,&plate.ir));
+    for result in [&plate, &denied, &marker, &fresh, &recovery] {
+        assert!(result.memory_bytes<=256*1024*1024);
+    }
     let evidence=json!({"imports":0,"guest_bytes":guest.len(),"compile_ms":compile_ms,
-        "models":models,"invalid_source":true,"oversize_refused":true,
+        "models":models,"invalid_source":true,"runtime_error":true,"oversize_refused":true,
+        "fresh_interpreter":true,"oversize_result_refused":true,"memory_limit_refused":true,
+        "memory_failure":memory_failure.message,
         "host_file_read_write_denied":true,"host_network_denied":true,"host_process_denied":true,
         "host_environment_denied":true,"denial_probe":observe(&denied),
         "resource_trap":exhausted.resource,"progress":exhausted.progress,"recovery":observe(&recovery)});
