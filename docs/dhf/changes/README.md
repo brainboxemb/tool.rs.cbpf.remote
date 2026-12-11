@@ -133,6 +133,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I066 | [Shared workbench commands](0066-workbench-commands.md) |
 
+| I071 | [Functional block verification](0071-verification-specification.md) |
+
 | I072 | [Separate ordinary product and WASM engine builds](0072-separate-builds.md) |
 
 ## Evidence
