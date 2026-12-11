@@ -118,6 +118,8 @@ impl Client {
         self.pending.is_some()
     }
 
+    pub fn pending_id(&self) -> Option<u64> { self.pending }
+
     pub fn submit(&mut self, command: Command) -> io::Result<u64> {
         if self.unavailable || self.stop.load(Ordering::Acquire) {
             return Err(io::Error::other("Connection worker stopped"));
