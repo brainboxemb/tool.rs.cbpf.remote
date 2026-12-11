@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cbpf_remote_verification.wasm import (check_cancellation_evidence, prepare_real_cad_fixture,
+from cbpf_remote_verification.wasm import (check_cad_cancellation, check_cancellation_evidence, prepare_real_cad_fixture,
                                           real_cad_fixture, verified_execution_guest)
 
 
@@ -21,6 +21,30 @@ class CancellationEvidenceTests(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 with self.assertRaisesRegex(ValueError, "cancellation evidence"):
                     check_cancellation_evidence({**evidence, key: value})
+
+
+def cad_cancellation_evidence():
+    return {"pre_cancelled_no_stage": True, "resource": "Cancelled", "native_writes": 1,
+            "accepted": 0, "partial_document_id": "partial", "recovery_document_id": "recovery",
+            "partial_measurement": {"body_count": 1, "bodies": [{"closed": True, "volume_mm3": 24000.0}]},
+            "recovery_measurement": {"body_count": 2, "bodies": [
+                {"closed": True, "volume_mm3": 24000.0}, {"closed": True, "volume_mm3": 3000.0}]},
+            "recovery_accepted": 2, "original_and_partial_preserved": True,
+            "active_document_preserved": True, "unsaved_stage": True,
+            "source_file_unchanged": True, "native_rollback_claimed": False,
+            "in_flight_native_cancel_qualified": False}
+
+
+class CadCancellationEvidenceTests(unittest.TestCase):
+    def test_requires_partial_geometry_and_distinct_recovery(self):
+        check_cad_cancellation(cad_cancellation_evidence())
+        for key, value in (("native_writes", 2), ("accepted", 1),
+                           ("recovery_document_id", "partial"), ("partial_measurement", {}),
+                           ("original_and_partial_preserved", False), ("native_rollback_claimed", True),
+                           ("in_flight_native_cancel_qualified", True)):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, "real CAD cancellation evidence"):
+                    check_cad_cancellation({**cad_cancellation_evidence(), key: value})
 
 
 class WasmFixtureTests(unittest.TestCase):
@@ -102,7 +126,8 @@ class WasmFixtureTests(unittest.TestCase):
                         "previous_revisions_and_geometry_preserved": True, "unsaved_stage": True}
                         for name, count in (("parameter_box", 6), ("sketch_plate", 6), ("independent_bodies", 2))},
                         "invalid_source_no_cad": True, "load_callback_no_cad": True,
-                        "forbidden_after_write_sticky": True, "partial_stage_not_published": True}}
+                        "forbidden_after_write_sticky": True, "partial_stage_not_published": True,
+                        "cancellation": cad_cancellation_evidence()}}
 
         def write_result(*args, **kwargs):
             (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")

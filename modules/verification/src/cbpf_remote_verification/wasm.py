@@ -125,6 +125,29 @@ def prepare_real_cad_fixture(source: Path) -> bool:
     return True
 
 
+def check_cad_cancellation(evidence: dict) -> None:
+    partial = evidence.get("partial_measurement", {})
+    recovery = evidence.get("recovery_measurement", {})
+    def volumes(measurement):
+        bodies = measurement.get("bodies", [])
+        if (measurement.get("body_count") != len(bodies)
+                or any(body.get("closed") is not True
+                       or type(body.get("volume_mm3")) not in (int, float) for body in bodies)):
+            return None
+        return sorted(round(body["volume_mm3"], 3) for body in bodies)
+    if (evidence.get("resource") != "Cancelled" or evidence.get("native_writes") != 1
+            or evidence.get("accepted") != 0 or evidence.get("recovery_accepted") != 2
+            or not evidence.get("partial_document_id") or not evidence.get("recovery_document_id")
+            or evidence["partial_document_id"] == evidence["recovery_document_id"]
+            or volumes(partial) != [24000.0] or volumes(recovery) != [3000.0, 24000.0]
+            or any(evidence.get(key) is not True for key in ("pre_cancelled_no_stage",
+                "original_and_partial_preserved", "active_document_preserved",
+                "unsaved_stage", "source_file_unchanged"))
+            or evidence.get("native_rollback_claimed") is not False
+            or evidence.get("in_flight_native_cancel_qualified") is not False):
+        raise ValueError("Missing or invalid real CAD cancellation evidence")
+
+
 def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
     guest = verified_execution_guest(source)
     identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
@@ -133,7 +156,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
     (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
     cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
-                  "wasm-real-cad", env=env, timeout=120)
+                  "wasm-real-cad", env=env, timeout=180)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
     if (evidence.get("real_solidcraft") is not True
             or evidence.get("explicit_empty_folder_scope") is not True
@@ -153,6 +176,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                 or row.get("previous_revisions_and_geometry_preserved") is not True
                 or row.get("unsaved_stage") is not True):
             raise ValueError(f"Incomplete generic live CAD evidence: {name}")
+    check_cad_cancellation(generic.get("cancellation", {}))
     if verified_execution_guest(source) != guest:
         raise ValueError("Execution guest path changed during the live CAD fixture")
     current = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))

@@ -4,7 +4,7 @@ use cbpf_remote_model_execution::wasm::{Execution,ExecutionReport,ExecutionProbe
 use serde_json::{Value,json};
 use std::collections::BTreeMap;
 use std::path::{Path,PathBuf};
-use std::sync::{Arc,Mutex};
+use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
 use std::time::{Duration,Instant};
 
 #[derive(Debug,PartialEq)]
@@ -171,6 +171,70 @@ fn measure_body(body:&Value,min:[f64;3],max:[f64;3],volume:f64){
     near(&body["volume_mm3"],volume);
 }
 
+// Cancel after a real completed CAD write but before its reply is accepted
+// by the guest. The fixture owns the partial unsaved tab; no rollback claim.
+fn verify_cancelled_stage(execution:&mut Execution,root:&Path,port:u16,token:&str,
+                          inspect:&mut Connection,before:&Snapshot)->Value{
+    let path=root.join("examples/independent_bodies/model.py");
+    let bytes=std::fs::read(&path).unwrap();
+    let source=std::str::from_utf8(&bytes).unwrap();
+    let stage=Arc::new(Mutex::new(LiveStage::new(port,token,before)));
+    let callback=stage.clone();
+    let pre=execution.run_cancellable(source,Arc::new(AtomicBool::new(true)),move|name,params,left|
+        callback.lock().unwrap().dispatch(name,params,left));
+    assert_eq!((pre.attempts,pre.accepted),(0,0));
+    assert_eq!(pre.result.unwrap_err().resource,Some("Cancelled"));
+    assert!(stage.lock().unwrap().target.is_none());
+    preserve(before,&snapshot(inspect),None);
+
+    let stage=Arc::new(Mutex::new(LiveStage::new(port,token,before)));
+    let callback=stage.clone();
+    let flag=Arc::new(AtomicBool::new(false));
+    let signal=flag.clone();
+    let report=execution.run_cancellable(source,flag,move|name,params,left|{
+        let response=callback.lock().unwrap().dispatch(name,params,left)?;
+        signal.store(true,Ordering::Release);
+        Ok(response)
+    });
+    assert!(report.attempts>=1);
+    assert_eq!(report.accepted,0,"{report:?}");
+    assert_eq!(report.denial.as_deref(),Some("Model evaluation cancelled"));
+    assert_eq!(report.result.unwrap_err().resource,Some("Cancelled"));
+    let target={
+        let stage=stage.lock().unwrap();
+        assert_eq!(stage.requests.len(),1,"No additional native request after cancellation");
+        assert_eq!(stage.responses.len(),1);
+        assert_eq!(stage.requests[0]["command"],"solid.box");
+        stage.target.clone().unwrap()
+    };
+    let partial=snapshot(inspect);
+    preserve(before,&partial,Some(&target));
+    let partial_geometry=measure(&partial,&target,[-30.,-20.,-5.],[30.,20.,5.],24000.);
+    assert_eq!(partial_geometry["bodies"][0]["name"],"Box");
+
+    let (recovered,recovery_target,requests,responses)=generic_run(execution,port,token,&partial,source);
+    assert_eq!((recovered.attempts,recovered.accepted),(2,2),"{recovered:?}");
+    assert!(recovered.denial.is_none());
+    assert_eq!((requests.len(),responses.len()),(2,2));
+    let recovery_target=recovery_target.unwrap();
+    let result=recovered.result.unwrap();
+    assert_eq!(result.value["bodies"],json!(["Box","Box2"]));
+    let after=snapshot(inspect);
+    preserve(&partial,&after,Some(&recovery_target));
+    let recovery_geometry=&after.documents[&recovery_target].1;
+    assert_eq!(recovery_geometry["body_count"],2);
+    let bodies=recovery_geometry["bodies"].as_array().unwrap();
+    measure_body(bodies.iter().find(|row|row["name"]=="Box").unwrap(),[-30.,-20.,-5.],[30.,20.,5.],24000.);
+    measure_body(bodies.iter().find(|row|row["name"]=="Box2").unwrap(),[35.,-5.,-15.],[45.,5.,15.],3000.);
+    assert_eq!(std::fs::read(&path).unwrap(),bytes);
+    json!({"pre_cancelled_no_stage":true,"resource":"Cancelled","native_writes":1,
+        "accepted":0,"partial_document_id":target,"partial_measurement":partial_geometry,
+        "recovery_document_id":recovery_target,"recovery_measurement":recovery_geometry,
+        "recovery_accepted":2,"original_and_partial_preserved":true,
+        "active_document_preserved":true,"unsaved_stage":true,"source_file_unchanged":true,
+        "native_rollback_claimed":false,"in_flight_native_cancel_qualified":false})
+}
+
 fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
     let mut execution=Execution::new(guest).unwrap();
     let mut models=serde_json::Map::new();
@@ -279,8 +343,10 @@ model = Box(60,40,10)"#;
     let after=snapshot(inspect);
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,-5.],[30.,20.,5.],24000.);
+    let cancellation=verify_cancelled_stage(&mut execution,root,port,token,inspect,&after);
     json!({"models":models,"invalid_source_no_cad":true,"load_callback_no_cad":true,
-        "forbidden_after_write_sticky":true,"partial_stage_not_published":true})
+        "forbidden_after_write_sticky":true,"partial_stage_not_published":true,
+        "cancellation":cancellation})
 }
 
 #[test]

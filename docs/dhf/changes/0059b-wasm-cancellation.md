@@ -19,3 +19,7 @@ No guest import, dependency or native fallback is added. A blocking host callbac
 - Existing non-cancelled execution and validation retain their behavior.
 
 Use the actual pinned guest and existing CBPF source verification task. Linux-first independent qualification; both-platform product checks remain required after reconciliation with I045b. No product Run cancellation or CAD rollback is claimed by this slice.
+
+## Real CAD cancellation boundary
+
+Use the existing pinned independent_bodies model and disposable staged desktop fixture. A pre-cancelled evaluation creates no tab. Cancel immediately after the first actual SolidCraft write returns to the host, before accepting its response into the guest. Require one real Box of 24000 mm³ in the retained unsaved partial tab, no second native request, no successful guest result, and unchanged active and prior documents. A fresh evaluation on the same compiled guest creates two bodies (24000 and 3000 mm³) in a distinct stage, preserving the partial tab. Independent reference inspection must agree. This checks cancellation across a real write, not interruption of an in-flight native operation or rollback. The fixture owns teardown. The added checks use bounded 180 s inner and 420 s Linux outer fixture ceilings; the Windows job ceiling uses the same proposed 35-minute correction as #192. No existing test is removed.

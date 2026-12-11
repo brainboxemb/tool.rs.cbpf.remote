@@ -644,6 +644,13 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                             "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
                         wasm["independent_reference_verified"] = True
                         wasm["generic"]["independent_reference_verified"] = True
+                        cancelled = wasm["generic"]["cancellation"]
+                        for prefix in ("partial", "recovery"):
+                            actual = reference_call(port, token, "engine.execute", {
+                                "command": "inspect.measure", "params": {},
+                                "document": cancelled[f"{prefix}_document_id"]})
+                            assert actual == cancelled[f"{prefix}_measurement"]
+                        cancelled["independent_reference_verified"] = True
                         (EVIDENCE / "wasm-real-cad.json").write_text(
                             json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
@@ -784,7 +791,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      "wasm" if wasm_cad else ""], timeout=420 if wasm_cad else 240)
 
 
 if __name__ == "__main__":
