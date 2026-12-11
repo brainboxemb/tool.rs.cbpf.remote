@@ -405,6 +405,9 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert after["active_document_id"] == target and after["start_page"] is False
     new_ids = {target}
     if parameter_model:
+        assert len({row["action_id"] for row in rows if row["action"] == "Apply"}) == 2
+        assert any(row["action"] == "Apply" and row["operation"] == "parameters.change" for row in rows)
+        assert any(row["operation"] == "parameters.add" for row in rows)
         documents = observed["parameter_documents"]
         assert len(documents) == 3
         assert observed["run_history_verified"] is True
