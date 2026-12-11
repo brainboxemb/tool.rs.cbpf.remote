@@ -127,6 +127,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I064 | [Restore negotiated authoring grant](0064-authoring-grant.md) |
 
+| I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
+
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
 ## Evidence

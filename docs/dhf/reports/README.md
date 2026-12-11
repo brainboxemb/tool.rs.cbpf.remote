@@ -176,6 +176,10 @@ Write a report after every work session. A report records results, not intended 
 
 | [I065-01](I065-01.md) | Owner bridge and undo; Linux unit tests passed; live control failure retained |
 
+| [I063-02](I063-02.md) | Permanent Linux and Windows passed |
+
+| [I064-02](I064-02.md) | Negotiated grant merged; required permanent Linux passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
