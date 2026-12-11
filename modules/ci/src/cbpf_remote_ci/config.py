@@ -112,9 +112,11 @@ def product_scope(path):
         return tasks, both
 
     if path.startswith("crates/model-guest/"):
-        return {"cbpf-source"}, both or path.endswith("/build.rs")
+        return {"build", "test", "cbpf-source", "control"}, both or path.endswith("/build.rs")
 
     if path.startswith("crates/model-execution/"):
+        if path.endswith("/tests/wasm_cad.rs"):
+            return {"build", "test", "cbpf-source", "control"}, True
         if path.endswith("/build.rs"):
             return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
         tasks = {"execution"}
@@ -124,6 +126,8 @@ def product_scope(path):
                 tasks.add("cbpf-source")
             return tasks, both or actual_source
         tasks.update(("build", "test", "cbpf-source"))
+        if path.startswith("crates/model-execution/src/wasm"):
+            tasks.add("control")
         if path.startswith(tuple(f"crates/model-execution/src/{part}/"
                                  for part in ("embedded", "callback", "model", "process", "python"))):
             tasks.add("control")
