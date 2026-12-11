@@ -5,13 +5,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.control import ReferenceRefused, reference_call, retain_desktop_failure, measured_control_check
+from cbpf_remote_verification.control import retain_desktop_failure, measured_control_check
+from cbpf_remote_verification.reference import ReferenceRefused, reference_call
 
 
 class ReferenceTests(unittest.TestCase):
     token = "0123456789abcdef0123456789abcdef"
 
-    @patch("cbpf_remote_verification.control.socket.create_connection")
+    @patch("cbpf_remote_verification.reference.socket.create_connection")
     def test_reference_deadline_and_single_request(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
@@ -23,7 +24,7 @@ class ReferenceTests(unittest.TestCase):
         sock.sendall.assert_called_once()
         self.assertEqual(json.loads(sock.sendall.call_args.args[0])["method"], "document.revision")
 
-    @patch("cbpf_remote_verification.control.socket.create_connection")
+    @patch("cbpf_remote_verification.reference.socket.create_connection")
     def test_timeout_does_not_retry_write(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
@@ -33,18 +34,33 @@ class ReferenceTests(unittest.TestCase):
         sock.sendall.assert_called_once()
         connect.assert_called_once()
 
-    @patch("cbpf_remote_verification.control.socket.create_connection")
+    @patch("cbpf_remote_verification.reference.socket.create_connection")
     def test_refusal_requires_matching_id_and_explicit_error(self, connect):
         sock = connect.return_value.__enter__.return_value
         stream = sock.makefile.return_value.__enter__.return_value
         stream.readline.return_value = b'{"id":1,"ok":false,"error":"refused"}\n'
         with self.assertRaises(ReferenceRefused):
             reference_call(1234, self.token, "engine.execute", {"command": "solid.box"})
-        for invalid in (b'{"id":2,"ok":false}\n', b'{"id":1,"ok":true}\n', b'not JSON\n'):
+        for invalid in (b'{"id":2,"ok":false}\n', b'{"id":1,"ok":true}\n', b'not JSON\n',
+                        b'{"id":1,"ok":false}\n', b'{"id":1,"ok":false,"error":""}\n'):
             stream.readline.return_value = invalid
             with self.assertRaises(ValueError) as error:
                 reference_call(1234, self.token, "engine.execute", {"command": "solid.box"})
             self.assertNotIsInstance(error.exception, ReferenceRefused)
+
+    @patch("cbpf_remote_verification.reference.socket.create_connection")
+    def test_scope_refusal_classification_does_not_log_path(self, connect):
+        stream = connect.return_value.__enter__.return_value.makefile.return_value.__enter__.return_value
+        for reason, scope in (
+            ("secret path: outside the folders this agent may use", "path"),
+            ("the active design is outside the folders this caller may use", "document"),
+            ("unrelated refusal", None),
+        ):
+            stream.readline.return_value = json.dumps({"id": 1, "ok": False, "error": reason}).encode() + b"\n"
+            with self.assertRaises(ReferenceRefused) as refused:
+                reference_call(1234, self.token, "engine.execute", {"command": "file.export"})
+            self.assertEqual(refused.exception.scope, scope)
+            self.assertNotIn(reason, str(refused.exception))
 
     def test_direct_control_failure_retains_redacted_output_without_retry(self):
         for error in (
