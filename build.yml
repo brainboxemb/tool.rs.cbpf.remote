@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/195-i067-discovery
+branch: issue/195-i068-communication
 modules: all
-tasks: [build, test, gui, control]
-platforms: [linux, windows]
+tasks: [build, test, transport, gui, control]
+platforms: [linux]

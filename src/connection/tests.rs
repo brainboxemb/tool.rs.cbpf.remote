@@ -449,7 +449,9 @@ fn trace_records_real_exchange_ids_and_refusal_without_payloads() {
     assert_eq!(observed.rows.iter().map(|r| r.request_id).collect::<Vec<_>>(), vec![1,2,3,4]);
     assert_eq!(observed.rows[1].operation, "document.list");
     assert_eq!(observed.rows[0].action_id, connected.id);
+    assert!(observed.rows[..3].iter().all(|row| row.action == TraceAction::Connect));
     assert_eq!(observed.rows[3].action_id, failed.id);
+    assert_eq!(observed.rows[3].action, TraceAction::Check);
     assert_eq!(observed.rows[3].status, ExchangeStatus::Refused);
     assert!(!format!("{observed:?}").contains("private reply"));
     worker.shutdown().unwrap();

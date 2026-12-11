@@ -20,11 +20,30 @@ impl ExchangeStatus {
     }
 }
 
+/// Trusted application action labels, independent of the CAD operation names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+pub enum TraceAction { #[default] Action, Connect, Check, Run, Apply, CreateBox, Disconnect }
+
+impl TraceAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Action => "Action",
+            Self::Connect => "Connect",
+            Self::Check => "Check",
+            Self::Run => "Run",
+            Self::Apply => "Apply",
+            Self::CreateBox => "Create box",
+            Self::Disconnect => "Disconnect",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Exchange {
     pub action_id: u64,
+    pub action: TraceAction,
     pub request_id: u64,
-    pub operation: &'static str,
+    pub operation: String,
     pub status: ExchangeStatus,
     pub elapsed: Duration,
 }
@@ -67,23 +86,18 @@ impl Trace {
     }
 }
 
-/// Only fixed, known operation names enter the trace, never arbitrary strings.
-pub(crate) fn operation(method: &str, command: Option<&str>) -> &'static str {
-    match (method, command) {
-        ("document.revision", _) => "document.revision",
-        ("engine.execute", Some("document.list")) => "document.list",
-        ("engine.execute", Some("document.revision")) => "document.revision",
-        ("engine.execute", Some("parameters.list")) => "parameters.list",
-        ("engine.execute", Some("parameters.change")) => "parameters.change",
-        ("engine.execute", Some("file.new")) => "file.new",
-        ("engine.execute", Some("inspect.measure")) => "inspect.measure",
-        ("engine.execute", Some("solid.box")) => "solid.box",
-        ("engine.execute", Some("solid.sphere")) => "solid.sphere",
-        ("engine.execute", Some("solid.cylinder")) => "solid.cylinder",
-        ("engine.execute", Some("document.activate")) => "document.activate",
-        ("engine.execute", _) => "engine.execute (other)",
-        _ => "Other method",
+/// Store only a bounded command identifier, never arguments or reply data.
+/// The token check is independent of command admission. Unknown syntactically
+/// valid engine commands remain visible even if the server refuses them.
+pub(crate) fn operation(method: &str, command: Option<&str>, token: &str) -> String {
+    fn valid(name:&str,token:&str)->bool {
+        name.len() <= 128 && name.contains('.')
+            && name.split('.').all(|part| !part.is_empty() &&
+                part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+            && (token.is_empty() || !name.to_ascii_lowercase().contains(&token.to_ascii_lowercase()))
     }
+    let candidate = if method == "engine.execute" || method == "command" { command } else { Some(method) };
+    candidate.filter(|name|valid(name,token)).unwrap_or("Invalid operation identifier").to_owned()
 }
 
 #[cfg(test)]
@@ -93,7 +107,7 @@ mod tests {
     fn bounded_and_clearable() {
         let trace = Trace::default();
         for id in 1..=300 {
-            trace.record(Exchange { action_id: 1, request_id: id, operation: "solid.box",
+            trace.record(Exchange { action_id: 1, action:TraceAction::Run, request_id: id, operation: "solid.box".into(),
                 status: ExchangeStatus::Success, elapsed: Duration::ZERO });
         }
         let snapshot = trace.snapshot().unwrap();
@@ -104,9 +118,19 @@ mod tests {
         assert!(trace.snapshot().unwrap().rows.is_empty());
     }
     #[test]
-    fn arbitrary_names_are_not_logged() {
-        assert_eq!(operation("secret", Some("token")), "Other method");
-        assert_eq!(operation("engine.execute", Some("token")), "engine.execute (other)");
-        assert_eq!(operation("engine.execute", Some("solid.box")), "solid.box");
+    fn actual_bounded_names_are_visible_but_credentials_and_invalid_names_are_not() {
+        let token = "abcdef0123456789abcdef0123456789";
+        for name in ["solid.box","sketch.create","solid.circular_pattern","parameters.add","solid.future_operation"] {
+            assert_eq!(operation("engine.execute",Some(name),token),name);
+        }
+        assert_eq!(operation("document.revision",None,token),"document.revision");
+        assert_eq!(operation("control.cancel",None,token),"control.cancel");
+        let secret = format!("solid.{token}");
+        let long = format!("solid.{}","a".repeat(128));
+        for name in ["token","solid..box","solid.box\nprivate","solid.Box","solid.a/b",&secret,&long] {
+            assert_eq!(operation("engine.execute",Some(name),token),"Invalid operation identifier");
+        }
+        assert_eq!(operation("secret",None,token),"Invalid operation identifier");
+        assert_eq!(operation("engine.execute",None,token),"Invalid operation identifier");
     }
 }
