@@ -5,5 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Random correlation for one cancellable host request; existing locked version.
+getrandom = "=0.4.3"
 # Preserve the binary64 value of native decimal measurements.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
