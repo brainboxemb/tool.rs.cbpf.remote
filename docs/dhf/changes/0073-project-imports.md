@@ -17,6 +17,7 @@ This does not make the native interpreter a sandbox or extend MCP/Assistant exec
 - Exact ordinary linked executable: a small trusted helper imported through a relative glob; compare the actual CBPF callback with the existing Box fixture. Verify ordered search, unsaved buffer selection, changed helper digest refusal before any CAD callback, missing directory and out-of-workspace refusal, and untouched source bytes.
 - GUI project smoke: retain independent source tabs and descriptor save/refresh; capture the actual configured project input, reject Run from a non-entry tab; test entry capture with unsaved edits.
 - Actual SolidCraft: import a fixed local helper to create the known box, independently verify geometry and stable parameters. Use the existing application worker and test report; do not launch the standalone WASM tests for this Standard workflow.
+- Actual project-specific repeated Apply: reuse the existing parameter_box GUI workflow with a configured local helper; verify 56980, 70520 and 68000 mm³ in three distinct documents, all five parameters independently, identical helper fingerprint, unchanged entry/helper/descriptor and earlier documents. This is a fixed benign test fixture, not admission of arbitrary unknown source.
 - Existing direct Run/Apply and source origin checks remain required. No test claim until actual results.
 
 ## Status

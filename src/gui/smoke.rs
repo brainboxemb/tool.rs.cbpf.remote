@@ -496,9 +496,13 @@ impl Smoke {
 }
 
 fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Value {
-    json!({"document_id":result.document_id,"measurement":result.measurement,
+    let mut observation=json!({"document_id":result.document_id,"measurement":result.measurement,
         "parameter_observation":result.parameters.as_ref().ok().map(|snapshot|snapshot.observation()),
-        "applied_parameters":result.applied_parameters})
+        "applied_parameters":result.applied_parameters});
+    if let Some(value)=result.execution.value["project_import_fingerprint"].as_str(){
+        observation["project_import_fingerprint"]=json!(value);
+    }
+    observation
 }
 
 fn trace_signature(trace: &cbpf_remote_control::TraceSnapshot) -> (usize, usize, Option<u64>) {

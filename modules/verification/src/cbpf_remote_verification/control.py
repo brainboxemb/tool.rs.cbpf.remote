@@ -435,7 +435,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
 
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     cbpf_source: Path, original: str, before: dict,
-                    app_env: dict, cwd: Path, parameter_model: bool = False) -> None:
+                    app_env: dict, cwd: Path, parameter_model: bool = False,
+                    project_path: Path | None = None) -> dict:
     """Run an unsaved editor change through the actual window and CAD worker."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -443,16 +444,19 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
 
-    path = cbpf_source / "examples" / ("parameter_box" if parameter_model else "absolute_box") / "model.py"
+    path = project_path or cbpf_source / "examples" / ("parameter_box" if parameter_model else "absolute_box") / "model.py"
+    if project_path is not None and not parameter_model:
+        raise ValueError("Project fixture requires the parameter workflow")
     saved = path.read_bytes()
     assert (b"width_mm = 60" if parameter_model else b"Box(60,") in saved
-    prefix = "gui-parameter" if parameter_model else "gui-model"
+    prefix = "gui-project-parameter" if project_path is not None else ("gui-parameter" if parameter_model else "gui-model")
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(path)]
     try:
-        result = measured("Actual GUI parameter Apply" if parameter_model else "Actual GUI model command", args, capture_output=True, timeout=60,
+        label = "Actual GUI project parameter Apply" if project_path is not None else ("Actual GUI parameter Apply" if parameter_model else "Actual GUI model command")
+        result = measured(label, args, capture_output=True, timeout=60,
                           env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
     except subprocess.CalledProcessError as error:
         (EVIDENCE / f"{prefix}-out.txt").write_bytes(
@@ -519,6 +523,11 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                 assert doc["applied_parameters"] is None
             doc["independent_measurement"] = independent
         observed["parameter_apply_verified"] = True
+        if project_path is not None:
+            fingerprints = [doc["project_import_fingerprint"] for doc in documents]
+            assert len(set(fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", fingerprints[0])
+            assert observed["design"]["project_import_fingerprint"] == fingerprints[0]
+            observed["project_snapshot_verified"] = True
     assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids
     row = next(row for row in after["documents"] if row["document_id"] == target)
     assert row["path"] is None and row["active"] is True
@@ -551,6 +560,30 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     previous_documents_preserved=True, new_tab_active=True)
     (EVIDENCE / f"{prefix}-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+    return observed
+
+
+def check_project_parameter_model(port, token, binary, token_file, cbpf_source, original, before, app_env, cwd):
+    """Reuse the actual Run/Apply/history fixture with a configured local helper."""
+    with tempfile.TemporaryDirectory(prefix="cbpf-project-parameter-", dir=cwd) as directory:
+        root = Path(directory)
+        helper = root / "helpers" / "helper.py"
+        helper.parent.mkdir()
+        helper.write_text("from cbpf import Box\n", encoding="utf-8")
+        entry = root / "model.py"
+        source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
+        original_import = "from cbpf import Box, Parameter, half, midpoint, num"
+        assert source.count(original_import) == 1
+        entry.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"),
+                         encoding="utf-8")
+        descriptor = root / "proj.yml"
+        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: [helpers]\n", encoding="utf-8")
+        saved = {path: path.read_bytes() for path in (helper, entry, descriptor)}
+        observed = check_gui_model(port, token, binary, token_file, cbpf_source, original, before,
+                                   app_env, cwd, parameter_model=True, project_path=entry)
+        assert all(path.read_bytes() == data for path, data in saved.items())
+        observed["project_helper_files_unchanged"] = True
+        (EVIDENCE / "gui-project-parameter-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
 
 
 def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
@@ -756,6 +789,8 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         observed["gui_model_check_completed"] = True
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root, parameter_model=True)
+                        check_project_parameter_model(port, token, gui_binary, token_file, cbpf_source,
+                                                      original, before, app_env, root)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                 finally:

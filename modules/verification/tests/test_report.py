@@ -139,6 +139,12 @@ class ReportTests(unittest.TestCase):
             parameter_gui["run_history_verified"] = True
             parameter_gui["run_history_documents"] = copy.deepcopy(parameter_gui["parameter_documents"])
             write("gui-parameter-check.json", parameter_gui)
+            project_apply = copy.deepcopy(parameter_gui)
+            project_apply.update(project_snapshot_verified=True, project_helper_files_unchanged=True, background_source_preserved=True)
+            project_apply["design"]["project_import_fingerprint"] = digest
+            for doc in project_apply["parameter_documents"]:
+                doc["project_import_fingerprint"] = digest
+            write("gui-project-parameter-check.json", project_apply)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -178,7 +184,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 44)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 45)
+            project_apply["parameter_documents"][1]["project_import_fingerprint"] = "b" * 64
+            write("gui-project-parameter-check.json", project_apply)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-015"), "FAIL")
+            project_apply["parameter_documents"][1]["project_import_fingerprint"] = digest
+            write("gui-project-parameter-check.json", project_apply)
             project_imports["changed_refused"] = False
             write("linked-project-imports.json", project_imports)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "PY-011"), "FAIL")

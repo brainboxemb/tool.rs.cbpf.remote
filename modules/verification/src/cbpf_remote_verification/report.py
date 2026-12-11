@@ -98,7 +98,7 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
-    if identifier in ("PY-011", "CAD-014"):
+    if identifier in ("PY-011", "CAD-014", "CAD-015"):
         return "I073"
     if identifier == "CAD-013":
         return "I070"
@@ -226,6 +226,21 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and all(project_model.get(k) is True for k in ("parameter_observation_verified","source_file_unchanged","previous_documents_preserved","new_tab_active"))
          and re.fullmatch(r"[0-9a-f]{64}", project_model.get("design", {}).get("project_import_fingerprint", "")) is not None,
          "project-model-check.json", "control")
+
+    project_apply = read("gui-project-parameter-check.json")
+    project_documents = project_apply.get("parameter_documents", [])
+    project_fingerprints = [doc.get("project_import_fingerprint", "") for doc in project_documents]
+    case("CAD-015", "Actual project GUI Run and two parameter Applies; distinct documents, independently measured 56980/70520/68000 mm³, identical project snapshot and unchanged source/helper files.",
+         project_apply, geometry_matches(project_apply, 68000, [-40,-42.5,-5], [40,42.5,5], .001, .001, calls=6)
+         and all(project_apply.get(k) is True for k in ("project_snapshot_verified","project_helper_files_unchanged",
+             "parameter_apply_verified","parameter_observation_verified","run_history_verified",
+             "previous_documents_preserved","source_file_unchanged","new_tab_active","background_source_preserved"))
+         and len(project_documents) == 3 and len({doc.get("document_id") for doc in project_documents}) == 3
+         and [doc.get("independent_measurement", {}).get("bodies", [{}])[0].get("volume_mm3") for doc in project_documents]
+             == [56980,70520,68000]
+         and len(set(project_fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", project_fingerprints[0]) is not None
+         and project_fingerprints[0] == project_apply.get("design", {}).get("project_import_fingerprint"),
+         "gui-project-parameter-check.json", "control")
 
     primitives = read("primitive-check.json")
     for identifier, name, volume, low, high in (
