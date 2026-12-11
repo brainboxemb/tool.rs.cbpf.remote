@@ -71,7 +71,9 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
         raise ValueError("Missing or mismatched WASM command probe evidence")
 
 
-REAL_CAD_TEST = "verification::wasm_cad::actual_wasm_cad_fixture"
+REAL_CAD_TEST = "actual_wasm_cad_fixture"
+REAL_CAD_COMMAND = ["cargo", "test", "--locked", "-p", "cbpf-remote-model-execution",
+                    "--features", "wasm-cad-fixture", "--test", "wasm_cad"]
 
 
 def verified_execution_guest(source: Path) -> Path:
@@ -98,8 +100,7 @@ def prepare_real_cad_fixture(source: Path) -> bool:
             "status": "blocked", "reason": "execution probe evidence absent"}) + "\n", encoding="utf-8")
         return False
     verified_execution_guest(source)
-    cargo_command("WASM live CAD fixture build", ["cargo", "test", "--locked", "--bin",
-                  "cbpf-remote", "--features", "wasm-cad-fixture", "--no-run"], "wasm-real-cad-build")
+    cargo_command("WASM live CAD fixture build", [*REAL_CAD_COMMAND, "--no-run"], "wasm-real-cad-build")
     return True
 
 
@@ -110,8 +111,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                CBPF_TEST_EVIDENCE=str(EVIDENCE.resolve()), CBPF_WASM_CAD_PORT=str(port),
                CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
     (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
-    cargo_command("WASM live CAD fixture", ["cargo", "test", "--locked", "--bin", "cbpf-remote",
-                  "--features", "wasm-cad-fixture", REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
+    cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
                   "wasm-real-cad", env=env, timeout=90)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
     if (evidence.get("real_solidcraft") is not True or evidence.get("guest_bytes") != guest.stat().st_size

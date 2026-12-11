@@ -75,8 +75,8 @@ class WasmFixtureTests(unittest.TestCase):
         with patch("cbpf_remote_verification.wasm.cargo_command") as cargo:
             self.assertTrue(prepare_real_cad_fixture(self.root))
             cargo.assert_called_once()
-            self.assertEqual(cargo.call_args.args[1], ["cargo", "test", "--locked", "--bin",
-                "cbpf-remote", "--features", "wasm-cad-fixture", "--no-run"])
+            self.assertEqual(cargo.call_args.args[1], ["cargo", "test", "--locked", "-p",
+                "cbpf-remote-model-execution", "--features", "wasm-cad-fixture", "--test", "wasm_cad", "--no-run"])
 
     def test_live_evidence_is_bound_to_guest_after_execution(self):
         self.write_evidence()

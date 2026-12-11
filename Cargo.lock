@@ -422,6 +422,7 @@ dependencies = [
 name = "cbpf-remote-model-execution"
 version = "0.1.0"
 dependencies = [
+ "cbpf-remote-control",
  "getrandom 0.4.3",
  "malachite-bigint",
  "rustpython-pylib",

@@ -141,3 +141,46 @@ fn native_decimal_measurement_roundtrips_exactly() {
     assert_eq!(serialized, "{\"mass_g\":2.0263272615654158}");
     worker.join().unwrap();
 }
+
+#[test]
+fn backend_running_reply_is_uncertain_and_never_retried() {
+    for authenticated in [false, true] {
+        let (port, worker) = server(move |mut stream| {
+            if authenticated {
+                let first = request(&mut stream);
+                assert_eq!(first["id"], 1);
+                writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": true, "result": {}})).unwrap();
+            }
+            let sent = request(&mut stream);
+            let id = if authenticated { 2 } else { 1 };
+            assert_eq!(sent["id"], id);
+            assert_eq!(sent["params"]["document"], "stage");
+            writeln!(stream.get_mut(), "{}", json!({"id": id, "ok": false, "running": true,
+                "error": format!("private path and {TOKEN}")})).unwrap();
+            let mut line = String::new();
+            assert_eq!(stream.read_line(&mut line).unwrap(), 0);
+        });
+        let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+        if authenticated {
+            client.request("fixture.read", json!({})).unwrap();
+        }
+        let error = client.execute_request("solid.box", json!({}), Some("stage"), TIMEOUT).unwrap_err();
+        assert_eq!(error.state, RequestState::PossiblySent);
+        assert_eq!(error.error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error.to_string(), "SolidCraft request still running; delivery outcome uncertain");
+        assert_eq!(client.request("fixture.read", json!({})).unwrap_err().state, RequestState::NotSent);
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn busy_rejection_is_not_a_running_reply() {
+    let (port, worker) = server(|mut stream| {
+        request(&mut stream);
+        writeln!(stream.get_mut(), "{}", json!({"id": 1, "ok": false,
+            "busy": true, "error": "previous request is running"})).unwrap();
+    });
+    let mut client = Connection::connect(port, TOKEN.into()).unwrap();
+    assert_eq!(client.request("fixture.read", json!({})).unwrap_err().state, RequestState::Refused);
+    worker.join().unwrap();
+}

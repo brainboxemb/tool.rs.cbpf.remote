@@ -223,7 +223,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(result["platforms"], ["linux", "windows"])
         result = self.hosted(["crates/model-execution/src/wasm.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "execution", "cbpf-source", "control"])
-        result = self.hosted(["src/verification/wasm_cad/mod.rs"])
+        result = self.hosted(["crates/model-execution/tests/wasm_cad.rs"])
         self.assertEqual(result["tasks"], ["build", "test", "cbpf-source", "control"])
         self.assertEqual(result["platforms"], ["linux", "windows"])
 

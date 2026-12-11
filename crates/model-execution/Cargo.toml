@@ -23,6 +23,10 @@ rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, op
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Security_Cryptography"] }
 
+[dev-dependencies]
+# Live CAD integration test only; the execution library does not own transport.
+cbpf-remote-control = { path = "../control" }
+
 [features]
 wasm-validation = ["dep:wasmtime", "dep:getrandom"]
 wasm-execution-probe = ["wasm-validation"]
@@ -36,3 +40,7 @@ required-features = ["wasm-validation"]
 [[test]]
 name = "wasm_execution_probe"
 required-features = ["wasm-execution-probe"]
+
+[[test]]
+name = "wasm_cad"
+required-features = ["wasm-cad-fixture"]

@@ -115,6 +115,8 @@ def product_scope(path):
         return {"build", "test", "cbpf-source", "control"}, both or path.endswith("/build.rs")
 
     if path.startswith("crates/model-execution/"):
+        if path.endswith("/tests/wasm_cad.rs"):
+            return {"build", "test", "cbpf-source", "control"}, True
         if path.endswith("/build.rs"):
             return {"build", "test", "execution", "cbpf-source", "gui", "control"}, True
         tasks = {"execution"}
@@ -130,9 +132,6 @@ def product_scope(path):
                                  for part in ("embedded", "callback", "model", "process", "python"))):
             tasks.add("control")
         return tasks, both or "/embedded/" in path
-
-    if path.startswith("src/verification/wasm_cad/"):
-        return {"build", "test", "cbpf-source", "control"}, True
 
     if path.startswith(("src/", "tests/")):
         tasks = {"build", "test"}
