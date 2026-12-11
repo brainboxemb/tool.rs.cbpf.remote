@@ -98,6 +98,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier == "CAD-013":
+        return "I070"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -263,6 +265,27 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          dog, isinstance(dog_calls, int) and dog_calls > 8 and
          geometry_matches(dog, 11711.40681062187, [-11,-11,-20], [11,11,20], .05, .0001, calls=dog_calls) and
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
+         "representative-models.json", "control")
+
+    flange = models.get("bolted_flange", {})
+    flange_calls = flange.get("native_calls", 0)
+    expected_flange = {"flange_diameter_mm": (100, "mm"), "flange_thickness_mm": (10, "mm"),
+                       "hub_diameter_mm": (44, "mm"), "hub_height_mm": (16, "mm"),
+                       "bore_diameter_mm": (24, "mm"), "bolt_diameter_mm": (9, "mm"),
+                       "bolt_circle_mm": (70, "mm"), "bolt_count": (6, "")}
+    flange_rows = flange.get("parameter_table", {}).get("parameters", [])
+    case("CAD-013", "Exact catalog Bolted Flange source: nominal volume and bounds; eight named parameters and units independently confirmed; stable generated-document revision; source and earlier documents preserved.",
+         flange, type(flange_calls) is int and flange_calls > 0
+         and geometry_matches(flange, 87289.15187999241, [-50,-50,0], [50,50,26], .01, .0001, calls=flange_calls)
+         and all(flange.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active", "parameter_observation_verified"))
+         and flange.get("catalog_source_blob") == "5135ff31abeada8a62fb86d3c5486809e00d2055"
+         and flange.get("parameter_error", "missing") is None
+         and flange.get("independent_revision_before") is not None
+         and flange.get("independent_revision_before") == flange.get("independent_revision_after")
+         and flange.get("parameter_observation") == {**flange.get("independent_revision_after", {}), "table": flange.get("independent_parameter_table")}
+         and len(flange_rows) == len(expected_flange)
+         and {row.get("name"): (row.get("value"), row.get("unit")) for row in flange_rows} == expected_flange
+         and all(row.get("error", "missing") is None for row in flange_rows),
          "representative-models.json", "control")
 
     gui = read("gui-model-check.json")
