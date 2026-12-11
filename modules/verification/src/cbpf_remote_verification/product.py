@@ -20,7 +20,7 @@ def package_names(tree: str) -> set[str]:
 
 
 def test(binary: Path, ci: bool) -> None:
-    excluded_packages = ("wgpu", "forge-wasmtime-probe")
+    excluded_packages = ("wgpu", "forge-wasmtime-probe", "rustpython-vm", "rustpython-stdlib", "rustpython-pylib")
     def digest():
         with binary.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()

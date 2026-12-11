@@ -21,12 +21,16 @@ pub(super) fn validate_callback(name: &str, params: &Value) -> Result<(), String
         || matches!(name, "view.pick" | "document.inspect" | "document.revision");
     // These otherwise model-related actions own external resources, global
     // state, or another document. They are not geometry-specific restrictions.
-    let external = name.split('.').skip(1).any(|part|
+    // SolidCraft v0.57.0 engine/src/plugin.rs FILE_COMMANDS also classifies
+    // these non-obvious operations as external effects. This is not a
+    // geometry allowlist or a claim of full backend isolation.
+    let external = name.starts_with("sketch.insert_") || name.split('.').skip(1).any(|part|
         part.starts_with("export") || part.starts_with("import") || part == "save")
         || matches!(name, "component.insert_design" | "component.paste_from_design" |
             "component.replace_with_link" | "component.relink" | "component.update_links" |
             "component.edit_in_place" | "component.extract" | "component.save_part" |
             "component.link_mode" | "component.set_link_parameters" | "component.unlock" |
+            "component.links" | "assembly.propagate" | "inspect.where_used" |
             "sketch.insert_dxf" | "sketch.insert_svg" | "sheet.manage_rules" |
             "sheet.rule_library" | "plastic.manage_rules" | "material.create" |
             "material.delete" | "material.edit" | "appearance.favorite");

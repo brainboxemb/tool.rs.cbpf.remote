@@ -126,7 +126,7 @@ impl RunEngine {
             return Err(format_run_failure("Cancelled", "Worker stopping",
                 target.as_ref().map(|target| target.id.as_str()), creation_attempted));
         }
-        let execution = RunResult { value: execution.value, diagnostic: String::new(), elapsed: execution.elapsed };
+        let execution = RunResult { value: execution.value, diagnostic: execution.diagnostic, elapsed: execution.elapsed };
         let target = target.ok_or("Model returned no CAD callbacks; no CAD document created")?;
         if native_calls == 0 || execution.value["backend"] != "solidcraft"
             || execution.value["bodies"].as_array().is_none() {
@@ -138,8 +138,8 @@ impl RunEngine {
             let generated = read_parameters(client, &target.id, deadline, stop).map_err(&partial)?;
             let batch = edit.batch(confirmed, &generated).map_err(&partial)?;
             if !batch.is_empty() {
-                let reply = command(client, "parameters.change", json!({"changes":batch}),
-                    Some(&target.id), deadline, stop, true).map_err(&partial)?;
+                let reply = scoped_command(client, "parameters.change", json!({"changes":batch}),
+                    &target.id, deadline, stop).map_err(&partial)?;
                 verify_change_reply(&reply, &batch).map_err(&partial)?;
             }
             applied_parameters = Some(json!({"source_document":edit.document_id,

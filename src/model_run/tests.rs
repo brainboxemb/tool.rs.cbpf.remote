@@ -29,6 +29,12 @@ fn request(stream: &mut BufReader<TcpStream>, name: &str, target: Option<&str>, 
     writeln!(stream.get_mut(), "{}", json!({"id": message["id"], "ok": true, "result": result})).unwrap();
 }
 
+fn stage_inventory() -> Value {
+    let mut value = inventory(true);
+    value["active_document_id"] = json!("original");
+    value
+}
+
 fn inventory(new: bool) -> Value {
     let mut rows = vec![json!({"document_id":"original", "path":null})];
     if new { rows.push(json!({"document_id":"new-tab", "path":null})); }
@@ -41,7 +47,10 @@ fn fresh_document_uses_explicit_target_and_checks_inventory() {
         request(&mut stream, "document.list", None, inventory(false));
         request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":1,"bodies":[{"name":"actual"}]}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "document.activate", None, json!({}));
         request(&mut stream, "document.list", None, inventory(true));
     });
@@ -105,7 +114,8 @@ fn callback_scope_is_independent_of_model_operation() {
     }
     for name in ["file.new", "file.save", "document.activate", "document.close",
         "plugin.run", "engine.commands", "ui.palette", "view.next_tab", "settings.profile.apply",
-        "component.insert_design", "component.save_part", "parameters.export", "sheet.export_dxf",
+        "component.insert_design", "component.save_part", "component.links", "assembly.propagate",
+        "inspect.where_used", "sketch.insert_future_format", "parameters.export", "sheet.export_dxf",
         "sketch.insert_svg", "solid..box", ""] {
         assert!(validate_callback(name, &json!({})).is_err(), "{name}");
     }
@@ -122,9 +132,12 @@ fn non_body_callback_replies_are_forwarded_unchanged() {
         request(&mut stream, "document.list", None, inventory(false));
         request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.activate", None, json!({}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "parameters.add", Some("new-tab"), json!({"name":"width","value":60}));
         request(&mut stream, "sketch.create", Some("new-tab"), json!({"name":"Plate"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
+        request(&mut stream, "document.list", None, stage_inventory());
         request(&mut stream, "document.activate", None, json!({}));
         request(&mut stream, "document.list", None, inventory(true));
     });

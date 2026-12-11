@@ -31,6 +31,7 @@ pub struct Execution(Validator);
 #[derive(Debug)]
 pub struct ExecutionResult{
     pub value:Value,
+    pub diagnostic:String,
     pub memory_bytes:usize,
     pub fuel_used:u64,
     pub elapsed:Duration,
@@ -91,8 +92,15 @@ impl Execution{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
             Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
-            result.map(|result|ExecutionResult{value:result.ir,memory_bytes:result.memory_bytes,
-                fuel_used:result.fuel_used,elapsed:result.elapsed})
+            result.and_then(|result|{
+                let mut value=result.ir;
+                let output=value.as_object_mut().and_then(|object|object.remove("diagnostic"))
+                    .and_then(|output|output.as_str().map(str::to_owned))
+                    .filter(|output|output.len()<=16*1024+64)
+                    .ok_or_else(||ValidationFailure::boundary("Invalid guest diagnostic"))?;
+                Ok(ExecutionResult{value,diagnostic:output,memory_bytes:result.memory_bytes,
+                    fuel_used:result.fuel_used,elapsed:result.elapsed})
+            })
         };
         ExecutionReport{result,attempts:state.attempts,accepted:state.accepted,
             denial:state.denial.clone(),request_bytes:state.request_bytes,reply_bytes:state.reply_bytes}

@@ -171,3 +171,15 @@ fn linked_representative_model_callbacks() {
     }
     evidence("linked-representative-models", &Value::Object(observed));
 }
+
+#[test]
+fn linked_model_output_is_bounded_and_returned_to_workbench() {
+    let mut engine = engine();
+    let (source, request, response) = fixture("absolute_box");
+    let source = format!("print('guest diagnostic')\nprint('x' * 5000)\n{source}");
+    let result = execute_steps(&mut engine, &source, &[(request,response)]);
+    assert!(result.diagnostic.starts_with("guest diagnostic\n"));
+    assert!(result.diagnostic.ends_with("\n[output truncated]"));
+    assert_eq!(result.diagnostic.chars().count(),4096+"\n[output truncated]".len());
+    assert!(result.value.get("diagnostic").is_none());
+}
