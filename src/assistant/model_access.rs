@@ -5,8 +5,9 @@ use crate::{document::{Editor, Tab, validation::{self, ValidationService}}, refe
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-const MAX_MODEL_JSON: usize = 60 * 1024;
+pub(super) const MAX_MODEL_JSON: usize = 60 * 1024;
 const MAX_CREATED: usize = 32;
+pub(super) const NAMES: [&str; 7] = ["api_index","api_lookup","model_list","model_create","model_read","model_update","model_validate"];
 
 pub(crate) struct ModelGrant {
     allowed: HashSet<u64>,
@@ -57,6 +58,11 @@ impl ModelGrant {
 
     pub(crate) fn call_with_validation(&mut self, name:&str, args:&Value, editor:&mut Editor,
         blocked:bool, service:Option<&mut ValidationService>)->Result<Value,String>{
+        self.call_with_update(name,args,editor,blocked,service,Editor::update_agent_model)
+    }
+
+    pub(super) fn call_with_update(&mut self, name:&str,args:&Value,editor:&mut Editor,blocked:bool,
+        service:Option<&mut ValidationService>,update:impl FnOnce(&mut Editor,u64,u64,&str)->Result<(),String>)->Result<Value,String>{
         if self.revoked { return Err("Model grant revoked".into()); }
         if args.to_string().len() > MAX_MODEL_JSON { return Err("Model arguments exceed limit".into()); }
         let result = match name {
@@ -100,7 +106,7 @@ impl ModelGrant {
                 if blocked { return Err("Model authoring temporarily unavailable".into()); }
                 let revision = args["revision"].as_u64().ok_or("Invalid revision")?;
                 let source = text(args, "source")?;
-                editor.update_agent_model(id, revision, source)?;
+                update(editor,id,revision,source)?;
                 summary(editor.tabs().iter().find(|tab| tab.id() == id).expect("just updated"))
             }
             "model_validate" => {

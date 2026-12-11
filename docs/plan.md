@@ -91,6 +91,7 @@ Restore the previous Remote's existing authoring workflow rather than introduce 
 | I063 | [Restore model validation](dhf/changes/0063-model-validation.md) | Use I052 and exact source revisions. |
 | I064 | [Restore negotiated authoring grant](dhf/changes/0064-authoring-grant.md) | Reuse the former API-first role and explicit HTTP MCP grant; no production launch. |
 | I058 | [Actual multi-command WASM CAD verification](dhf/changes/0058-multi-command-wasm-cad.md) | Use generic I062 transport; inspect parameter, sketch and multi-body results with actual SolidCraft. |
+| I065 | [Assistant owner bridge](dhf/changes/0065-assistant-owner-bridge.md) | Restore bounded session-specific owner queue and editor undo. |
 | Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
 
 ### Sandbox migration priority

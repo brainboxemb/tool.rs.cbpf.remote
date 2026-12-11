@@ -6,6 +6,8 @@ pub mod wire;
 #[cfg(test)]
 mod model_access;
 #[cfg(test)]
+mod model_bridge;
+#[cfg(test)]
 mod grant;
 #[cfg(any(target_os="linux",windows))]
 pub mod discovery;

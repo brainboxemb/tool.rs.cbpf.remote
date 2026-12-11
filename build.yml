@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/167-i058-generic-live-cad
+branch: issue/183-i065-owner-bridge
 modules: all
-tasks: [build, test, cbpf-source, control]
+tasks: [build, test]
 platforms: [linux, windows]
