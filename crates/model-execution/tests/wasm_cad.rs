@@ -95,8 +95,8 @@ impl LiveStage {
         // These effects have been selected for the controlled source fixtures.
         // No expected request order, dimensions, entity IDs or model name.
         if !matches!(name,"solid.box"|"solid.cylinder"|"parameters.add"|
-            "sketch.create"|"sketch.rectangle.center"|"sketch.circle.center"|"sketch.finish"){
-            return Err("Command outside live fixture scope".into());
+            "sketch.create"|"sketch.rectangle.center"|"sketch.circle.center"|"sketch.finish"|"sketch.inspect"){
+            return Err(format!("Command outside live fixture scope: {name}"));
         }
         let deadline=Instant::now()+left;
         if self.client.is_none(){
@@ -174,15 +174,19 @@ fn measure_body(body:&Value,min:[f64;3],max:[f64;3],volume:f64){
 fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
     let mut execution=Execution::new(guest).unwrap();
     let mut models=serde_json::Map::new();
-    for (name,count,body_count) in [("parameter_box",6,1),("sketch_plate",5,0),("independent_bodies",2,2)]{
+    for (name,count,body_count) in [("parameter_box",6,1),("sketch_plate",6,0),("independent_bodies",2,2)]{
         let directory=root.join("examples").join(name);
         let path=directory.join("model.py");
         let bytes=std::fs::read(&path).unwrap();
         let source=std::str::from_utf8(&bytes).unwrap();
         let fixture:Value=serde_json::from_slice(&std::fs::read(directory.join("connector-fixture.json")).unwrap()).unwrap();
-        let expected:Vec<&str>=fixture.as_array().unwrap().iter().filter(|row|
+        let mut expected:Vec<&str>=fixture.as_array().unwrap().iter().filter(|row|
             row["request"]["params"]["name"]=="execute").map(|row|
             row["request"]["params"]["arguments"]["command"].as_str().unwrap()).collect();
+        // Actual rectangle creation can return auxiliary construction curves.
+        // The pinned CBPF SketchExecutor independently inspects those identities
+        // after finish; the synthetic connector fixture omits that response data.
+        if name=="sketch_plate"{expected.push("sketch.inspect");}
         let before=snapshot(inspect);
         let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
         assert_eq!((report.attempts,report.accepted),(count,count),"{name}: {report:?}");
@@ -218,6 +222,8 @@ fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut
             }
             "sketch_plate"=>{
                 assert!(geometry["bodies"].as_array().unwrap().is_empty());
+                assert_eq!(requests.last().unwrap()["params"]["sketch"],responses[0]["sketch"]);
+                assert_eq!(responses.last().unwrap()["id"],responses[0]["sketch"]);
                 let inspected=command(inspect,"document.inspect",json!({}),Some(&target),deadline).unwrap();
                 assert!(inspected["sketches"].as_array().unwrap().iter().any(|row|row["name"]=="Plate"&&row["profiles"]==3));
                 detail["sketches"]=inspected["sketches"].clone();
@@ -266,7 +272,7 @@ model = Box(60,40,10)"#;
     let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
     assert!(report.result.is_err());
     assert_eq!((report.attempts,report.accepted),(2,1),"{report:?}");
-    assert_eq!(report.denial.as_deref(),Some("Command outside live fixture scope"));
+    assert_eq!(report.denial.as_deref(),Some("Command outside live fixture scope: file.new"));
     assert_eq!(requests.len(),1);
     assert_eq!(responses.len(),1);
     let target=target.unwrap();
