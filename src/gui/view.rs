@@ -1,6 +1,8 @@
 //! Connection controls and observed model results.
 
 use super::editor::{Editor, RunSource};
+use super::commands::WorkbenchCommand;
+use serde_json::{Value,json};
 use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
@@ -56,6 +58,66 @@ pub(super) struct View {
 }
 
 impl View {
+    /// Dispatch the same workbench action for the UI and executable checks.
+    /// No external caller is authorized by this internal method.
+    pub(super) fn dispatch_workbench(&mut self, client:&mut Client, name:&str, args:&Value)
+        -> Result<Value,String> {
+        let command = WorkbenchCommand::parse(name,args)?;
+        match command {
+            WorkbenchCommand::Commands => return Ok(WorkbenchCommand::catalogue()),
+            WorkbenchCommand::ConnectionStatus => return Ok(json!({
+                "state":match client.state() {
+                    State::Disconnected=>"disconnected",State::Connecting=>"connecting",
+                    State::Connected=>"connected",State::Checking=>"checking",
+                    State::Modeling=>"modeling",State::Disconnecting=>"disconnecting",
+                    State::Failed=>"failed",
+                },
+                "pending_action_id":client.pending_id(),
+            })),
+            _ => {}
+        }
+        if client.pending() || self.close_approved || self.close_prompt || self.project.busy() {
+            return Err("Finish the pending workbench action first".into());
+        }
+        // The local connection settings panel may initiate connection actions.
+        // An external grant must enforce its own modal and authority checks.
+        if self.parameter_draft.dirty() && command != WorkbenchCommand::Apply {
+            self.dock.select(Tab::Parameters);
+            return Err("Revert pending parameter edits before changing the CAD context".into());
+        }
+        self.message.clear();
+        match command {
+            WorkbenchCommand::Connect => self.connect(client),
+            WorkbenchCommand::Check => self.submit(client,Command::Check),
+            WorkbenchCommand::Disconnect => self.submit(client,Command::Disconnect),
+            WorkbenchCommand::Run => {
+                if !self.can_edit(client) || client.state()!=State::Connected
+                    || self.editor.text().trim().is_empty() {
+                    return Err("Run requires an idle connected workbench and nonempty source".into());
+                }
+                self.run_model(client);
+            }
+            WorkbenchCommand::Apply => {
+                if !self.apply_parameters(client) {
+                    return Err(if self.message.is_empty() {"Apply is not available".into()} else {self.message.clone()});
+                }
+            }
+            _ => unreachable!("read commands handled above"),
+        }
+        client.pending_id().map(|id|json!({"action_id":id,"status":"submitted"}))
+            .ok_or_else(|| if self.message.is_empty() {"Action was not submitted".into()} else {self.message.clone()})
+    }
+
+    fn local_command(&mut self,client:&mut Client,command:WorkbenchCommand) {
+        if let Err(error)=self.dispatch_workbench(client,command.id(),&json!({})) {
+            // Existing action handlers already record their own failure.
+            if self.message != error {
+                self.message=error;
+                self.dock.record(command.id(),&self.message,true);
+            }
+        }
+    }
+
     pub(super) fn config(&self) -> Result<Config, &'static str> {
         let port = self.port.trim().parse::<u16>().ok().filter(|port| *port != 0)
             .ok_or("Enter a port between 1 and 65535")?;
@@ -655,14 +717,14 @@ impl View {
                 ui.separator();
                 let state = client.state();
                 if ui.add_enabled(!self.modal_open() && matches!(state, State::Disconnected | State::Failed), egui::Button::new(egui::RichText::new("Connect").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
-                    self.connect(client);
+                    self.local_command(client,WorkbenchCommand::Connect);
                 }
                 if ui.add_enabled(!self.modal_open() && matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
-                    self.submit(client, Command::Disconnect);
+                    self.local_command(client,WorkbenchCommand::Disconnect);
                 }
                 if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
                     egui::Button::new(egui::RichText::new("Run").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
-                    self.run_model(client);
+                    self.local_command(client,WorkbenchCommand::Run);
                 }
                 if ui.add_enabled(!self.modal_open(), egui::Button::new("Settings…")).clicked() { self.settings_open = true; }
             });
@@ -733,7 +795,7 @@ impl View {
                     self.parameter_rows_rendered = rows;
                     apply = requested;
                 });
-                if apply { self.apply_parameters(client); }
+                if apply { self.local_command(client,WorkbenchCommand::Apply); }
                 return;
             }
             ui.horizontal(|ui| {
@@ -890,14 +952,14 @@ impl View {
         });
         ui.horizontal(|ui| {
             if ui.add_enabled(editable, egui::Button::new("Connect")).clicked() {
-                self.connect(client);
+                self.local_command(client,WorkbenchCommand::Connect);
             }
             if ui.add_enabled(state == State::Connected, egui::Button::new("Check")).clicked() {
-                self.submit(client, Command::Check);
+                self.local_command(client,WorkbenchCommand::Check);
             }
             if ui.add_enabled(matches!(state, State::Connected | State::Failed),
                               egui::Button::new("Disconnect")).clicked() {
-                self.submit(client, Command::Disconnect);
+                self.local_command(client,WorkbenchCommand::Disconnect);
             }
         });
     }
