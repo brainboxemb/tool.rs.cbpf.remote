@@ -115,6 +115,10 @@ fn rank(row: &Entry, query: &str) -> Option<u8> {
     else { None }
 }
 
+// No production tool grant until the external Assistant is contained.
+#[cfg(test)]
+mod authoring;
+
 #[cfg(test)]
 mod tests {
     use super::*;

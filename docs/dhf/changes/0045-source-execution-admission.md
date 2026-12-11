@@ -30,3 +30,7 @@ A source revision establishes identity, not trust. Separate source origin from e
 ## Staging and status
 
 Stage A records restrictive in-session origin on exact source captures, with tests. Stage B establishes the actual shared admission boundary and reviewed human-model migration. The branch is not ready to integrate until the required behavior is qualified; origin tracking alone does not enforce isolation. No new authority, dependency, or trust prompt is introduced in stage A.
+
+## Integration split — 2026-12-11
+
+Stage A passed the focused Linux and Windows checks. It may be integrated independently to unblock restoration of the existing scoped authoring tools, while external Assistant launch and proposal approval remain refused. This changes neither native admission nor CAD authority. Stage B is tracked separately in [#173](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/173); the parent I045 acceptance remains incomplete. Do not expose agent source creation or execution in the delivered product before the applicable boundaries are qualified.
