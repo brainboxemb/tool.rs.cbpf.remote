@@ -162,6 +162,20 @@ Write a report after every work session. A report records results, not intended 
 
 | [I060-01](I060-01.md) | Reference tool restoration merged; both-platform PR and required permanent Linux passed |
 
+| [I045-01](I045-01.md) | Source provenance stage A merged; shared admission open |
+
+| [I061-01](I061-01.md) | Scoped authoring tools merged; permanent Linux passed |
+
+| [I062-01](I062-01.md) | Generic transport merged; both permanent platforms and image passed |
+
+| [I063-01](I063-01.md) | Revision-bound validation merged; permanent Windows pending at checkpoint |
+
+| [I058-01](I058-01.md) | Corrected actual multi-command CAD Linux passed; Windows pending |
+
+| [I064-01](I064-01.md) | Negotiated grant both PR platforms passed; integration pending |
+
+| [I065-01](I065-01.md) | Owner bridge and undo; Linux unit tests passed; live control failure retained |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
