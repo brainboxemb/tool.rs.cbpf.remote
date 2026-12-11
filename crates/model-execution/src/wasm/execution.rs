@@ -209,7 +209,8 @@ mod tests{
         ]{
             let mut s=state(|_,_,_|panic!("invalid request reached handler"));
             s.begin_attempt().unwrap();
-            assert!(s.handle(raw,REPLY_LIMIT).is_err());
+            let error=s.handle(raw,REPLY_LIMIT).unwrap_err();
+            assert_ne!(error,"Host callback panicked","invalid request reached handler");
         }
         let mut s=state(|command,params,left|{
             assert_eq!(command,"new.command");assert_eq!(params,json!({"x":1}));
