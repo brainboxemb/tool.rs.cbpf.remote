@@ -146,7 +146,7 @@ class ReportTests(unittest.TestCase):
                 "parameters":{"available":True,"rows":[]},"diagnostic":""}}
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
-            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
+            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_input_verified":True,"non_entry_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
             log = root / "rust-test-output.txt"
@@ -220,12 +220,12 @@ class ReportTests(unittest.TestCase):
 
             # A saved project that did not refuse unsupported imports cannot qualify.
             project = json.loads((root / "project-check.json").read_text(encoding="utf-8"))
-            project["project_run_refused"] = False
+            project["project_input_verified"] = False
             write("project-check.json", project)
             report = generate(root, {}, tasks)
             self.assertFalse(report["automated_acceptance"])
             self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-005"), "FAIL")
-            project["project_run_refused"] = True
+            project["project_input_verified"] = True
             write("project-check.json", project)
 
             # A correct shape with the wrong callback count is not qualified.

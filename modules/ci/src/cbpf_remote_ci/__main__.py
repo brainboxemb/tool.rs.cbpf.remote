@@ -83,7 +83,7 @@ def main():
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
                  "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
-                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "linked-imports.json", "linked-project-imports.json", "linked-callbacks.json", "linked-recovery.json",
                  "wasm-identity.json", "wasm-validation.json", "wasm-epoch.json",
                  "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):

@@ -301,13 +301,21 @@ impl Smoke {
                             self.phase = 4;
                         }
                         4 if !view.project.busy() && !view.project.dirty() && !view.explorer.busy() => {
-                            if !view.project_run_ready().is_err_and(|error| error.contains("Project import execution")) {
-                                return Err("Project Run was not refused for configured import paths".into());
+                            let (input, _) = view.capture_model_run()?;
+                            let ModelSource::Project { text, imports, .. } = input.source else {
+                                return Err("Project Run did not capture the configured imports".into());
+                            };
+                            if text != "# unsaved model edit" || imports.patterns != ["helpers"]
+                                || Path::new(&imports.root) != root.as_path() {
+                                return Err("Incorrect project source or import settings".into());
                             }
                             view.explorer_action(ExplorerAction::OpenSource(root.join("helpers/helper.py")), ctx);
                             if view.editor.tab_count() != 3 || !view.editor.contains_dirty_source("# unsaved first tab")
                                 || !view.editor.contains_dirty_source("# unsaved model edit") {
                                 return Err("Explorer lost an independent dirty source".into());
+                            }
+                            if !view.project_run_ready().is_err_and(|error| error.contains("project entry script")) {
+                                return Err("Run from a non-entry project tab was not refused".into());
                             }
                             let marker = root.join("refresh-marker.txt");
                             if view.explorer.contains_entry(&marker) {
@@ -333,7 +341,7 @@ impl Smoke {
                             }
                             println!("{}", json!({"source_tabs":view.editor.tab_count(),
                                 "dirty_tabs":view.editor.dirty_count(),"project_saved":true,
-                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
+                                "project_input_verified":true,"non_entry_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

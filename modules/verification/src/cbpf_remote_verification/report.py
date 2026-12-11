@@ -66,7 +66,7 @@ def observed_summary(identifier, observed):
         return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
     if identifier == "UI-005":
         return (f"Source tabs: {observed.get('source_tabs')}; dirty: {observed.get('dirty_tabs')}; "
-                f"project saved: {observed.get('project_saved')}; unsupported Run refused: {observed.get('project_run_refused')}; "
+                f"project saved: {observed.get('project_saved')}; project input verified: {observed.get('project_input_verified')}; non-entry Run refused: {observed.get('non_entry_refused')}; "
                 f"refresh verified: {observed.get('refresh_verified')}; inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
     if identifier == "UI-003":
         return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
@@ -98,6 +98,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier in ("PY-011", "CAD-014"):
+        return "I073"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
         return "I030r"
     if identifier in ("PY-009", "CAD-007", "CAD-008", "CAD-009"):
@@ -166,6 +168,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("PY-001", "Frozen CBPF and standard library imports; complete Box ModelIR matches the pinned reference.",
          imports, all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
          "linked-imports.json", "test")
+
+    project_imports = read("linked-project-imports.json")
+    case("PY-011", "Actual CBPF project import: ordered glob, open buffer, exact digest; changed, restricted, missing and out-of-workspace imports refused before CAD.",
+         project_imports, all(project_imports.get(k) is True for k in ("actual_cbpf","ordered_import","buffer_used","changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"))
+         and re.fullmatch(r"[0-9a-f]{64}", project_imports.get("fingerprint", "")) is not None,
+         "linked-project-imports.json", "test")
 
     callbacks = read("linked-callbacks.json")
     for identifier, name in (("PY-002", "absolute_box"), ("PY-003", "absolute_sphere"),
@@ -406,9 +414,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
          palette, not differences(palette), "workbench-check.json", "gui")
     project = read("project-check.json")
-    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution, refreshes the inventory and preserves it on failed scan.",
+    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, captures project import settings and unsaved entry source, refuses Run from a non-entry tab, refreshes the inventory and preserves it on failed scan.",
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
-         all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
+         all(project.get(key) is True for key in ("project_saved","project_input_verified","non_entry_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
@@ -428,7 +436,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
                       "linked_refusal_timeout_and_recovery",
-                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks"}
+                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                      "linked_project_imports_use_cbpf_and_refuse_changed_snapshot"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,
