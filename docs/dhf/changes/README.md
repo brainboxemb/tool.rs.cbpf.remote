@@ -125,6 +125,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I063 | [Restore revision-bound model validation](0063-model-validation.md) |
 
+| I064 | [Restore negotiated authoring grant](0064-authoring-grant.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

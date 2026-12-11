@@ -5,6 +5,8 @@
 pub mod wire;
 #[cfg(test)]
 mod model_access;
+#[cfg(test)]
+mod grant;
 #[cfg(any(target_os="linux",windows))]
 pub mod discovery;
 #[cfg(any(target_os="linux",windows))]
@@ -70,6 +72,11 @@ pub struct Session {
     phase: Phase,
     system_prompt: bool,
     initial_context: bool,
+    role: Option<&'static str>,
+    #[cfg(test)]
+    mcp_http: bool,
+    #[cfg(test)]
+    grant: Option<grant::McpGrant>,
     next_id: u64,
     pending: Option<u64>,
     session: Option<String>,
@@ -108,16 +115,31 @@ impl Session {
 
     /// Fixed application role only; no MCP server, source or attachment is shared.
     pub fn new_session(&mut self, cwd: &str) -> Result<Value, Error> {
+        self.start_session(cwd,json!([]),MODEL_ROLE)
+    }
+
+    // Only the deterministic protocol tests may negotiate this grant until the
+    // external provider and actual MCP listener have been qualified.
+    #[cfg(test)]
+    fn new_session_with_grant(&mut self,cwd:&str,grant:grant::McpGrant)->Result<Value,Error>{
+        if !self.mcp_http{return Err(Error::Unsupported);}
+        let request=self.start_session(cwd,json!([grant.server()]),grant.system_note())?;
+        self.grant=Some(grant);
+        Ok(request)
+    }
+
+    fn start_session(&mut self,cwd:&str,servers:Value,role:&'static str)->Result<Value,Error>{
         if self.phase != Phase::CreatingSession || self.pending.is_some() {
             return Err(Error::State);
         }
         if cwd.is_empty() || cwd.len() > 4096 { return Err(Error::Limit); }
-        let mut params=json!({"cwd":cwd,"mcpServers":[]});
+        let mut params=json!({"cwd":cwd,"mcpServers":servers});
         if self.system_prompt {
-            params["systemPrompt"]=json!({"mode":"append","content":[{"type":"text","text":MODEL_ROLE}]});
+            params["systemPrompt"]=json!({"mode":"append","content":[{"type":"text","text":role}]});
         }
         let request=self.send(Phase::CreatingSession,"session/new",params)?;
         self.initial_context=!self.system_prompt;
+        self.role=Some(role);
         Ok(request)
     }
 
@@ -137,7 +159,7 @@ impl Session {
 
     fn prompt_params(&self, text: &str) -> Result<Value, Error> {
         let mut prompt=Vec::with_capacity(2);
-        if self.initial_context {prompt.push(json!({"type":"text","text":MODEL_ROLE}));}
+        if self.initial_context {prompt.push(json!({"type":"text","text":self.role.unwrap_or(MODEL_ROLE)}));}
         prompt.push(json!({"type":"text","text":text}));
         Ok(json!({"sessionId":self.session.as_ref().ok_or(Error::State)?,"prompt":prompt}))
     }
@@ -162,9 +184,23 @@ impl Session {
     /// Some incoming requests require a reply; none can cause local side effects.
     pub fn receive(&mut self, message: &Value) -> Result<Option<Value>, Error> {
         if matches!(self.phase, Phase::Disconnected | Phase::Failed) { return Err(Error::State); }
+        #[cfg(test)]
+        if self.grant.as_ref().is_some_and(|grant|grant.echoed(message)){
+            self.disconnect();return Err(Error::Protocol);
+        }
         let result = self.receive_inner(message);
+        #[cfg(test)]
+        if self.grant.as_ref().is_some_and(|grant|self.events.iter().any(|event|match event{
+            Event::Text(text)=>grant.echoed_text(text),
+            Event::Tool{title,..}=>grant.echoed_text(title),
+            _=>false,
+        })){
+            self.disconnect();return Err(Error::Protocol);
+        }
         if result.is_err() {
             self.phase = Phase::Failed; self.pending = None; self.pending_config=None;
+            #[cfg(test)]
+            {self.grant=None;}
             if self.config_status==ConfigStatus::Pending { self.config_status=ConfigStatus::Rejected; }
         }
         result
@@ -175,6 +211,9 @@ impl Session {
         self.phase = Phase::Failed;
         self.pending = None;
         self.session = None;
+        self.role=None;
+        #[cfg(test)]
+        {self.grant=None;self.mcp_http=false;}
         self.events.clear();
         self.text_bytes = 0;
         self.completion = None;
@@ -234,6 +273,8 @@ impl Session {
         match self.phase {
             Phase::Initializing if result["protocolVersion"].as_u64() == Some(wire::PROTOCOL_VERSION) => {
                 self.system_prompt=wire::supports_system_prompt(result);
+                #[cfg(test)]
+                {self.mcp_http=result["agentCapabilities"]["mcpCapabilities"]["http"]==true;}
                 self.phase = Phase::CreatingSession;
             }
             Phase::CreatingSession => {
@@ -364,6 +405,48 @@ mod tests {
     fn chunk(session: &str, text: &str) -> Value {
         wire::notification("session/update",json!({"sessionId":session,
             "update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}}))
+    }
+
+    #[test]
+    fn former_authoring_grant_negotiates_exact_http_and_role(){
+        use super::grant::McpGrant;
+        let token="ab".repeat(32);
+        assert!(McpGrant::new(0,token.clone()).is_none());
+        assert!(McpGrant::new(12345,"secret".into()).is_none());
+        for (supported,system) in [(true,true),(true,false),(false,true)]{
+            let mut s=Session::default();
+            let init=s.initialize("test").unwrap();
+            let mut capabilities=json!({"mcpCapabilities":{"http":supported}});
+            if system{capabilities["sessionCapabilities"]=json!({"systemPrompt":{}});}
+            s.receive(&wire::reply(init["id"].clone(),json!({"protocolVersion":1,"agentCapabilities":capabilities}))).unwrap();
+            let grant=McpGrant::new(12345,token.clone()).unwrap();
+            let role=grant.system_note();
+            let request=s.new_session_with_grant("/isolated",grant);
+            if !supported{
+                assert_eq!(request,Err(Error::Unsupported));
+                assert_eq!(s.new_session("/isolated").unwrap()["params"]["mcpServers"],json!([]));
+                continue;
+            }
+            let request=request.unwrap();
+            assert_eq!(request["params"]["mcpServers"],json!([{"type":"http","name":"forge_remote",
+                "url":"http://127.0.0.1:12345/mcp",
+                "headers":[{"name":"Authorization","value":format!("Bearer {token}")}]}]));
+            assert!(role.contains("api_index")&&role.contains("model_validate"));
+            assert!(role.contains("Autonomous Run and CAD inspection are not available"));
+            if system{assert_eq!(request["params"]["systemPrompt"]["content"][0]["text"],role);}
+            else{assert!(request["params"].get("systemPrompt").is_none());}
+            s.receive(&wire::reply(request["id"].clone(),json!({"sessionId":"s"}))).unwrap();
+            let prompt=s.prompt("make a plate").unwrap();
+            let blocks=prompt["params"]["prompt"].as_array().unwrap();
+            assert_eq!(blocks.len(),if system{1}else{2});
+            if !system{assert_eq!(blocks[0]["text"],role);}
+            assert_eq!(blocks.last().unwrap()["text"],"make a plate");
+            s.receive(&chunk("s",&token[..32])).unwrap();
+            assert!(s.receive(&chunk("s",&token[32..])).is_err());
+            assert_eq!(s.phase(),Phase::Failed);
+            assert!(s.events().is_empty());
+            assert!(s.grant.is_none());
+        }
     }
 
     #[test]
