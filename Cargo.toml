@@ -17,13 +17,14 @@ axum = { version = "=0.8.9", default-features = false, features = ["http1", "tok
 tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 hyper = { version = "=1.13.0", features = ["server", "http1"] }
 
-[dev-dependencies]
-hyper = { version = "=1.13.0", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
 tower = { version = "=0.5.3", features = ["util"] }
 getrandom = "=0.4.3"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
+
+[dev-dependencies]
+hyper = { version = "=1.13.0", features = ["client", "http1"] }
 
 # ACP process-group termination uses the existing locked nix release.
 [target.'cfg(target_os = "linux")'.dependencies]
