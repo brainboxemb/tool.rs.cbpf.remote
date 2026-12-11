@@ -2,7 +2,7 @@ schema: 1
 id: verification
 kind: python
 impact: self
-tasks: [test, transport, execution, cbpf-source, gui, control]
+tasks: [test, transport, execution, cbpf-source, gui, control, wasm]
 watch:
   - src/**
   - tests/**

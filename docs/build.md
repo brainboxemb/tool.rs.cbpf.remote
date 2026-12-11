@@ -1,5 +1,9 @@
 # Build and performance
 
+## Independent build tracks (I072)
+
+Use `python -m cbpf_remote_ci --full` for the standard product and `python -m cbpf_remote_ci --tasks wasm` for the isolated engine. The latter builds the guest and tests host execution and actual CAD without building or launching Remote. The standard build does not link Wasmtime or build the guest. Hosted jobs have distinct track names and evidence artifacts. A secure product executable is a later integration, not delivered by the engine job.
+
 Use standard Cargo with the committed lockfile. Debug builds are the development baseline.
 
 ```sh
