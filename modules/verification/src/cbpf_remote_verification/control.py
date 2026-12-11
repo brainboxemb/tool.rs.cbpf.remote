@@ -625,7 +625,8 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                         json.dumps(observed, indent=2) + "\n", encoding="utf-8")
                     if wasm_cad:
                         wasm = real_cad_fixture(cbpf_source, port, token_file)
-                        for model in (*wasm["models"].values(), *wasm["generic"]["models"].values()):
+                        for model in (*wasm["models"].values(), *wasm["generic"]["models"].values(),
+                                      *wasm["document_local"].values()):
                             actual = reference_call(port, token, "engine.execute", {
                                 "command": "inspect.measure", "params": {}, "document": model["document_id"]})
                             if actual != model["measurement"]:
@@ -644,6 +645,13 @@ def fixture(desktop: Path, binary: Path, cbpf_source: Path, gui_binary: Path | N
                             "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
                         wasm["independent_reference_verified"] = True
                         wasm["generic"]["independent_reference_verified"] = True
+                        for model in wasm["document_local"].values():
+                            for key, command in (("configuration", "config.table"),
+                                                 ("sheet_rules", "sheet.rules"), ("materials", "material.list")):
+                                state = reference_call(port, token, "engine.execute", {
+                                    "command": command, "params": {}, "document": model["document_id"]})
+                                assert state == model["state"][key]
+                        wasm["document_local_reference_verified"] = True
                         (EVIDENCE / "wasm-real-cad.json").write_text(
                             json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
                     check_box(port, token, binary, token_file, original, before, original_geometry)
@@ -784,7 +792,7 @@ def _control_desktop(settings: dict, binary: Path, ci: bool, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary), str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      "wasm" if wasm_cad else ""], timeout=420 if wasm_cad else 240)
 
 
 if __name__ == "__main__":

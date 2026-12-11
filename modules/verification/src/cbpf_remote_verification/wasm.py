@@ -113,6 +113,30 @@ def prepare_real_cad_fixture(source: Path) -> bool:
     return True
 
 
+def check_document_local_evidence(models: dict) -> None:
+    expected = {
+        "configured_body": (6400, {"config.configure", "config.table", "config.row", "config.activate"}),
+        "sheet_blank": (6400, {"sheet.rules", "sheet.manage_rules", "sheet.flange"}),
+        "presentation": (1000, {"material.list", "material.create", "material.assign", "appearance.assign"}),
+    }
+    if set(models) != set(expected):
+        raise ValueError("Missing document-local CAD evidence")
+    for name, (volume, commands) in expected.items():
+        row = models[name]
+        geometry = row.get("measurement", {})
+        bodies = geometry.get("bodies", [])
+        if (not row.get("document_id")
+                or not commands <= {request.get("command") for request in row.get("requests", [])}
+                or geometry.get("body_count") != 1 or len(bodies) != 1
+                or bodies[0].get("closed") is not True
+                or type(bodies[0].get("volume_mm3")) not in (float, int)
+                or not abs(bodies[0]["volume_mm3"] - volume) <= 0.001
+                or any(row.get(key) is not True for key in ("source_file_unchanged",
+                    "active_document_preserved", "previous_revisions_and_geometry_preserved",
+                    "original_local_state_preserved", "unsaved_stage"))):
+            raise ValueError(f"Incomplete document-local CAD evidence: {name}")
+
+
 def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
     guest = verified_execution_guest(source)
     identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
@@ -121,7 +145,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
     (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
     cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
-                  "wasm-real-cad", env=env, timeout=120)
+                  "wasm-real-cad", env=env, timeout=180)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
     if (evidence.get("real_solidcraft") is not True
             or evidence.get("explicit_empty_folder_scope") is not True
@@ -141,6 +165,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                 or row.get("previous_revisions_and_geometry_preserved") is not True
                 or row.get("unsaved_stage") is not True):
             raise ValueError(f"Incomplete generic live CAD evidence: {name}")
+    check_document_local_evidence(evidence.get("document_local", {}))
     if verified_execution_guest(source) != guest:
         raise ValueError("Execution guest path changed during the live CAD fixture")
     current = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
