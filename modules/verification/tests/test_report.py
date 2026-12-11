@@ -109,6 +109,18 @@ class ReportTests(unittest.TestCase):
             representative["sketch_plate"]["sketches"] = [{"name":"Plate","profiles":3}]
             representative["flex_bench_dog"] = model(11711.40681062187, [-11,-11,-20], [11,11,20])
             representative["flex_bench_dog"]["native_calls"] = 40
+            flange = model(87289.15187999241, [-50,-50,0], [50,50,26])
+            flange_rows = [{"name": name, "value": value, "unit": unit, "error": None}
+                           for name, value, unit in (("flange_diameter_mm",100,"mm"), ("flange_thickness_mm",10,"mm"),
+                            ("hub_diameter_mm",44,"mm"), ("hub_height_mm",16,"mm"), ("bore_diameter_mm",24,"mm"),
+                            ("bolt_diameter_mm",9,"mm"), ("bolt_circle_mm",70,"mm"), ("bolt_count",6,""))]
+            flange_table = {"count": 8, "parameters": flange_rows}
+            revision = {"document_id": "flange", "revision": 42}
+            flange.update(native_calls=13, catalog_source_blob="5135ff31abeada8a62fb86d3c5486809e00d2055",
+                          parameter_error=None, parameter_table=flange_table, independent_parameter_table=flange_table,
+                          independent_revision_before=revision, independent_revision_after=revision,
+                          parameter_observation={**revision, "table": flange_table})
+            representative["bolted_flange"] = flange
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
             parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
@@ -157,7 +169,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 41)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 42)
+            flange["independent_revision_after"] = {"document_id": "flange", "revision": 43}
+            write("representative-models.json", representative)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-013"), "FAIL")
+            flange["independent_revision_after"] = revision
+            write("representative-models.json", representative)
             manual = next(row for row in report["cases"] if row["id"] == "MAN-004")
             self.assertEqual((manual["status"], manual["requirement"], manual["task"]), ("SKIP", "I029", "manual"))
 
