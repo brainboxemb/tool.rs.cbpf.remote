@@ -34,39 +34,26 @@ impl Editor {
     /// One exact-source replacement, using the existing editor undoer.
     pub(super) fn replace_captured_source(&mut self, ctx: &egui::Context, capture: &RunSource,
                                          replacement: String) -> Result<(), String> {
-        use egui::text::{CCursor, CCursorRange};
         if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
         crate::model_run::validate_source(&replacement)?;
-        if self.text() == replacement { return self.accept_agent_source(capture, replacement); }
         let id = self.widget_id();
-        let mut state = egui::TextEdit::load_state(ctx, id)
-            .ok_or("The source editor state is unavailable; reopen the review.")?;
         let original = self.text().to_owned();
-        let old_count = original.chars().count();
-        let new_count = replacement.chars().count();
-        let previous = state.cursor.char_range()
-            .unwrap_or_else(|| CCursorRange::one(CCursor::new(old_count)));
-        let old_selection = CCursorRange::two(
-            CCursor::new(usize::from(previous.secondary.index).min(old_count)),
-            CCursor::new(usize::from(previous.primary.index).min(old_count)));
-        let new_selection = CCursorRange::two(
-            CCursor::new(usize::from(previous.secondary.index).min(new_count)),
-            CCursor::new(usize::from(previous.primary.index).min(new_count)));
-        // Adapted from the previous Remote source_ui.rs (MIT).
-        let mut undo = state.undoer();
-        undo.add_undo(&(old_selection, original));
-        let next=(new_selection,replacement.clone());
-        // A newly accepted edit replaces the old redo branch, just like typing.
-        // add_undo alone does not clear egui's redo entries.
-        undo.feed_state(ctx.input(|i|i.time),&next);
-        undo.add_undo(&next);
-        state.set_undoer(undo);
-        state.cursor.set_char_range(Some(new_selection));
-        self.accept_agent_source(capture, replacement)?;
-        state.store(ctx, id);
+        if original == replacement { return self.accept_agent_source(capture, replacement); }
+        replace_with_history(ctx,id,original,replacement,true,|text|self.accept_agent_source(capture,text))?;
         ctx.memory_mut(|m| m.request_focus(id));
-        ctx.request_repaint();
         Ok(())
+    }
+
+    /// The Assistant owner must preserve the same undo path for inactive models.
+    #[cfg(test)]
+    pub(crate) fn update_agent_model_with_history(&mut self,ctx:&egui::Context,id:u64,revision:u64,source:&str)->Result<(),String>{
+        let tab=self.tabs().iter().find(|tab|tab.id()==id).ok_or("Unknown model")?;
+        if tab.revision()!=revision||revision==u64::MAX{return Err("Stale model revision".into());}
+        crate::model_run::validate_source(source)?;
+        let original=tab.text().to_owned();
+        if original==source{return self.update_agent_model(id,revision,source);}
+        replace_with_history(ctx,egui::Id::new(("source-editor",id)),original,source.to_owned(),false,
+            |text|self.update_agent_model(id,revision,&text))
     }
 
     pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<u64> {
@@ -169,6 +156,42 @@ fn logical_line_numbers(rows: impl Iterator<Item = bool>) -> impl Iterator<Item 
         start = ends_with_newline;
         number
     })
+}
+
+
+fn replace_with_history(ctx:&egui::Context,id:egui::Id,original:String,replacement:String,
+    require_state:bool,commit:impl FnOnce(String)->Result<(),String>)->Result<(),String>{
+    use egui::text::{CCursor, CCursorRange};
+    let mut state=match egui::TextEdit::load_state(ctx,id){
+        Some(state)=>state,
+        None if require_state=>return Err("The source editor state is unavailable; reopen the review.".into()),
+        None=>Default::default(),
+    };
+        let old_count = original.chars().count();
+        let new_count = replacement.chars().count();
+        let previous = state.cursor.char_range()
+            .unwrap_or_else(|| CCursorRange::one(CCursor::new(old_count)));
+        let old_selection = CCursorRange::two(
+            CCursor::new(usize::from(previous.secondary.index).min(old_count)),
+            CCursor::new(usize::from(previous.primary.index).min(old_count)));
+        let new_selection = CCursorRange::two(
+            CCursor::new(usize::from(previous.secondary.index).min(new_count)),
+            CCursor::new(usize::from(previous.primary.index).min(new_count)));
+        // Adapted from the previous Remote source_ui.rs (MIT).
+        let mut undo = state.undoer();
+        undo.add_undo(&(old_selection, original));
+        let next=(new_selection,replacement.clone());
+        // A newly accepted edit replaces the old redo branch, just like typing.
+        // add_undo alone does not clear egui's redo entries.
+        undo.feed_state(ctx.input(|i|i.time),&next);
+        undo.add_undo(&next);
+        state.set_undoer(undo);
+        state.cursor.set_char_range(Some(new_selection));
+
+    commit(replacement)?;
+    state.store(ctx,id);
+    ctx.request_repaint();
+    Ok(())
 }
 
 #[cfg(test)]
