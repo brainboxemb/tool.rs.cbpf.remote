@@ -11,6 +11,14 @@ serde_json = "=1.0.154"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_yaml_ng = "=0.10.0"
 tempfile = "=3.27.0"
+# Restore the former Remote local MCP SDK; keep its HTTP implementation.
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
+hyper = { version = "=1.13.0", features = ["server", "http1"] }
+hyper-util = { version = "=0.1.21", features = ["tokio"] }
+tower = { version = "=0.5.3", features = ["util"] }
+getrandom = "=0.4.3"
 cbpf-remote-control = { path = "crates/control" }
 cbpf-remote-model-execution = { path = "crates/model-execution", features = ["embedded-python"] }
 
