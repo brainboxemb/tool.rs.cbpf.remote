@@ -23,6 +23,9 @@ nix = { version = "=0.31.4", default-features = false, features = ["signal", "pr
 subc-jobobject = "=0.2.4"
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com"] }
 
+[features]
+wasm-cad-fixture = ["cbpf-remote-model-execution/wasm-cad-fixture"]
+
 [workspace]
 resolver = "3"
 members = ["crates/model-execution", "crates/control", "crates/model-guest"]

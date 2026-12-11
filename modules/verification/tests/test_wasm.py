@@ -1,0 +1,99 @@
+"""Verify the live fixture is bound to the current qualified guest."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from cbpf_remote_verification.wasm import prepare_real_cad_fixture, real_cad_fixture, verified_execution_guest
+
+
+class WasmFixtureTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.evidence = self.root / "evidence"
+        self.evidence.mkdir()
+        self.target = self.root / "target"
+        self.guest = self.target / "wasm32-unknown-unknown/guest/cbpf_remote_model_guest.wasm"
+        self.guest.parent.mkdir(parents=True)
+        self.guest.write_bytes(b"fixture bytes")
+        self.revision = "a" * 40
+        self.identity = {"sha256": hashlib.sha256(self.guest.read_bytes()).hexdigest(),
+                         "cbpf_revision": self.revision, "features": ["execution-test"],
+                         "bytes": self.guest.stat().st_size}
+        self.probe = {"imports": ["remote.command"], "synthetic": True,
+                      "guest_bytes": self.guest.stat().st_size}
+        for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
+            patcher = patch("cbpf_remote_verification.wasm." + target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch("cbpf_remote_verification.wasm.subprocess.check_output",
+                        return_value=self.revision + "\n")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write_evidence(self, identity=None, probe=None):
+        (self.evidence / "wasm-execution-identity.json").write_text(
+            json.dumps(self.identity if identity is None else identity), encoding="utf-8")
+        (self.evidence / "wasm-execution-probe.json").write_text(
+            json.dumps(self.probe if probe is None else probe), encoding="utf-8")
+
+    def test_exact_guest_only(self):
+        self.write_evidence()
+        self.assertEqual(verified_execution_guest(self.root), self.guest.resolve())
+        self.guest.write_bytes(b"changed bytes")
+        self.assertEqual(self.guest.stat().st_size, self.identity["bytes"])
+        with self.assertRaisesRegex(ValueError, "identity or probe evidence mismatch"):
+            verified_execution_guest(self.root)
+
+    def test_revision_import_and_feature_mismatch(self):
+        for identity, probe in (
+            ({**self.identity, "cbpf_revision": "b" * 40}, self.probe),
+            ({**self.identity, "features": []}, self.probe),
+            (self.identity, {**self.probe, "imports": []}),
+            (self.identity, {**self.probe, "synthetic": False}),
+        ):
+            with self.subTest(identity=identity, probe=probe):
+                self.write_evidence(identity, probe)
+                with self.assertRaisesRegex(ValueError, "identity or probe evidence mismatch"):
+                    verified_execution_guest(self.root)
+
+    def test_missing_current_probe_blocks_fixture_without_build(self):
+        (self.evidence / "wasm-real-cad.json").write_text('{"real_solidcraft": true}', encoding="utf-8")
+        with patch("cbpf_remote_verification.wasm.cargo_command") as cargo:
+            self.assertFalse(prepare_real_cad_fixture(self.root))
+            cargo.assert_not_called()
+        result = json.loads((self.evidence / "wasm-real-cad.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["status"], "blocked")
+        self.assertNotIn("real_solidcraft", result)
+
+    def test_qualified_guest_prepares_only_explicit_test_build(self):
+        self.write_evidence()
+        with patch("cbpf_remote_verification.wasm.cargo_command") as cargo:
+            self.assertTrue(prepare_real_cad_fixture(self.root))
+            cargo.assert_called_once()
+            self.assertEqual(cargo.call_args.args[1], ["cargo", "test", "--locked", "--bin",
+                "cbpf-remote", "--features", "wasm-cad-fixture", "--no-run"])
+
+    def test_live_evidence_is_bound_to_guest_after_execution(self):
+        self.write_evidence()
+        evidence = {"real_solidcraft": True, "guest_bytes": self.guest.stat().st_size,
+                    "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}}}
+
+        def write_result(*args, **kwargs):
+            (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")
+
+        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
+            result = real_cad_fixture(self.root, 12345, self.root / "token")
+        self.assertEqual(result["guest_sha256"], self.identity["sha256"])
+
+        def change_guest(*args, **kwargs):
+            write_result(*args, **kwargs)
+            self.guest.write_bytes(b"changed bytes")
+
+        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=change_guest):
+            with self.assertRaisesRegex(ValueError, "identity or probe evidence mismatch"):
+                real_cad_fixture(self.root, 12345, self.root / "token")
