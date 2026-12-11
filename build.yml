@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/195-i066-workbench-commands
+branch: issue/195-i070-bolted-flange
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
