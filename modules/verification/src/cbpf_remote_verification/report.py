@@ -135,7 +135,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
         def coords(actual, expected):
             return isinstance(actual, list) and len(actual) == 3 and all(
                 near(x, y, max(bounds_floor, relative * abs(y))) for x, y in zip(actual, expected))
-        return (geometry.get("body_count") == 1 and body.get("closed") is True
+        return (observed.get("execution_engine") == "wasm" and geometry.get("body_count") == 1 and body.get("closed") is True
                 and near(body.get("volume_mm3"), volume, max(volume_floor, relative * abs(volume)))
                 and coords(bounds.get("min"), low) and coords(bounds.get("max"), high)
                 and observed.get("measurement") == geometry
@@ -178,14 +178,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     imports = read("linked-imports.json")
     case("PY-001", "Frozen CBPF and standard library imports; complete Box ModelIR matches the pinned reference.",
-         imports, all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
+         imports, imports.get("execution_engine") == "wasm" and all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
          "linked-imports.json", "test")
 
     callbacks = read("linked-callbacks.json")
     for identifier, name in (("PY-002", "absolute_box"), ("PY-003", "absolute_sphere"),
                              ("PY-004", "cylinder_z"), ("PY-005", "large_box")):
         observed = callbacks.get(name, {})
-        valid = observed.get("reference_equal") is True and observed.get("calls") == 1
+        valid = observed.get("execution_engine") == "wasm" and observed.get("reference_equal") is True and observed.get("calls") == 1
         if name == "large_box":
             valid = valid and 32768 < observed.get("source_bytes", 0) <= 131072
         case(identifier, f"{name}: exact pinned native callback and result; one call.", observed, valid,
@@ -200,9 +200,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          {k: recovery[k] for k in ("invalid", "refusal") if k in recovery},
          recovery.get("invalid") == "Runtime" and recovery.get("refusal") == "CallbackRejected",
          "linked-recovery.json", "test")
-    case("PY-008", "Observe entry into an infinite loop; stop within the 8 s deadline plus at most 4 s overhead; next actual CBPF run matches the reference.",
-         recovery, recovery.get("loop_started") is True and recovery.get("timeout") == "Timeout" and
-         recovery.get("timeout_ms", math.inf) < 12000 and recovery.get("recovery", {}).get("reference_equal") is True,
+    case("PY-008", "Observe entry into an infinite loop inside the guest; interrupt by fuel or the 15 s deadline plus at most 3 s overhead; next actual CBPF run matches the reference.",
+         recovery, recovery.get("loop_started") is True and recovery.get("timeout") in ("OutOfFuel", "Interrupt") and
+         recovery.get("execution_engine") == "wasm" and recovery.get("timeout_ms", math.inf) < 18000 and recovery.get("recovery", {}).get("reference_equal") is True,
          "linked-recovery.json", "test")
 
     booleans = read("linked-booleans.json")
@@ -258,7 +258,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     def model_completed(name, calls, bodies):
         item = models.get(name, {})
         geometry = item.get("independent_measurement", {})
-        return (isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
+        return (item.get("execution_engine") == "wasm" and isinstance(item.get("native_calls"), int) and item["native_calls"] > 0
                 and item.get("design", {}).get("backend") == "solidcraft"
                 and geometry.get("body_count") == bodies and item.get("measurement") == geometry
                 and all(item.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")))

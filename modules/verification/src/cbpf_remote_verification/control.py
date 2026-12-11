@@ -146,7 +146,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
 
     path = cbpf_source / "examples" / "absolute_box" / "model.py"
     saved = path.read_bytes()
-    result = measured("Actual RustPython CBPF model command", [*args, str(path)],
+    result = measured("Actual WASM CBPF model command", [*args, str(path)],
                       capture_output=True, timeout=45, env=app_env, cwd=cwd)
     observed = json.loads(result.stdout)
     target = observed["document_id"]
@@ -166,6 +166,7 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["backend"] == "solidcraft"
     assert observed["design"]["bodies"] == [body["name"]]
+    assert observed["execution_engine"] == "wasm"
     assert observed["native_calls"] == 1
     assert observed["design"]["bodies"] == [body["name"]] and observed["design"]["backend"] == "solidcraft"
     for document, preserved in previous.items():
@@ -274,6 +275,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["min"], low, strict=True))
             assert all(near(a, b, 1e-6) for a, b in zip(body["bbox"]["max"], high, strict=True))
             assert observed["design"]["backend"] == "solidcraft"
+            assert observed["execution_engine"] == "wasm"
             assert observed["design"]["bodies"] == [body["name"]] and observed["native_calls"] == calls
             verify_preserved_geometry(execute, previous)
             previous[target] = geometry
@@ -325,6 +327,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         # separately in Rust; the real integration checks the actual result.
         print("REPRESENTATIVE_MODEL_RAW", name, json.dumps(observed), flush=True)
         assert observed["design"]["backend"] == "solidcraft", observed
+        assert observed["execution_engine"] == "wasm", observed
         assert observed["native_calls"] > (8 if calls is None else 0), observed
         assert path.read_bytes() == saved
         table_all = execute("parameters.list", {"filter":"all"}, target)
@@ -449,6 +452,7 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     for actual, expected in zip(body["bbox"]["max"], [40, 42.5, 5] if parameter_model else [22.5, 20, 30], strict=True):
         assert abs(actual - expected) <= 0.001
     assert observed["design"]["bodies"] == [body["name"]]
+    assert observed["execution_engine"] == "wasm"
     assert observed["native_calls"] == (6 if parameter_model else 1)
     if parameter_model:
         table = execute("parameters.list", {"filter":"all"}, target)

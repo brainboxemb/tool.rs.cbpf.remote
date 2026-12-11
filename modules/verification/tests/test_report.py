@@ -55,7 +55,7 @@ class ReportTests(unittest.TestCase):
             def model(volume, low, high):
                 geometry = {"body_count": 1, "bodies": [{"name": "Body", "closed": True,
                              "volume_mm3": volume, "bbox": {"min": low, "max": high}}]}
-                return {"measurement": geometry, "independent_measurement": geometry,
+                return {"execution_engine": "wasm", "measurement": geometry, "independent_measurement": geometry,
                         "native_calls": 1, "design": {"backend": "solidcraft", "bodies": ["Body"]},
                         "previous_documents_preserved": True, "source_file_unchanged": True,
                         "new_tab_active": True}
@@ -69,8 +69,8 @@ class ReportTests(unittest.TestCase):
             manifest = {"sha256": digest, "gui_executable_sha256": digest, "single_executable": True,
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
-            write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
-            callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100}
+            write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True, "execution_engine":"wasm"})
+            callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100, "execution_engine":"wasm"}
                          for name in ("absolute_box", "absolute_sphere", "cylinder_z", "large_box")}
             callbacks["large_box"]["source_bytes"] = 49152
             callbacks["oversize"] = {"kind": "InvalidInput", "limit_bytes": 131072}
@@ -81,7 +81,7 @@ class ReportTests(unittest.TestCase):
                 name: {"reference_equal":True,"calls":count} for name,count in
                 (("parameter_box",6),("sketch_plate",5),("independent_bodies",2),("nested_components",15))})
             write("linked-recovery.json", {"invalid": "Runtime", "refusal": "CallbackRejected",
-                                           "loop_started": True, "timeout": "Timeout", "timeout_ms": 8100,
+                                           "loop_started": True, "timeout": "OutOfFuel", "timeout_ms": 8100, "execution_engine":"wasm",
                                            "recovery": {"reference_equal": True}})
             write("control-check.json", {"automatic_discovery_verified": True, "wrong_token_refused": True,
                                          "closed_desktop_refused": True, "original_geometry_preserved": True,

@@ -168,6 +168,9 @@ fn parameter_read_targets_generated_document_and_checks_revision() {
 
 #[test]
 fn stale_parameter_apply_refuses_before_creating_a_document() {
+    // Module compilation precedes any CAD read. Keep TCP timeout testing
+    // independent of first-use trusted compilation.
+    let mut engine = RunEngine { execution: Some(Execution::embedded().unwrap()) };
     let table = json!({"count":1,"cycles":[],"parameters":[{
         "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
         "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
@@ -189,7 +192,7 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
     editor.set_text("model = None".into());
     let (input, _) = editor.capture_run().unwrap();
     let mut client = Some(client);
-    let error = RunEngine::default().apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
+    let error = engine.apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
     assert!(error.contains("Run again") && error.contains("No CAD document was created."));
     client.as_mut().unwrap().close();
     worker.join().unwrap();
@@ -250,8 +253,9 @@ fn missing_file_refuses_apply_before_any_cad_request() {
         assert_eq!(stream.read_line(&mut line).unwrap(),0);
     });
     let mut client = Connection::connect(port,TOKEN.into()).unwrap();
-    let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
+    let mut client = Some(client);
+    let error = RunEngine::default().apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
     assert!(error.contains("Model file:"));
-    client.close();
+    client.as_mut().unwrap().close();
     worker.join().unwrap();
 }

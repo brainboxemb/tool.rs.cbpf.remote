@@ -63,13 +63,20 @@ impl Execution{
     /// capability. Any attempted callback is sticky refusal, even if Python
     /// catches its exception. The separate zero-import Validator remains strict.
     pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
+        project_model_validation(self.validate_ir(source))
+    }
+
+    /// Backend-neutral result for trusted reference verification, not an
+    /// Assistant tool. Same deny-only capability and sticky refusal.
+    pub fn validate_ir(&mut self,source:&str)->Result<super::Validation,ValidationFailure>{
         let state=Arc::new(Mutex::new(State::new(|_,_,_|Err("CAD is unavailable during model validation".into()))));
         let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
         let state=state.lock().expect("callback state");
         if state.attempts!=0||state.denial.is_some(){
-            return crate::ModelValidation::Unavailable("CAD callback refused during model validation".into());
+            return Err(ValidationFailure{message:"CAD callback refused during model validation".into(),
+                progress:0,resource:None,model_error:false});
         }
-        project_model_validation(result)
+        result
     }
 
     /// The trusted handler must authorize every command and bound native I/O
