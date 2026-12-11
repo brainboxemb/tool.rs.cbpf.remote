@@ -58,8 +58,8 @@ impl Dock {
     pub(super) fn communication_text(&self) -> String {
         let mut lines = vec!["Action | Request | Operation | Outcome | Duration (ms)".to_owned()];
         if self.trace.omitted > 0 { lines.push(format!("{} older exchanges omitted", self.trace.omitted)); }
-        lines.extend(self.trace.rows.iter().map(|row| format!("{} | {} | {} | {} | {:.3}",
-            row.action_id, row.request_id, row.operation, row.status.label(), row.elapsed.as_secs_f64()*1000.0)));
+        lines.extend(self.trace.rows.iter().map(|row| format!("{} #{} | {} | {} | {} | {:.3}",
+            row.action.label(), row.action_id, row.request_id, row.operation, row.status.label(), row.elapsed.as_secs_f64()*1000.0)));
         lines.join("\n")
     }
 
@@ -131,9 +131,9 @@ impl Dock {
             for heading in ["Action", "Request", "Operation", "Outcome", "Duration (ms)"] { ui.strong(heading); }
             ui.end_row();
             for row in &self.trace.rows {
-                ui.monospace(row.action_id.to_string());
+                ui.label(format!("{} #{}", row.action.label(), row.action_id));
                 ui.monospace(row.request_id.to_string());
-                ui.label(row.operation);
+                ui.label(&row.operation);
                 ui.label(row.status.label());
                 ui.monospace(format!("{:.3}", row.elapsed.as_secs_f64()*1000.0));
                 ui.end_row();
