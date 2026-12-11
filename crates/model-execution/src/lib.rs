@@ -12,6 +12,8 @@ mod model_validation;
 pub use model_validation::ModelValidation;
 mod output;
 mod process;
+mod strict_json;
+pub use strict_json::{InvalidJson, parse_bounded_json};
 
 pub use callback::{read_worker_source, run_callback_fixture, run_self_fixture};
 pub use error::{Failure, FailureKind, Stream};

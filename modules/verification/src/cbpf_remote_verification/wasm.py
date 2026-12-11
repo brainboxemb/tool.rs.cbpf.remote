@@ -71,6 +71,13 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if (evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Missing or mismatched WASM command probe evidence")
+    generic = evidence.get("generic_models", {})
+    for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
+        row = generic.get(name, {})
+        if (row.get("attempts") != count or row.get("accepted") != count
+                or len(row.get("observed", [])) != count
+                or not row.get("request_bytes") or not row.get("reply_bytes")):
+            raise ValueError(f"Missing generic execution evidence: {name}")
 
 
 REAL_CAD_TEST = "actual_wasm_cad_fixture"

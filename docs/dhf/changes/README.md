@@ -121,6 +121,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I060 | [Restore Assistant API reference tools](0060-assistant-reference.md) |
 
 | I061 | [Restore scoped model authoring tools](0061-model-authoring.md) |
+| I062 | [Generic bounded WASM command transport](0062-generic-wasm-transport.md) |
 
 | I063 | [Restore revision-bound model validation](0063-model-validation.md) |
 
