@@ -58,6 +58,6 @@ mod tests {
             }
         }
         assert!(WorkbenchCommand::parse("engine.execute",&json!({})).is_err());
-        assert_eq!(WorkbenchCommand::catalogue()["commands"].as_array().unwrap().len(),7);
+        assert_eq!(WorkbenchCommand::catalogue()["commands"].as_array().unwrap().len(),10);
     }
 }
