@@ -39,6 +39,8 @@ def validation(source: Path, revision: str) -> None:
     evidence = json.loads((EVIDENCE / "wasm-validation.json").read_text(encoding="utf-8"))
     if evidence.get("imports") != 0 or evidence.get("guest_bytes") != identity["bytes"]:
         raise ValueError("Missing or mismatched WASM validation evidence")
+    if evidence.get("model_validation_feedback") != {"valid": True, "invalid": True, "unavailable": True, "cad_executed": False}:
+        raise ValueError("Missing actual model validation feedback evidence")
     epoch = json.loads((EVIDENCE / "wasm-epoch.json").read_text(encoding="utf-8"))
     if epoch.get("resource") != "Interrupt" or epoch.get("progress") != 2:
         raise ValueError("Missing independent WASM epoch interruption evidence")
