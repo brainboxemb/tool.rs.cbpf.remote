@@ -129,6 +129,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
 
+| I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
