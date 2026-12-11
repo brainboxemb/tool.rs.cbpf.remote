@@ -77,6 +77,17 @@ The maintainer agreed the sequence on 10 December 2026 and explicitly moved diag
 | I048 | [Compact Assistant](dhf/changes/0048-assistant-layout.md) | Keep explicit Connect visible; combine with I049 workbench acceptance. |
 | I049 | [Workbench layout and editing actions](dhf/changes/0049-editor-actions.md) | Restore standard editing and visual hierarchy; actual native-platform render evidence. |
 
+### Assistant restoration priority (11 December 2026)
+
+Restore the previous Remote's existing authoring workflow rather than introduce a new skills system. Keep two selectable modes: Authoring (proposed default; user initiates isolated Run) and Authoring & Execution (agent may also Run and inspect the exact result). Expose validation as a separate follow-up to authoring; source/model validity is not proof of geometry. The mode must control actual tool capabilities. Reuse the previous role, tool schemas, version-matched catalog and regression cases; adapt their implementation to the current document owner and WASM path. No old Runtime dependency. External provider containment is required in both modes. Keep Assistant launch disabled until the applicable boundaries are qualified.
+
+| Step | Goal | Scope |
+| --- | --- | --- |
+| I060 | [Restore API index and lookup](dhf/changes/0060-assistant-reference.md) | Reuse the current catalog and old reference lookup behavior; test-only adapter, no new agent grant. |
+| I045 / I054 | Source admission and isolated CAD Run | Existing prerequisites for safe user-initiated Run of agent-authored source. |
+| Later | Restore existing scoped model tools and validation | Use current document revisions and I052; qualify authoring without autonomous Run. |
+| Later | Selectable autonomous execution | Reuse retained inspection; I058/I059 and external containment remain applicable. |
+
 ### Sandbox migration priority
 
 The following are proposed implementation milestones, not assigned changes or evidence. Finish independent I042 maintenance without expanding native execution authority. Prioritize sandbox work over additional autonomous Assistant features.
