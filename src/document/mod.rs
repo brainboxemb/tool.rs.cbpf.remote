@@ -287,6 +287,8 @@ impl Editor {
 // The Assistant remains disabled until its execution and provider boundaries qualify.
 #[cfg(test)]
 mod authoring;
+#[cfg(test)]
+pub(crate) mod validation;
 
 #[cfg(test)]
 mod tests;
