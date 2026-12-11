@@ -188,6 +188,11 @@ Write a report after every work session. A report records results, not intended 
 
 | [I059-01](I059-01.md) | Cancellation transport draft, Linux passed |
 
+| [I066-01](I066-01.md) | Shared commands qualified on DEV; I067–I070 recovery candidates and actual evidence |
+
+| [I072-01](I072-01.md) | Separate build implementation; early session end |
+| [I072-02](I072-02.md) | Both build tracks passed; DEV integration and session deviation |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

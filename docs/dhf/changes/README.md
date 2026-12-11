@@ -131,7 +131,13 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
-| I068 | [Accurate Communication command names](0068-communication-command-names.md) |
+| I066 | [Shared workbench commands](0066-workbench-commands.md) |
+
+| I071 | [Functional block verification](0071-verification-specification.md) |
+
+| I072 | [Separate ordinary product and WASM engine builds](0072-separate-builds.md) |
+
+| I068 | [Communication command names and actions](0068-communication-command-names.md) |
 
 ## Evidence
 

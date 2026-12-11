@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.control import retain_desktop_failure, measured_control_check
+from cbpf_remote_verification.control import retain_desktop_failure, measured_control_check, wasm_control
 from cbpf_remote_verification.reference import ReferenceRefused, reference_call
 
 
@@ -104,6 +104,24 @@ class ReferenceTests(unittest.TestCase):
             self.assertIn("engine busy", retained)
             self.assertIn("[redacted-hex]", retained)
             self.assertNotIn(self.token, retained.lower())
+
+
+class EngineOnlyTests(unittest.TestCase):
+    @patch("cbpf_remote_verification.control._control_desktop")
+    @patch("cbpf_remote_verification.control.prepare_real_cad_fixture", return_value=True)
+    def test_isolated_engine_uses_no_remote_executable(self, prepare, desktop):
+        source = Path("vendor/cbpf")
+        settings = {"linux": {}, "windows": {}}
+        wasm_control(settings, True, source)
+        prepare.assert_called_once_with(source)
+        desktop.assert_called_once_with(settings, None, True, source, wasm_cad=True)
+
+    @patch("cbpf_remote_verification.control._control_desktop")
+    @patch("cbpf_remote_verification.control.prepare_real_cad_fixture", return_value=False)
+    def test_missing_engine_evidence_fails_before_desktop(self, prepare, desktop):
+        with self.assertRaisesRegex(ValueError, "evidence missing"):
+            wasm_control({}, True, Path("vendor/cbpf"))
+        desktop.assert_not_called()
 
 
 if __name__ == "__main__":
