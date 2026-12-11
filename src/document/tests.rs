@@ -99,7 +99,11 @@ fn run_snapshot_identifies_exact_source_even_after_switch_edit_or_close() {
     editor.select(first).unwrap();
     editor.set_text("model = 60".into());
     assert!(editor.run_description(&origin).contains("source changed"));
-    let ModelSource::Text { text, filename } = input.source else { panic!("expected text"); };
+    let ModelSource::Captured(capture) = input.source else { panic!("expected capture"); };
+    assert_eq!(capture.id, origin.id);
+    assert_eq!(capture.revision, origin.revision);
+    assert_eq!(capture.origin, origin.origin);
+    let (filename, text) = capture.into_execution_text();
     assert_eq!(text, "model = 45");
     assert_eq!(filename, "<editor-1>");
     editor.discard();
