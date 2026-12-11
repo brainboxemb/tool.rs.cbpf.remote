@@ -102,6 +102,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I052 | [Import-free CBPF WASM validation](0052-wasm-validation.md) |
 
+| I053 | [CBPF backend commands from WASM](0053-wasm-backend-command.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -2,7 +2,24 @@
 //! Each evaluation owns a fresh instance. Only the trusted build supplies WASM.
 use serde_json::Value;
 use std::{sync::mpsc,time::{Duration,Instant},thread};
-use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimitsBuilder,Trap};
+use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimits,StoreLimitsBuilder,Trap};
+
+#[cfg(feature="wasm-execution-probe")]
+mod probe;
+#[cfg(feature="wasm-execution-probe")]
+pub use probe::{ExecutionProbe,ProbeExecution,ProbeObservation};
+
+enum EvaluationMode {
+    Validate,
+    #[cfg(feature="wasm-execution-probe")]
+    Probe(std::sync::Arc<std::sync::Mutex<probe::State>>),
+}
+
+struct StoreState {
+    limits:StoreLimits,
+    #[cfg(feature="wasm-execution-probe")]
+    probe:Option<std::sync::Arc<std::sync::Mutex<probe::State>>>,
+}
 
 const MEMORY:usize=256*1024*1024;
 const RESULT_LIMIT:usize=2*1024*1024;
@@ -30,29 +47,62 @@ pub struct Validator{engine:Engine,module:Module}
 
 impl Validator{
     pub fn new(guest:&[u8])->Result<Self,String>{
+        Self::compile(guest,false)
+    }
+
+    fn compile(guest:&[u8],execution_probe:bool)->Result<Self,String>{
         if guest.is_empty()||guest.len()>128*1024*1024{return Err("Invalid trusted guest size".into());}
         let mut config=Config::new();
         config.consume_fuel(true).epoch_interruption(true).max_wasm_stack(16*1024*1024)
             .async_stack_size(32*1024*1024).wasm_multi_memory(false).wasm_memory64(false);
         let engine=Engine::new(&config).map_err(|e|e.to_string())?;
         let module=Module::new(&engine,guest).map_err(|e|e.to_string())?;
-        if module.imports().next().is_some(){return Err("Guest imports are forbidden".into());}
+        if execution_probe {
+            let imports:Vec<_>=module.imports().collect();
+            if imports.len()!=1||imports[0].module()!="remote"||imports[0].name()!="command"{
+                return Err("Execution probe requires exactly remote.command".into());
+            }
+            let wasmtime::ExternType::Func(signature)=imports[0].ty() else{
+                return Err("Execution probe import must be a function".into());
+            };
+            if signature.params().count()!=4
+                || !signature.params().all(|ty|matches!(ty,wasmtime::ValType::I32))
+                || signature.results().count()!=1
+                || !signature.results().all(|ty|matches!(ty,wasmtime::ValType::I32)){
+                return Err("Invalid execution probe import signature".into());
+            }
+        }else if module.imports().next().is_some(){
+            return Err("Guest imports are forbidden".into());
+        }
         Ok(Self{engine,module})
     }
 
     pub fn validate(&mut self,source:&str)->Result<Validation,ValidationFailure>{
-        self.validate_bounded(source,FUEL,DEADLINE)
+        self.evaluate(source,FUEL,DEADLINE,EvaluationMode::Validate)
     }
 
-    fn validate_bounded(&mut self,source:&str,fuel:u64,timeout:Duration)->Result<Validation,ValidationFailure>{
+    fn evaluate(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
         let started=Instant::now();
         if source.is_empty()||source.len()>crate::MODEL_SOURCE_LIMIT||source.contains('\0'){
             return Err(ValidationFailure::boundary("Invalid source size or encoding"));
         }
         let limits=StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(10000)
             .instances(1).tables(1).memories(1).trap_on_grow_failure(true).build();
-        let mut store=Store::new(&self.engine,limits);
-        store.limiter(|limits|limits);
+        #[cfg(feature="wasm-execution-probe")]
+        let probe=match mode{
+            EvaluationMode::Validate=>None,
+            EvaluationMode::Probe(state)=>Some(state),
+        };
+        #[cfg(feature="wasm-execution-probe")]
+        let execute=probe.is_some();
+        #[cfg(not(feature="wasm-execution-probe"))]
+        let execute={let _=mode; false};
+        let mut store=Store::new(&self.engine,StoreState{
+            limits,
+            #[cfg(feature="wasm-execution-probe")]
+            probe,
+        });
+        store.limiter(|state|&mut state.limits);
         store.set_fuel(fuel).map_err(ValidationFailure::boundary)?;
         store.set_epoch_deadline(1);
         store.epoch_deadline_trap();
@@ -62,8 +112,15 @@ impl Validator{
             if matches!(wait.recv_timeout(timeout),Err(mpsc::RecvTimeoutError::Timeout)){engine.increment_epoch();}
         }).map_err(ValidationFailure::boundary)?;
         let result=(||{
-            // Empty imports: no host functions, memory, or ambient authority.
-            let instance=Instance::new(&mut store,&self.module,&[]).map_err(ValidationFailure::boundary)?;
+            // Ordinary validation always instantiates with no imports.
+            // Only the explicit test probe links its single fixed fixture handler.
+            #[cfg(feature="wasm-execution-probe")]
+            let imports:Vec<wasmtime::Extern>=if execute{
+                vec![wasmtime::Func::wrap(&mut store,probe::dispatch).into()]
+            }else{vec![]};
+            #[cfg(not(feature="wasm-execution-probe"))]
+            let imports:Vec<wasmtime::Extern>=vec![];
+            let instance=Instance::new(&mut store,&self.module,&imports).map_err(ValidationFailure::boundary)?;
             let memory=instance.get_memory(&mut store,"memory").ok_or_else(||ValidationFailure::boundary("Guest memory missing"))?;
             let reserve=instance.get_typed_func::<u32,u32>(&mut store,"reserve_source").map_err(ValidationFailure::boundary)?;
             let ptr=reserve.call(&mut store,source.len() as u32).map_err(ValidationFailure::boundary)? as usize;
@@ -74,7 +131,8 @@ impl Validator{
             }
             let progress=instance.get_typed_func::<(),u32>(&mut store,"progress_ptr").map_err(ValidationFailure::boundary)?
                 .call(&mut store,()).map_err(ValidationFailure::boundary)? as usize;
-            let run=instance.get_typed_func::<u32,u32>(&mut store,"validate_source").map_err(ValidationFailure::boundary)?;
+            let entry=if execute{"execute_source"}else{"validate_source"};
+            let run=instance.get_typed_func::<u32,u32>(&mut store,entry).map_err(ValidationFailure::boundary)?;
             let mut seed=[0;4];
             while seed==[0;4]{getrandom::fill(&mut seed).map_err(ValidationFailure::boundary)?;}
             let status=run.call(&mut store,u32::from_le_bytes(seed));
@@ -101,7 +159,14 @@ impl Validator{
                 return Err(ValidationFailure{message:String::from_utf8_lossy(bytes).into_owned(),progress,resource:None});
             }
             let ir:Value=serde_json::from_slice(bytes).map_err(ValidationFailure::boundary)?;
-            if progress!=3||!ir.is_object()||!ir["objects"].is_array(){return Err(ValidationFailure::boundary("Invalid ModelIR response"));}
+            let valid=if execute {
+                ir["backend"]=="solidcraft"&&ir["bodies"].is_array()
+            }else{
+                ir["type"]=="model"&&ir["objects"].is_array()
+            };
+            if progress!=3||!ir.is_object()||!valid{
+                return Err(ValidationFailure::boundary("Invalid guest response"));
+            }
             let memory_bytes=memory.data_size(&store);
             if run.call(&mut store,1).map_err(ValidationFailure::boundary)?!=2{
                 return Err(ValidationFailure::boundary("Guest accepted repeated validation"));
@@ -112,5 +177,42 @@ impl Validator{
         let _=done.send(());
         if watchdog.join().is_err(){return Err(ValidationFailure::boundary("Deadline worker failed"));}
         result
+    }
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    #[test]
+    #[ignore="Requires the actual zero-import CBPF guest"]
+    fn epoch_interrupts_actual_model_after_import(){
+        let guest=std::fs::read(std::env::var_os("CBPF_WASM_GUEST").unwrap()).unwrap();
+        let mut validator=Validator::new(&guest).unwrap();
+        let source="from cbpf import Cylinder\nmodel = Cylinder(d=40,h=5)";
+        let first=validator.validate(source).unwrap();
+        let timeout=first.elapsed.saturating_mul(4).max(Duration::from_secs(2))
+            .min(Duration::from_secs(10));
+        let started=Instant::now();
+        // Keep fuel well above the ordinary limit so the epoch watchdog, not
+        // fuel exhaustion, must end this actual Python loop after CBPF import.
+        let error=validator.evaluate("from cbpf import Cylinder\nwhile True: pass",
+            1_000_000_000_000,timeout,EvaluationMode::Validate).unwrap_err();
+        let elapsed=started.elapsed();
+        assert_eq!(error.progress,2,"{}",error.message);
+        assert_eq!(error.resource,Some("Interrupt"),"{}",error.message);
+        assert!(elapsed<timeout+Duration::from_secs(3));
+        let recovery=validator.validate(source).unwrap();
+        assert_eq!(recovery.ir,first.ir);
+        let evidence=json!({"resource":"Interrupt","progress":error.progress,
+            "timeout_ms":timeout.as_secs_f64()*1000.0,
+            "elapsed_ms":elapsed.as_secs_f64()*1000.0,
+            "recovery_ms":recovery.elapsed.as_secs_f64()*1000.0});
+        println!("WASM_EPOCH_EVIDENCE {evidence}");
+        if let Some(path)=std::env::var_os("CBPF_TEST_EVIDENCE"){
+            std::fs::write(PathBuf::from(path).join("wasm-epoch.json"),evidence.to_string()).unwrap();
+        }
     }
 }

@@ -6,6 +6,9 @@ use rustpython_vm::{Interpreter,Settings,compiler::Mode};
 use std::cell::{Cell,RefCell};
 use std::sync::atomic::{AtomicU32,Ordering};
 
+#[cfg(feature="execution-test")]
+mod command;
+
 const SOURCE_LIMIT:usize=128*1024;
 const RESULT_LIMIT:usize=2*1024*1024;
 static PROGRESS:AtomicU32=AtomicU32::new(0);
@@ -41,6 +44,16 @@ fn store(text:String,status:u32)->u32{
 
 #[unsafe(no_mangle)]
 pub extern "C" fn validate_source(seed:u32)->u32{
+    evaluate(seed,false)
+}
+
+#[cfg(feature="execution-test")]
+#[unsafe(no_mangle)]
+pub extern "C" fn execute_source(seed:u32)->u32{
+    evaluate(seed,true)
+}
+
+fn evaluate(seed:u32,execute:bool)->u32{
     if seed==0||!RESERVED.with(Cell::get)||USED.with(|u|u.replace(true)){return 2;}
     let Ok(source)=String::from_utf8(SOURCE.with(|s|std::mem::take(&mut *s.borrow_mut())))else{return 2;};
     if source.contains('\0'){return 2;}
@@ -55,6 +68,11 @@ pub extern "C" fn validate_source(seed:u32)->u32{
     settings.allow_external_library=false;
     settings.path_list.clear();
     let builder=Interpreter::builder(settings);
+    #[cfg(feature="execution-test")]
+    let builder={
+        let module=command::_remote_command::module_def(&builder.ctx);
+        builder.add_native_module(module)
+    };
     let native=rustpython_stdlib::stdlib_module_defs(&builder.ctx);
     builder.add_native_modules(&native)
         .add_frozen_modules(rustpython_pylib::FROZEN_STDLIB)
@@ -72,12 +90,29 @@ pub extern "C" fn validate_source(seed:u32)->u32{
                 return store(detail,2);
             }
             PROGRESS.store(2,Ordering::Relaxed);
-            let script="result = json.dumps(Forge().load_model(source, filename='<model>').to_dict(), allow_nan=False)";
-            let Ok(code)=vm.compile(script,Mode::Exec,"<validation>")else{return 2;};
+            let script=if execute {
+                "model = Forge().load_model(source, filename='<model>')"
+            }else{
+                "result = json.dumps(Forge().load_model(source, filename='<model>').to_dict(), allow_nan=False)"
+            };
+            let Ok(code)=vm.compile(script,Mode::Exec,"<model load>")else{return 2;};
             if let Err(error)=vm.run_code_obj(code,scope.clone()){
                 let mut detail=String::new();
                 let _=vm.write_exception(&mut detail,&error);
                 return store(detail,1);
+            }
+            #[cfg(feature="execution-test")]
+            if execute {
+                let script=include_str!("execute.py");
+                let Ok(code)=vm.compile(script,Mode::Exec,"<backend execution>")else{return 2;};
+                // This flag describes the trusted guest wrapper's phase. It does
+                // not grant a CAD capability or replace host-side checks.
+                let result=command::during_execution(||vm.run_code_obj(code,scope.clone()));
+                if let Err(error)=result{
+                    let mut detail=String::new();
+                    let _=vm.write_exception(&mut detail,&error);
+                    return store(detail,1);
+                }
             }
             let Ok(value)=scope.globals.get_item("result",vm)else{return 2;};
             let Ok(text)=value.str(vm)else{return 2;};
