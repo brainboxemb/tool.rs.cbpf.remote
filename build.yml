@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/180-i064-authoring-grant
+branch: issue/173-i045b-source-admission
 modules: all
-tasks: [build, test]
+tasks: [build, test, control]
 platforms: [linux, windows]
