@@ -394,15 +394,20 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
     assert observed["background_source_preserved"] is True
     assert observed["workbench_output_verified"] is True and observed["communication_verified"] is True
     rows = observed["communication"]
-    assert len(rows) <= 256 and all(set(row) == {"action_id","request_id","operation","status","duration_ms"} for row in rows)
+    assert len(rows) <= 256 and all(set(row) == {"action_id","action","request_id","operation","status","duration_ms"} for row in rows)
     assert all(row["status"] == "Success" for row in rows)
     assert {row["operation"] for row in rows} >= {"solid.box", "file.new", "inspect.measure", "document.activate"}
+    assert {row["action"] for row in rows} >= {"Connect", "Run"}
+    assert all(row["action"] in {"Connect", "Check", "Run", "Apply", "Create box", "Disconnect"} for row in rows)
     target = observed["document_id"]
     assert target not in original_ids
     after = execute("document.list", {})
     assert after["active_document_id"] == target and after["start_page"] is False
     new_ids = {target}
     if parameter_model:
+        assert len({row["action_id"] for row in rows if row["action"] == "Apply"}) == 2
+        assert any(row["action"] == "Apply" and row["operation"] == "parameters.change" for row in rows)
+        assert any(row["operation"] == "parameters.add" for row in rows)
         documents = observed["parameter_documents"]
         assert len(documents) == 3
         assert observed["run_history_verified"] is True

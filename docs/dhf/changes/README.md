@@ -139,6 +139,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I067 | [SolidCraft discovery diagnostics](0067-discovery-diagnostics.md) |
 
+| I068 | [Communication command names and actions](0068-communication-command-names.md) |
+
 | I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
 
 ## Evidence

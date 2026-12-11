@@ -2,4 +2,4 @@ schema: 1
 branch: issue/195-i069-local-mcp
 modules: all
 tasks: [build, test, gui, control]
-platforms: [linux]
+platforms: [linux, windows]
