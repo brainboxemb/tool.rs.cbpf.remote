@@ -2,6 +2,7 @@
 
 #[cfg(any(target_os="linux",windows))]
 mod assistant;
+mod commands;
 mod diagnostics;
 mod history;
 mod reference;

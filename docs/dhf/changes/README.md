@@ -131,6 +131,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
+| I066 | [Shared workbench commands](0066-workbench-commands.md) |
+
 | I067 | [SolidCraft discovery diagnostics](0067-discovery-diagnostics.md) |
 
 ## Evidence
