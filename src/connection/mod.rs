@@ -336,8 +336,9 @@ fn open(config: Config, stop: &AtomicBool, trace: &Trace, id: u64) -> io::Result
     Ok((connection, result))
 }
 
-fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBool, trace: &Trace) {
+fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &Arc<AtomicBool>, trace: &Trace) {
     let mut connection: Option<Connection> = None;
+    let mut model_engine = model_run::RunEngine::default();
     while running(stop).is_ok() {
         let Ok(Request::Run(id, command)) = requests.recv() else { break };
         if running(stop).is_err() {
@@ -372,19 +373,13 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 },
                 None => Outcome::Failed("Connection is not open".into()),
             },
-            Command::RunModel(input) => match connection.as_mut() {
-                Some(client) => match model_run::execute(client, input, stop) {
-                    Ok(result) => Outcome::ModelExecuted(result),
-                    Err(error) => Outcome::Failed(error),
-                },
-                None => Outcome::Failed("Connection is not open".into()),
+            Command::RunModel(input) => match model_engine.execute(&mut connection, input, stop) {
+                Ok(result) => Outcome::ModelExecuted(result),
+                Err(error) => Outcome::Failed(error),
             },
-            Command::ApplyParameters(input, edit) => match connection.as_mut() {
-                Some(client) => match model_run::apply_parameters(client, input, edit, stop) {
-                    Ok(result) => Outcome::ModelExecuted(result),
-                    Err(error) => Outcome::Failed(error),
-                },
-                None => Outcome::Failed("Connection is not open".into()),
+            Command::ApplyParameters(input, edit) => match model_engine.apply_parameters(&mut connection, input, edit, stop) {
+                Ok(result) => Outcome::ModelExecuted(result),
+                Err(error) => Outcome::Failed(error),
             },
             Command::Disconnect => {
                 connection.take();

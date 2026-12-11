@@ -26,6 +26,24 @@ pub(super) fn command(
     })
 }
 
+/// Guest requests use the explicit empty folder/document scope. No fallback.
+pub(super) fn scoped_command(
+    client: &mut Connection, name: &str, params: Value, document: &str,
+    deadline: Instant, stop: &AtomicBool,
+) -> Result<Value, String> {
+    if stop.load(Ordering::Acquire) {
+        return Err(format!("{name}: worker stopping [NotSent]"));
+    }
+    let budget = deadline.saturating_duration_since(Instant::now()).min(Duration::from_secs(10));
+    if budget.is_zero() {
+        return Err(format!("{name}: model deadline expired [NotSent]"));
+    }
+    client.execute_scoped_request(name, params, document, budget).map_err(|error| {
+        let uncertainty = if error.state == RequestState::PossiblySent { "; write outcome uncertain" } else { "" };
+        format!("{name} [{:?}{uncertainty}]: {}", error.state, error.error)
+    })
+}
+
 fn identifiers(client: &Connection, inventory: &Value) -> Result<BTreeSet<String>, String> {
     let rows = inventory["documents"].as_array().ok_or("Invalid document list")?;
     let mut ids = BTreeSet::new();

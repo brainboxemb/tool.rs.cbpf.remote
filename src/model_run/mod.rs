@@ -8,10 +8,11 @@ pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
 mod tests;
 
 use cbpf_remote_control::Connection;
-use cbpf_remote_model_execution::{RunResult, run_linked_model};
-use document::{NewDocument, command};
+use cbpf_remote_model_execution::{RunResult, wasm::Execution};
+use document::{NewDocument, command, scoped_command};
 use serde_json::{Value, json};
 use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -30,58 +31,100 @@ pub struct ModelResult {
 
 use operations::validate_callback;
 
-pub fn execute(
-    client: &mut Connection, input: ModelInput, stop: &AtomicBool,
-) -> Result<ModelResult, String> {
-    execute_with(client, input, stop, None)
+/// The connection worker owns this compiled module. Every Run creates a fresh guest.
+#[derive(Default)]
+pub struct RunEngine {
+    execution: Option<Execution>,
 }
 
-pub fn apply_parameters(client: &mut Connection, input: ModelInput, edit: EditRequest,
-                        stop: &AtomicBool) -> Result<ModelResult, String> {
-    execute_with(client, input, stop, Some(edit))
+struct CadRun {
+    client: Connection,
+    target: Option<NewDocument>,
+    creation_attempted: bool,
+    native_calls: usize,
+    native_duration: Duration,
 }
 
-fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
-                edit: Option<EditRequest>) -> Result<ModelResult, String> {
+impl RunEngine {
+    pub fn execute(
+        &mut self, client: &mut Option<Connection>, input: ModelInput, stop: &Arc<AtomicBool>,
+    ) -> Result<ModelResult, String> {
+        self.execute_with(client, input, stop, None)
+    }
+
+    pub fn apply_parameters(
+        &mut self, client: &mut Option<Connection>, input: ModelInput, edit: EditRequest,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<ModelResult, String> {
+        self.execute_with(client, input, stop, Some(edit))
+    }
+
+    fn execute_with(&mut self, client_slot: &mut Option<Connection>, input: ModelInput,
+                    stop: &Arc<AtomicBool>, edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
-    let deadline = started + MODEL_BUDGET;
-    // Admit and capture the exact bytes before any CAD traffic, including Apply pre-reads.
-    let (filename, source) = input.source.read()?;
+    // Read the immutable source before compilation or any CAD traffic.
+    let (_filename, source) = input.source.read()?;
+    if source.trim().is_empty() {
+        return Err("Model execution InvalidInput: No CAD document was created. Empty model source".into());
+    }
+    let client = client_slot.as_mut().ok_or("Connection is not open")?;
+    // The pinned trusted module is compiled once, not once per model.
+    let engine = match self.execution.as_mut() {
+        Some(engine) => engine,
+        None => self.execution.insert(Execution::embedded().map_err(|error|
+            format!("WASM unavailable: No CAD document was created. {error}"))?),
+    };
+    let deadline = Instant::now() + MODEL_BUDGET;
     let original = edit.map(|edit| -> Result<_, String> {
         let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
         edit.verify_before(&observed)?;
         Ok((edit, observed))
     }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
-    let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
-    let mut target: Option<NewDocument> = None;
-    let mut creation_attempted = false;
-    let mut native_calls = 0;
-    let mut native_duration = Duration::ZERO;
 
-    let execution = run_linked_model(
-        &executable, &filename, &source,
-        deadline.saturating_duration_since(Instant::now()),
-        |name, params, left| {
-            if stop.load(Ordering::Acquire) {
-                return Err("Worker stopping".into());
-            }
-            validate_callback(name, params)?;
-            let callback_deadline = deadline.min(Instant::now() + left);
-            if target.is_none() {
-                creation_attempted = true;
-                target = Some(NewDocument::create(client, callback_deadline, stop)?);
-            }
-            let document = &target.as_ref().unwrap().id;
-            let clock = Instant::now();
-            let response = command(client, name, params.clone(), Some(document), callback_deadline, stop, true)?;
-            native_duration += clock.elapsed();
-            native_calls += 1;
-            Ok(response)
-        },
-    ).map_err(|error| {
-        format_run_failure(&format!("{:?}", error.kind), &error.diagnostic,
+    // Wasmtime Store requires owned 'static data. Move the one existing
+    // connection into the synchronous callback, then recover it afterwards.
+    let state = Arc::new(Mutex::new(CadRun {
+        client: client_slot.take().ok_or("Connection is not open")?,
+        target: None, creation_attempted: false, native_calls: 0, native_duration: Duration::ZERO,
+    }));
+    let callback = state.clone();
+    let callback_stop = stop.clone();
+    let report = engine.run(&source, move |name, params, left| {
+        if callback_stop.load(Ordering::Acquire) {
+            return Err("Worker stopping".into());
+        }
+        validate_callback(name, &params)?;
+        let callback_deadline = deadline.min(Instant::now() + left);
+        let mut run = callback.lock().map_err(|_| "CAD callback state unavailable")?;
+        if run.target.is_none() {
+            run.creation_attempted = true;
+            run.target = Some(NewDocument::create(&mut run.client, callback_deadline, &callback_stop)?);
+        }
+        let document = run.target.as_ref().unwrap().id.clone();
+        let clock = Instant::now();
+        let response = scoped_command(&mut run.client, name, params, &document,
+                                      callback_deadline, &callback_stop)?;
+        run.native_duration += clock.elapsed();
+        run.native_calls += 1;
+        Ok(response)
+    });
+    let CadRun { client, target, creation_attempted, native_calls, native_duration } =
+        Arc::try_unwrap(state).map_err(|_| "CAD callback state still retained")?
+            .into_inner().map_err(|_| "CAD callback state unavailable")?;
+    *client_slot = Some(client);
+    let client = client_slot.as_mut().expect("Restored owned CAD connection");
+    let execution = report.result.map_err(|error| {
+        let kind = if report.denial.is_some() { "CallbackRejected" }
+            else if error.model_error { "Runtime" }
+            else { error.resource.unwrap_or("WASM") };
+        format_run_failure(kind, &error.message,
             target.as_ref().map(|target| target.id.as_str()), creation_attempted)
     })?;
+    if stop.load(Ordering::Acquire) {
+        return Err(format_run_failure("Cancelled", "Worker stopping",
+            target.as_ref().map(|target| target.id.as_str()), creation_attempted));
+    }
+    let execution = RunResult { value: execution.value, diagnostic: String::new(), elapsed: execution.elapsed };
     let target = target.ok_or("Model returned no CAD callbacks; no CAD document created")?;
     if native_calls == 0 || execution.value["backend"] != "solidcraft"
         || execution.value["bodies"].as_array().is_none() {
@@ -111,6 +154,8 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
         document_id: target.id, execution, measurement, parameters, applied_parameters, native_calls, native_duration,
         elapsed: started.elapsed(),
     })
+}
+
 }
 
 fn format_run_failure(kind: &str, diagnostic: &str, document: Option<&str>, creation_attempted: bool) -> String {

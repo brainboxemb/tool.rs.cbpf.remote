@@ -109,7 +109,9 @@ fn callback_scope_is_independent_of_model_operation() {
         "sketch.insert_svg", "solid..box", ""] {
         assert!(validate_callback(name, &json!({})).is_err(), "{name}");
     }
-    for args in [json!({"document":"original"}), json!({"document_id":"original"}), json!([])] {
+    for args in [json!({"document":"original"}), json!({"document_id":"original"}),
+        json!({"owner":"guest"}), json!({"allow_paths":["."]}), json!({"design_folders":[]}),
+        json!({"allow_open_design":true}), json!([])] {
         assert!(validate_callback("solid.box", &args).is_err());
     }
 }
@@ -186,9 +188,10 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
     let mut editor = crate::document::Editor::default();
     editor.set_text("model = None".into());
     let (input, _) = editor.capture_run().unwrap();
-    let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
+    let mut client = Some(client);
+    let error = RunEngine::default().apply_parameters(&mut client,input,edit,&Arc::new(AtomicBool::new(false))).unwrap_err();
     assert!(error.contains("Run again") && error.contains("No CAD document was created."));
-    client.close();
+    client.as_mut().unwrap().close();
     worker.join().unwrap();
 }
 
@@ -217,13 +220,15 @@ fn agent_capture_refuses_run_and_apply_before_any_cad_request() {
         assert_eq!(stream.read_line(&mut line).unwrap(),0);
     });
     let mut client = Connection::connect(port,TOKEN.into()).unwrap();
-    let stop = AtomicBool::new(false);
-    for error in [execute(&mut client, run, &stop).unwrap_err(),
-                  apply_parameters(&mut client, apply, edit, &stop).unwrap_err()] {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut client = Some(client);
+    let mut engine = RunEngine::default();
+    for error in [engine.execute(&mut client, run, &stop).unwrap_err(),
+                  engine.apply_parameters(&mut client, apply, edit, &stop).unwrap_err()] {
         assert!(error.contains("requires isolated WASM execution"));
         assert!(error.contains("No CAD document was created."));
     }
-    client.close();
+    client.as_mut().unwrap().close();
     worker.join().unwrap();
 }
 

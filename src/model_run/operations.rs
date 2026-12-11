@@ -7,8 +7,9 @@ use serde_json::Value;
 /// SolidCraft validates the actual command, parameters and selected entities.
 pub(super) fn validate_callback(name: &str, params: &Value) -> Result<(), String> {
     let object = params.as_object().ok_or("CAD callback parameters must be an object")?;
-    if object.contains_key("document") || object.contains_key("document_id") {
-        return Err("The model cannot select the CAD document".into());
+    if ["document", "document_id", "allow_paths", "design_folders", "allow_open_design", "owner"]
+        .iter().any(|key| object.contains_key(*key)) {
+        return Err("The model cannot supply CAD authority fields".into());
     }
     let valid_name = !name.is_empty() && name.split('.').all(|part|
         !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'));

@@ -45,8 +45,8 @@ impl ModelSource {
                 Ok((filename, read_source_file(&path)?))
             }
             Self::Captured(capture) => {
-                // Transitional native path only. The final common WASM path must
-                // also handle unknown origin without interpreting it as trusted.
+                // Known agent origin stays disabled until CAD effect/lifecycle qualification.
+                // All admitted inputs use WASM; no source is elevated to native trust.
                 if capture.is_agent_origin() {
                     return Err("Agent-authored source requires isolated WASM execution; no native fallback. No CAD document was created.".into());
                 }
