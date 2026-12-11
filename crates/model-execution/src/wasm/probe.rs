@@ -57,8 +57,10 @@ impl ExecutionProbe{
             match &mut response{
                 Reply::Synthetic(response)=>Ok(response.clone()),
                 #[cfg(feature="wasm-cad-fixture")]
-                Reply::Live(handler)=>handler.take().ok_or("Live fixture already used")?
-                    (command,request["params"].clone(),_left),
+                Reply::Live(handler)=>{
+                    let handler=handler.take().ok_or("Live fixture already used")?;
+                    handler(command,request["params"].clone(),_left)
+                },
             }
         });
         let result=report.result.and_then(|result|{
