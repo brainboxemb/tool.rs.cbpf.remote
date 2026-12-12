@@ -37,7 +37,7 @@ pub enum Mode {
 }
 
 #[derive(Clone, Copy)]
-enum Kind { Connection, Mcp, Model, Project, #[cfg(any(target_os="linux",windows))] Assistant }
+enum Kind { Connection, Mcp, Model, NamedModel, Project, #[cfg(any(target_os="linux",windows))] Assistant }
 
 pub(super) struct Smoke {
     kind: Kind,
@@ -110,7 +110,18 @@ impl Smoke {
                     else { view.editor.text().replacen("Box(60,", "Box(45,", 1) };
                 if edited == view.editor.text() { return Err("Unexpected model smoke fixture".into()); }
                 view.editor.set_text(edited);
-                Kind::Model
+                let descriptor=path.parent().ok_or("Model has no parent")?.join("proj.yml");
+                if descriptor.is_file(){
+                    let project=crate::project::Project::load(&descriptor)?;
+                    if project.settings.schema==2{
+                        if !parameter_model || project.settings.targets.len()!=2
+                            || view.editor.identity()!=Some(project.target_entry(0)?.as_path()){
+                            return Err("Unexpected named project fixture".into());
+                        }
+                        project_root=project.path.parent().map(Path::to_owned);
+                        Kind::NamedModel
+                    }else{Kind::Model}
+                }else{Kind::Model}
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
@@ -125,7 +136,7 @@ impl Smoke {
         if self.last_frame == Some(frame) { return; }
         self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::Model => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::Model | Kind::NamedModel => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
         if elapsed >= Duration::from_secs(limit) {
             eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
                 self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
@@ -465,6 +476,87 @@ impl Smoke {
                 })();
                 if let Err(error) = result {
                     eprintln!("Project GUI smoke: {error}");
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            Kind::NamedModel => {
+                let root=self.project_root.as_ref().unwrap();
+                let result:Result<(),String>=(||{
+                    if client.state()==State::Failed{return Err(view.message.clone());}
+                    match self.phase{
+                        0=>{
+                            view.workspace_path(WorkspaceDialog::Project,root.join("proj.yml"),ctx);
+                            self.phase=1;
+                        }
+                        1 if !view.project.busy()&&!view.explorer.busy()=>{
+                            if view.project.selected_target()!=0||view.editor.tab_count()!=2
+                                ||!view.editor.text().contains("width_mm = 80"){
+                                return Err("Named project did not preserve the edited first entry".into());
+                            }
+                            view.dispatch_workbench(client,WorkbenchCommand::Connect.id(),&json!({}))?;
+                            self.phase=2;
+                        }
+                        2 if client.state()==State::Connected&&!client.pending()=>{
+                            view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({}))?;
+                            self.phase=3;
+                        }
+                        3 if client.state()==State::Connected&&!client.pending()=>{
+                            let result=view.model_result.as_ref().ok_or("First target failed")?;
+                            self.parameter_documents.push(parameter_document(result));
+                            let snapshot=result.parameters.as_ref().map_err(|e|e.clone())?;
+                            view.parameter_draft.set(snapshot,"width_mm",90.0)?;
+                            view.parameter_draft.set(snapshot,"wall_mm",4.0)?;
+                            view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({}))?;
+                            self.phase=4;
+                        }
+                        4 if client.state()==State::Connected&&!client.pending()=>{
+                            let result=view.model_result.as_ref().ok_or("First target Apply failed")?;
+                            if result.applied_parameters.is_none(){return Err("Expected first target Apply".into());}
+                            self.parameter_documents.push(parameter_document(result));
+                            self.history_tab=view.editor.active_id();
+                            self.history_source=view.editor.text().to_owned();
+                            view.select_project_target(1)?;
+                            let trace=client.trace().snapshot().ok_or("Trace busy")?;
+                            let snapshot=view.model_result.as_ref().ok_or("Missing retained Apply")?
+                                .parameters.as_ref().map_err(|e|e.clone())?;
+                            view.parameter_draft.set(snapshot,"wall_mm",5.0)?;
+                            let refused=view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({}))
+                                .is_err_and(|e|e.contains("Source changed since Run"));
+                            if !refused||client.pending()||client.trace().snapshot().as_ref().map(trace_signature)!=Some(trace_signature(&trace)){
+                                return Err("Stale target Apply reached CAD".into());
+                            }
+                            view.parameter_draft.revert();
+                            view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({}))?;
+                            self.phase=5;
+                        }
+                        5 if client.state()==State::Connected&&!client.pending()=>{
+                            let result=view.model_result.as_ref().ok_or("Second target Run failed")?;
+                            if view.project.selected_target()!=1||view.editor.identity()!=Some(root.join("edge.py").as_path())
+                                ||view.editor.tab_count()!=3||view.editor.dirty_count()!=2
+                                ||!view.editor.contains_dirty_source(&self.history_source)
+                                ||!view.editor.contains_dirty_source("# unsaved first tab")
+                                ||view.history.records(self.history_tab).count()!=2
+                                ||view.history.records(view.editor.active_id()).count()!=1{
+                                return Err("Named Run lost target or source history".into());
+                            }
+                            let trace=client.trace().snapshot().ok_or("Trace busy")?;
+                            if trace.omitted!=0||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success){
+                                return Err("Unexpected named target CAD traffic".into());
+                            }
+                            let second=parameter_document(result);
+                            println!("{}",json!({"first":self.parameter_documents[0],"applied":self.parameter_documents[1],"second":second,
+                                "stale_apply_refused":true,"dirty_source_preserved":true,"separate_history":true,
+                                "source_tabs":view.editor.tab_count(),"dirty_tabs":view.editor.dirty_count(),
+                                "active_target":"Edge"}));
+                            self.completed.set(true);
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        _=>{}
+                    }
+                    Ok(())
+                })();
+                if let Err(error)=result{
+                    eprintln!("Named model GUI smoke: {error}");
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }

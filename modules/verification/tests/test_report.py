@@ -173,6 +173,17 @@ class ReportTests(unittest.TestCase):
             for doc in [*project_apply["parameter_documents"],project_apply["rerun_document"]]:
                 doc["project_import_fingerprint"] = digest
             write("gui-project-parameter-check.json", project_apply)
+            named = dict.fromkeys(("stale_apply_refused","dirty_source_preserved","separate_history",
+                "previous_documents_preserved","source_files_unchanged","parameter_observation_verified",
+                "distinct_target_fingerprints","exact_inventory_verified"),True)
+            named.update(source_tabs=3,dirty_tabs=2,active_target="Edge",
+                first=dict(model(56980,[-37,-38.5,-5],[37,38.5,5]),document_id="center",
+                           project_import_fingerprint=digest,applied_parameters=None),
+                applied=dict(model(70520,[-41,-43,-5],[41,43,5]),document_id="center-applied",
+                             project_import_fingerprint=digest,applied_parameters={"source_document":"center"}),
+                second=dict(model(2688,[-6,-7,-8],[6,7,8]),document_id="edge",
+                            project_import_fingerprint="b"*64,applied_parameters=None))
+            write("named-target-check.json", named)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -224,7 +235,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 51)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 52)
+            named["stale_apply_refused"] = False
+            write("named-target-check.json", named)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-017"), "FAIL")
+            named["stale_apply_refused"] = True
+            write("named-target-check.json", named)
             project["named_files_unchanged"] = False
             write("project-check.json", project)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-020"), "FAIL")

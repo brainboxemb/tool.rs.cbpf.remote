@@ -86,6 +86,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "CAD-017":
+        return "I082"
     if identifier == "UI-020":
         return "I080"
     if identifier == "UI-019":
@@ -254,6 +256,35 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and len(set(project_fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", project_fingerprints[0]) is not None
          and project_fingerprints[0] == project_apply.get("design", {}).get("project_import_fingerprint"),
          "gui-project-parameter-check.json", "control")
+
+    named = read("named-target-check.json")
+    named_docs = [named.get(key, {}) for key in ("first", "applied", "second")]
+    named_ids = [doc.get("document_id") for doc in named_docs]
+    named_digests = [doc.get("project_import_fingerprint", "") for doc in named_docs]
+    def named_geometry(doc, volume, low, high):
+        geometry = doc.get("independent_measurement", {})
+        bodies = geometry.get("bodies", [])
+        return (doc.get("measurement")==geometry and geometry.get("body_count")==1 and len(bodies)==1
+                and bodies[0].get("closed") is True
+                and isinstance(bodies[0].get("volume_mm3"),(int,float))
+                and abs(bodies[0]["volume_mm3"]-volume)<=.001
+                and all(abs(a-b)<=.001 for a,b in zip(bodies[0].get("bbox",{}).get("min",[]),low))
+                and all(abs(a-b)<=.001 for a,b in zip(bodies[0].get("bbox",{}).get("max",[]),high))
+                and len(bodies[0].get("bbox",{}).get("min",[]))==3
+                and len(bodies[0].get("bbox",{}).get("max",[]))==3)
+    case("CAD-017", "Actual named project Center Run and Apply, then Edge Run; three independently measured distinct CAD documents, shared helpers, stale Apply refused and previous editor/CAD state preserved.",
+         named, len(set(named_ids))==3 and all(named_ids)
+         and all(named.get(k) is True for k in ("stale_apply_refused","dirty_source_preserved","separate_history",
+             "previous_documents_preserved","source_files_unchanged","parameter_observation_verified",
+             "distinct_target_fingerprints","exact_inventory_verified"))
+         and named.get("source_tabs")==3 and named.get("dirty_tabs")==2 and named.get("active_target")=="Edge"
+         and all(re.fullmatch(r"[0-9a-f]{64}",digest) for digest in named_digests)
+         and named_digests[0]==named_digests[1]!=named_digests[2]
+         and all(named_geometry(doc,*expected) for doc,expected in zip(named_docs,
+             ((56980,[-37,-38.5,-5],[37,38.5,5]),(70520,[-41,-43,-5],[41,43,5]),(2688,[-6,-7,-8],[6,7,8]))))
+         and named_docs[0].get("applied_parameters") is None and named_docs[2].get("applied_parameters") is None
+         and (named_docs[1].get("applied_parameters") or {}).get("source_document")==named_ids[0],
+         "named-target-check.json", "control")
 
     primitives = read("primitive-check.json")
     for identifier, name, volume, low, high in (

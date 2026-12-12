@@ -653,6 +653,79 @@ def check_project_parameter_model(port, token, binary, token_file, cbpf_source, 
         (EVIDENCE / "gui-project-parameter-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
 
 
+def check_named_project_model(port, token, binary, cbpf_source, original, before, app_env, cwd):
+    """Actual workbench target switch and stale Apply refusal, independently measured."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+    with tempfile.TemporaryDirectory(prefix="cbpf-named-target-", dir=cwd) as directory:
+        root = Path(directory)
+        helper = root / "helpers" / "helper.py"
+        helper.parent.mkdir()
+        helper.write_text("from cbpf import Box\n", encoding="utf-8")
+        first = root / "center.py"
+        second = root / "edge.py"
+        descriptor = root / "proj.yml"
+        source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
+        original_import = "from cbpf import Box, Parameter, half, midpoint, num"
+        assert source.count(original_import) == 1
+        first.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"), encoding="utf-8")
+        second.write_text("from helper import Box\nmodel = Box(12, 14, 16)\n", encoding="utf-8")
+        descriptor.write_text("schema: 2\nimport_paths: [helpers]\ntargets:\n  - {name: Center, entry: center.py}\n  - {name: Edge, entry: edge.py}\n", encoding="utf-8")
+        saved = {path:path.read_bytes() for path in (helper, first, second, descriptor)}
+        inventory = execute("document.list", {})
+        previous = geometry_baseline(execute, inventory, None)
+        args = [str(binary), "--gui-model-smoke", str(first)]
+        with (EVIDENCE / "named-target-out.txt").open("wb") as out, (EVIDENCE / "named-target-error.txt").open("wb") as err:
+            measured("Actual named target Run and Apply", args, stdout=out, stderr=err, timeout=60,
+                     env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+        observed = json.loads((EVIDENCE / "named-target-out.txt").read_text(encoding="utf-8"))
+        assert all(observed[key] is True for key in ("stale_apply_refused", "dirty_source_preserved", "separate_history"))
+        assert observed["source_tabs"] == 3 and observed["dirty_tabs"] == 2 and observed["active_target"] == "Edge"
+        docs = [observed[key] for key in ("first", "applied", "second")]
+        identifiers = {doc["document_id"] for doc in docs}
+        assert len(identifiers) == 3 and not identifiers & set(previous)
+        after = execute("document.list", {})
+        assert {row["document_id"] for row in after["documents"]} == identifiers | set(previous)
+        assert after["active_document_id"] == docs[-1]["document_id"]
+        expected = [(56980,[-37,-38.5,-5],[37,38.5,5]),(70520,[-41,-43,-5],[41,43,5]),(2688,[-6,-7,-8],[6,7,8])]
+        for doc, (volume, low, high) in zip(docs, expected, strict=True):
+            identifier = doc["document_id"]
+            independent = execute("inspect.measure", {}, identifier)
+            assert independent == doc["measurement"] and independent["body_count"] == 1
+            body = independent["bodies"][0]
+            assert body["closed"] is True and abs(body["volume_mm3"]-volume) <= .001
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],low,strict=True))
+            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],high,strict=True))
+            revision_before = execute("document.revision", {}, identifier)
+            table = execute("parameters.list", {"filter":"all"}, identifier)
+            revision = execute("document.revision", {}, identifier)
+            assert revision_before == revision and doc["parameter_observation"] == {**revision,"table":table}
+            assert next(row for row in after["documents"] if row["document_id"]==identifier)["path"] is None
+            doc["independent_measurement"] = independent
+        for doc, (width, wall, inner) in zip(docs[:2], ((80,3,74),(90,4,82)), strict=True):
+            table = doc["parameter_observation"]["table"]
+            assert {r["name"]:r["value"] for r in table["parameters"] if r["source"]=="user"} == {
+                "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
+            assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
+        assert docs[0]["applied_parameters"] is None and docs[2]["applied_parameters"] is None
+        assert docs[1]["applied_parameters"]["source_document"] == docs[0]["document_id"]
+        assert docs[1]["applied_parameters"]["changes"] == {"width_mm":90,"wall_mm":4}
+        fingerprints = [doc["project_import_fingerprint"] for doc in docs]
+        assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in fingerprints)
+        assert fingerprints[0]==fingerprints[1] and fingerprints[0]!=fingerprints[2]
+        verify_preserved_geometry(execute, previous)
+        execute("document.activate", {"document_id":original})
+        assert read_revision(port, token)==before
+        execute("document.activate", {"document_id":docs[-1]["document_id"]})
+        assert all(path.read_bytes()==data for path,data in saved.items())
+        observed.update(previous_documents_preserved=True, source_files_unchanged=True, parameter_observation_verified=True,
+                        distinct_target_fingerprints=True, exact_inventory_verified=True)
+        (EVIDENCE / "named-target-check.json").write_text(json.dumps(observed,indent=2)+"\n", encoding="utf-8")
+
+
 def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
     """Independent expected public fields for the fixed 1 x 2 x 3 mm fixture."""
     bodies = [{key: body[key] for key in ("name", "closed", "volume_mm3", "bbox")}
@@ -867,6 +940,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                                         original, before, app_env, root, parameter_model=True)
                         check_project_parameter_model(port, token, gui_binary, token_file, cbpf_source,
                                                       original, before, app_env, root)
+                        check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                 finally:

@@ -242,7 +242,7 @@ fn linked_project_imports_use_cbpf_and_refuse_changed_snapshot() {
     assert_eq!(std::fs::read_to_string(&helper).unwrap(), saved);
     assert_eq!(std::fs::read_to_string(&entry).unwrap(), entry_source);
     evidence("linked-project-imports", &json!({"actual_cbpf":true,"ordered_import":true,
-        "buffer_used":true,"changed_refused":true,"restricted_refused":true,
+        "buffer_used":true,"changed_refused":true,"target_changed_refused":true,"descriptor_changed_refused":true,"restricted_refused":true,
         "missing_refused":true,"outside_refused":true,"sources_unchanged":true,
         "fingerprint":digest,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0}));
 }
