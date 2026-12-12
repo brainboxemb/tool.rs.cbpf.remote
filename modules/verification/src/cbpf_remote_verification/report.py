@@ -78,6 +78,8 @@ def observed_summary(identifier, observed):
 def requirement(identifier):
     if identifier == "MCP-001":
         return "I075"
+    if identifier == "MCP-002":
+        return "I079"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
@@ -365,6 +367,29 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
              {"width_mm":80,"wall_mm":3,"inner_mm":74,"height_mm":10,"scale_ratio":2}
          and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
          and all(parameter_gui.get(k) is True for k in ("previous_documents_preserved","source_file_unchanged","background_source_preserved")),
+         "gui-parameter-check.json", "control")
+    observations = parameter_gui.get("mcp_observations", [])
+    def mcp_model_matches(observation, doc, action):
+        result = observation.get("run_result", {})
+        trace = observation.get("communication", {})
+        exchanges = trace.get("exchanges", [])
+        rows = parameter_gui.get("communication", [])
+        return (all(observation.get(k) is True for k in ("ungranted_refused","no_cad_traffic",
+                    "source_unchanged","workbench_observation_verified","listener_disabled"))
+                and bool(doc.get("parameter_observation"))
+                and observation.get("parameters") == doc.get("parameter_observation")
+                and bool(doc.get("document_id")) and result.get("document_id") == doc.get("document_id")
+                and bool(doc.get("independent_measurement"))
+                and result.get("measurement") == doc.get("independent_measurement")
+                and result.get("parameters_available") is True and result.get("native_calls") == 6
+                and trace.get("omitted") == 0 and bool(exchanges) and exchanges == rows[:len(exchanges)]
+                and exchanges[-1].get("action") == action)
+    case("MCP-002", "Read the actual second Apply and next Run through local MCP; exact independent parameters and geometry; no extra CAD traffic or new execution authority; revoke both listeners.",
+         parameter_gui, parameter_gui.get("mcp_observations_verified") is True
+         and len(observations) == 2 and len(parameter_docs) == 3
+         and mcp_model_matches(observations[0],parameter_docs[-1],"Apply")
+         and mcp_model_matches(observations[1],rerun,"Run")
+         and observations[1]["communication"]["exchanges"] == parameter_gui.get("communication"),
          "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""

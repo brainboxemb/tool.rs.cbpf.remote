@@ -155,6 +155,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I078 | [Run again after repeated Apply](0078-run-again.md) |
 
+| I079 | [Read Run and Apply observations through MCP](0079-mcp-run-observation.md) |
+
 | I081 | [Open Recent](0081-open-recent.md) |
 
 ## Evidence
