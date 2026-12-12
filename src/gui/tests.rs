@@ -84,3 +84,8 @@ fn shared_workbench_dispatch_reports_actual_submission_and_refuses_busy_or_inval
     assert_eq!(client.state(),State::Disconnected);
     worker.shutdown().unwrap();
 }
+
+#[test]
+fn window_title_uses_product_version() {
+    assert_eq!(window_title(), concat!("CBPF Remote v", env!("CARGO_PKG_VERSION")));
+}
