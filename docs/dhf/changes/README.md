@@ -183,6 +183,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
+| I094 | [Window version placement](0094-window-version.md) |
 | I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
 
 ## Evidence
