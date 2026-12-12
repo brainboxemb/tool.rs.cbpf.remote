@@ -5,6 +5,8 @@ use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+pub(super) enum PaneAction { Browse(Option<usize>), OpenText(PathBuf), SelectTarget(usize) }
+
 #[derive(Default)]
 pub(super) struct ProjectPane {
     pub(super) visible: bool,
@@ -14,6 +16,7 @@ pub(super) struct ProjectPane {
     open_entry: bool,
     select_source: Option<PathBuf>,
     selected_target: usize,
+    reload_error: Option<String>,
 }
 
 impl ProjectPane {
@@ -23,12 +26,38 @@ impl ProjectPane {
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
     pub(super) fn path(&self) -> Option<&Path> { self.project.as_ref().map(|project| project.path.as_path()) }
 
+    pub(super) fn saved_source(&self) -> Option<(&Path, &str)> {
+        self.project.as_ref().map(|p| (p.path.as_path(), p.source.as_str()))
+    }
+
+    /// The text editor has already published this descriptor. Never replace
+    /// a graphical draft or use an invalid descriptor as active settings.
+    pub(super) fn reload_text(&mut self, path: &Path) -> Result<(), String> {
+        if self.path() != Some(path) { return Ok(()); }
+        if self.busy() || self.dirty() { return Err("Finish the graphical project draft first".into()); }
+        match Project::load(path) {
+            Ok(project) => {
+                let previous = self.saved_target_source(self.selected_target).ok();
+                self.selected_target = previous.as_deref().and_then(|entry| project.target_index(entry)).unwrap_or(0);
+                self.form = Some(project.settings.clone());
+                self.project = Some(project);
+                self.reload_error = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.reload_error = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
     pub(super) fn targets(&self)->&[crate::project::Target]{
         self.project.as_ref().map(|p|p.settings.targets.as_slice()).unwrap_or_default()
     }
     pub(super) fn selected_target(&self)->usize{self.selected_target}
     pub(super) fn target_path(&self,index:usize)->Result<PathBuf,String>{
         if self.busy()||self.dirty(){return Err("Save or revert project settings first".into());}
+        if self.reload_error.is_some() { return Err("Repair the YAML descriptor before selecting a target".into()); }
         let loaded=self.project.as_ref().ok_or("No project open")?;
         let current=Project::load(&loaded.path)?;
         if current.source!=loaded.source{return Err("Project descriptor changed on disk; reopen it before selecting a target".into());}
@@ -124,6 +153,7 @@ impl ProjectPane {
             self.selected_target=selected;
             self.form = Some(project.settings.clone());
             self.project = Some(project);
+            self.reload_error = None;
             Ok(entry)
         }))
     }
@@ -142,35 +172,60 @@ impl ProjectPane {
     }
 
     pub(super) fn save(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        if self.reload_error.is_some() { return Err("Repair the YAML descriptor before saving project settings".into()); }
         let mut project = self.project.clone().ok_or("No project open")?;
         let settings = self.form.clone().ok_or("No project settings")?;
         self.start(false, ctx, move || { project.save_settings(&settings)?; Ok(project) })
     }
 
-    pub(super) fn draw(&mut self, root: &mut egui::Ui, enabled: bool) -> Result<Option<Option<usize>>, String> {
+    pub(super) fn draw(&mut self, root: &mut egui::Ui, enabled: bool, text_dirty: bool) -> Result<Option<PaneAction>, String> {
         if !self.visible { return Ok(None); }
         let ctx = root.ctx().clone();
-        let mut visible = true;
+        let mut action = None;
         let mut browse = None;
         let mut save = false;
         let mut revert = false;
         let dirty = self.dirty();
         let busy = self.busy();
         egui::Panel::left("project-settings").resizable(true).default_size(340.0).size_range(230.0..=550.0).show(root, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong("Project");
-                if ui.button("Hide").clicked() { visible = false; }
-            });
+            ui.strong("Project");
             egui::ScrollArea::vertical().id_salt("project-settings-scroll").show(ui, |ui| {
             if busy { ui.spinner(); }
             if let Some(project) = &self.project {
-                ui.add(egui::Label::new(display_path(&project.path)).wrap());
-                ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
+                let folder = project.path.parent().unwrap_or(&project.path);
+                let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
+                let name = if name == "cbpf" {
+                    folder.parent().and_then(Path::file_name).map(|p| p.to_string_lossy()).unwrap_or(name)
+                } else { name };
+                ui.add(egui::Label::new(egui::RichText::new(name.as_ref()).strong()).truncate())
+                    .on_hover_text(display_path(&project.path));
+                if ui.add_enabled(enabled && !busy, egui::Button::new("Open proj.yml"))
+                    .on_hover_text(display_path(&project.path)).clicked() {
+                    action = Some(PaneAction::OpenText(project.path.clone()));
+                }
+                if text_dirty { ui.small("Save or discard the YAML editor draft before editing project settings."); }
+                if let Some(error) = &self.reload_error {
+                    ui.colored_label(ui.visuals().error_fg_color, format!("Repair proj.yml in the editor: {error}"));
+                }
+                let form_enabled = enabled && !busy && !text_dirty && self.reload_error.is_none();
+                ui.separator();
+                ui.strong("Targets");
+                ui.add_enabled_ui(enabled && !busy && !text_dirty && self.reload_error.is_none(), |ui| {
+                    if project.settings.schema == 1 {
+                        if ui.selectable_label(true, "Default").on_hover_text(&project.settings.entry).clicked() {
+                            action = Some(PaneAction::SelectTarget(0));
+                        }
+                    } else {
+                        for (index, target) in project.settings.targets.iter().enumerate() {
+                            if ui.selectable_label(index == self.selected_target, &target.name).on_hover_text(&target.entry).clicked() {
+                                action = Some(PaneAction::SelectTarget(index));
+                            }
+                        }
+                    }
+                });
                 if let Some(form) = &mut self.form {
-                    ui.add_enabled_ui(enabled && !busy, |ui| {
-                        ui.strong("Targets");
+                    ui.add_enabled_ui(form_enabled, |ui| {
                         if form.schema==1 {
-                            ui.label("Default");
                             ui.label("Entry");
                             ui.add(egui::TextEdit::singleline(&mut form.entry).desired_width(ui.available_width()));
                         } else {
@@ -202,6 +257,8 @@ impl ProjectPane {
                         }
                         ui.separator();
                         ui.strong("Import paths");
+                        if form.import_paths.is_empty() { ui.small("No additional paths"); }
+                        else { ui.small("Import execution is not yet supported."); }
                         let mut remove = None;
                         let mut swap = None;
                         let count = form.import_paths.len();
@@ -234,17 +291,16 @@ impl ProjectPane {
                 }
                 if dirty { ui.small("Saving rewrites proj.yml in standard YAML format; comments are not retained."); }
                 ui.horizontal_wrapped(|ui| {
-                    save = ui.add_enabled(enabled && !busy && dirty, egui::Button::new("Save")).clicked();
+                    save = ui.add_enabled(form_enabled && dirty, egui::Button::new("Save")).clicked();
                     revert = ui.add_enabled(enabled && !busy && dirty, egui::Button::new("Revert")).clicked();
                     if dirty { ui.label("Unsaved project settings"); }
                 });
             } else { ui.label("Open a proj.yml to configure a project."); }
             });
         });
-        self.visible = visible;
         if revert { self.revert(); }
         if save { self.save(&ctx)?; }
-        Ok(browse)
+        Ok(action.or_else(|| browse.map(PaneAction::Browse)))
     }
 }
 
@@ -306,7 +362,7 @@ mod tests {
                 pane.visible = true;
                 for _ in 0..3 {
                     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                        assert!(pane.draw(ui, true).unwrap().is_none());
+                        assert!(pane.draw(ui, true, false).unwrap().is_none());
                     });
                     output.textures_delta.clear(); // Headless layout test; no renderer.
                     assert!(!pane.dirty());

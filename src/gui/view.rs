@@ -472,14 +472,9 @@ impl View {
         }
     }
 
-    /// Ordinary user Open routes descriptors to the project owner and associates
-    /// Python files without running them. Internal entry opens use use_path.
+    /// Ordinary Open edits text; only Python source opens associate a project.
     fn open_user_path(&mut self, save: bool, path: &str, ctx: &egui::Context) {
         if self.project_switch.is_some() || self.project.busy() { return; }
-        if !save && Path::new(path).file_name().and_then(|name| name.to_str()) == Some(crate::project::FILE_NAME) {
-            self.workspace_path(WorkspaceDialog::Project, PathBuf::from(path), ctx);
-            return;
-        }
         self.use_path(save, path);
         if save || !self.editor.notice.is_empty() { return; }
         let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
@@ -492,7 +487,7 @@ impl View {
     }
 
     fn use_path(&mut self, save: bool, path: &str) {
-        self.editor.notice = if save { self.editor.save_path(path) }
+        self.editor.notice = if save { self.save_text_path(path) }
             else { self.editor.open_path(path) }.err().unwrap_or_default();
         if !save && self.editor.notice.is_empty(){
             if let Some(path)=self.editor.identity().map(Path::to_owned){
@@ -502,11 +497,34 @@ impl View {
         self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
+    fn guard_text_save(&self, path: &str) -> Result<(), String> {
+        if self.project.dirty() && Path::new(path).canonicalize().ok().as_deref() == self.project.path() {
+            return Err("Save or revert the graphical project draft before saving proj.yml".into());
+        }
+        Ok(())
+    }
+
+    fn reload_saved_text(&mut self, path: &str) {
+        if let Ok(path) = Path::new(path).canonicalize() {
+            if let Err(error) = self.project.reload_text(&path) {
+                self.dock.record("Reload project settings", &error, true);
+            }
+        }
+    }
+
+    fn save_text_path(&mut self, path: &str) -> Result<(), String> {
+        self.guard_text_save(path)?;
+        self.editor.save_path(path)?;
+        self.reload_saved_text(path);
+        Ok(())
+    }
+
     fn save(&mut self, ctx: &egui::Context) {
         if self.editor.path().is_empty() {
             self.file_action(true, ctx);
         } else {
-            self.editor.notice = self.editor.save().err().unwrap_or_default();
+            let path = self.editor.path().to_owned();
+            self.editor.notice = self.save_text_path(&path).err().unwrap_or_default();
             self.file_feedback("Save");
         }
     }
@@ -540,8 +558,8 @@ impl View {
     }
 
     fn save_and_close_tab(&mut self, id: u64, path: &str) {
-        match self.editor.save_tab(id, path) {
-            Ok(()) => self.finish_tab_close(id, false),
+        match self.guard_text_save(path).and_then(|_| self.editor.save_tab(id, path)) {
+            Ok(()) => { self.reload_saved_text(path); self.finish_tab_close(id, false); }
             Err(error) => {
                 self.editor.notice = error;
                 self.file_feedback("Save");
@@ -637,6 +655,9 @@ impl View {
 
     pub(super) fn select_project_target(&mut self,index:usize)->Result<(),String>{
         if self.parameter_draft.dirty(){return Err("Apply or revert pending parameters before changing target".into());}
+        if self.project.path().is_some_and(|path| self.editor.dirty_file(path)) {
+            return Err("Save or discard the YAML editor draft before selecting a target".into());
+        }
         let path=self.project.target_path(index)?;
         let path=path.to_str().ok_or("Non-UTF-8 target path")?;
         self.use_path(false,path);
@@ -674,8 +695,10 @@ impl View {
     }
 
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
+        if !self.editor.is_model() { return Err("Select a Python model before Run".into()); }
         if self.project_switch.is_some() { return Err("Finish the pending project decision before Run".into()); }
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
+        if self.editor.dirty_file(&path) { return Err("Save or discard the YAML editor draft before Run".into()); }
         if self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
@@ -745,6 +768,9 @@ impl View {
             ProjectDecision::Discard => {
                 self.project.revert();
                 if let Some(action) = self.project_switch.take() { self.perform_project_action(action, ctx); }
+            }
+            ProjectDecision::Save if self.project.path().is_some_and(|path| self.editor.dirty_file(path)) => {
+                self.project_switch_error = "Save or discard the YAML editor draft first; Cancel returns to the editor".into();
             }
             ProjectDecision::Save => match self.project.save(ctx) {
                 Ok(()) => self.project_switch_saving = true,
@@ -822,7 +848,7 @@ impl View {
     }
 
     fn create_project(&mut self, ctx: &egui::Context) {
-        if self.editor.path().is_empty() {
+        if self.editor.path().is_empty() || !self.editor.is_model() {
             self.dock.record("Create project", "Save the Python file before creating a project", true);
         } else {
             self.request_project_action(ProjectAction::Create(PathBuf::from(self.editor.path())), ctx);
@@ -856,6 +882,9 @@ impl View {
             self.workspace_feedback("Explorer scan", result);
         }
         if let Some(result) = self.project.poll() {
+            if result.is_ok() {
+                if let Some((path, source)) = self.project.saved_source() { self.editor.refresh_clean_file(path, source); }
+            }
             if std::mem::take(&mut self.project_switch_saving) {
                 match result {
                     Ok(_) => {
@@ -1104,7 +1133,7 @@ impl View {
                 }
                 if !connect && !disconnect { ui.small(format!("{state:?}…")); }
                 self.draw_project_target(ui,self.can_edit(client));
-                let run = self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty();
+                let run = self.can_edit(client) && state == State::Connected && self.editor.is_model() && !self.editor.text().trim().is_empty();
                 let button = if run {
                     let (fill, ink) = theme::run_colors(self.dark);
                     egui::Button::new(egui::RichText::new("Run").color(ink)).fill(fill)
@@ -1155,8 +1184,18 @@ impl View {
             });
         });
         if self.project.visible {
-            match self.project.draw(root, can_edit) {
-                Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
+            use super::project::PaneAction;
+            let text_dirty = self.project.path().is_some_and(|path| self.editor.dirty_file(path));
+            match self.project.draw(root, can_edit, text_dirty) {
+                Ok(Some(PaneAction::Browse(index))) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
+                Ok(Some(PaneAction::OpenText(path))) => {
+                    if let Some(path) = path.to_str() { self.open_user_path(false, path, &ctx); }
+                    else { self.dock.record("Open proj.yml", "Non-UTF-8 path", true); }
+                }
+                Ok(Some(PaneAction::SelectTarget(index))) => match self.project.saved_target_source(index) {
+                    Ok(source) => self.request_project_action(ProjectAction::Target(source), &ctx),
+                    Err(error) => self.dock.record("Project target", &error, true),
+                },
                 Ok(None) => {},
                 Err(error) => self.dock.record("Project settings", &error, true),
             }
@@ -1299,7 +1338,7 @@ impl View {
             egui::Window::new(if save { "Save model as" } else { "Open model" })
                 .id(egui::Id::new("model-path-dialog")).open(&mut open).collapsible(false)
                 .show(&ctx, |ui| {
-                    ui.label(if save { "Enter the full Python filename" } else { "Enter a Python filename or proj.yml" });
+                    ui.label(if save { "Enter the full filename" } else { "Enter a Python or YAML filename" });
                     ui.text_edit_singleline(&mut path);
                     accepted = ui.add_enabled(!self.close_prompt && !client.pending() && !path.trim().is_empty(),
                         egui::Button::new(if save { "Save" } else { "Open" })).clicked();
@@ -1683,13 +1722,19 @@ mod source_project_association_tests {
         assert_eq!(std::fs::read_to_string(single.join("proj.yml")).unwrap(), single_yaml);
         assert_eq!(std::fs::read_to_string(multi.join("proj.yml")).unwrap(), multi_yaml);
 
-        // A direct descriptor open follows the project action, not the editor.
+        // A direct descriptor open is text only; explicit Open Project activates it.
         let mut fresh = View::default();
-        fresh.open_user_path(false, single.join("proj.yml").to_str().unwrap(), &ctx);
+        let descriptor = single.join("proj.yml");
+        fresh.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        assert_eq!(fresh.editor.identity(), Some(descriptor.as_path()));
+        assert_eq!(fresh.editor.text(), single_yaml);
+        assert!(fresh.project.path().is_none());
+        assert!(fresh.project_run_ready().is_err());
+        fresh.workspace_path(WorkspaceDialog::Project, descriptor.clone(), &ctx);
         settle(&mut fresh, &ctx);
         assert_eq!(fresh.editor.identity(), Some(model.as_path()));
-        assert_eq!(fresh.editor.tab_count(), 1);
-        assert_eq!(fresh.project.path(), Some(single.join("proj.yml").as_path()));
+        assert_eq!(fresh.editor.tab_count(), 2);
+        assert_eq!(fresh.project.path(), Some(descriptor.as_path()));
         assert!(!fresh.project.dirty());
     }
 
@@ -1860,5 +1905,114 @@ mod project_switch_tests {
         assert_eq!(view.project.selected_target(), 1);
         assert_eq!(view.editor.identity(), Some(root.join("second.py").as_path()));
         assert!(!view.project.dirty());
+    }
+}
+
+#[cfg(test)]
+mod yaml_editor_tests {
+    use super::*;
+    use super::super::recent::{Item, Kind};
+    use std::fs;
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.project.busy() || view.explorer.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn yaml_open_save_and_project_activation_are_separate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let descriptor = root.join("proj.yml");
+        let model = root.join("model.py");
+        let other = root.join("model.yml");
+        let original = "# comment\nschema: 1\nentry: model.py\n";
+        fs::write(&descriptor, original).unwrap();
+        fs::write(&model, "# model").unwrap();
+        fs::write(&other, "title: Bracket\n").unwrap();
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.explorer_action(ExplorerAction::OpenSource(descriptor.clone()), &ctx);
+        assert!(view.project.path().is_none());
+        assert_eq!(view.editor.identity(), Some(descriptor.as_path()));
+        assert!(!view.editor.is_model());
+        assert!(view.editor.capture_run().is_err());
+        assert!(view.project_run_ready().is_err());
+        view.explorer_action(ExplorerAction::OpenSource(other.clone()), &ctx);
+        assert_eq!(view.editor.text(), "title: Bracket\n");
+        view.editor.set_text("title: New name\n".into());
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&other).unwrap(), "title: New name\n");
+        assert!(!view.editor.dirty());
+        view.recent_open(Item { kind: Kind::File, path: descriptor.clone() }, &ctx);
+        assert_eq!(view.editor.text(), original);
+        assert!(view.project.path().is_none());
+        view.explorer_action(ExplorerAction::OpenProject(descriptor.clone()), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(descriptor.as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(view.editor.is_model());
+        view.editor.set_text("# unsaved model".into());
+
+        // Valid raw YAML reloads the graphical settings without switching tabs.
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        let edited = "# keep this comment\nschema: 1\nentry: model.py\nimport_paths: ['.']\n";
+        view.editor.set_text(edited.into());
+        assert!(view.editor.dirty_file(&descriptor));
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert!(view.project_run_ready().unwrap_err().contains("YAML editor draft"));
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), edited);
+        assert_eq!(view.project.saved_source().unwrap().1, edited);
+        assert!(!view.editor.dirty());
+        assert!(!view.project.dirty());
+        assert_eq!(view.editor.identity(), Some(descriptor.as_path()));
+
+        // An invalid descriptor can be repaired in the same editor.
+        view.editor.set_text("schema: 999\n".into());
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), "schema: 999\n");
+        assert!(view.project.target_path(0).is_err());
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert!(view.project_run_ready().is_err());
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        view.editor.set_text(original.into());
+        view.save(&ctx);
+        assert_eq!(view.project.saved_source().unwrap().1, original);
+        assert!(view.project.target_path(0).is_ok());
+
+        // Two editors may keep their drafts, but cannot overwrite each other.
+        view.project.set_folder(None, &root).unwrap();
+        view.editor.set_text(format!("{original}# raw draft\n"));
+        view.save(&ctx);
+        assert!(view.editor.dirty());
+        assert!(view.project.dirty());
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), original);
+        view.workspace_path(WorkspaceDialog::Project, descriptor.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        assert!(view.project_switch_pending());
+        assert!(view.project_switch_error.contains("YAML editor draft"));
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        view.editor.discard();
+        view.project.save(&ctx).unwrap();
+        settle(&mut view, &ctx);
+        assert_eq!(view.editor.text(), fs::read_to_string(&descriptor).unwrap());
+        assert!(!view.editor.dirty());
+        assert!(view.editor.contains_dirty_source("# unsaved model"));
+
+        // An external writer must not be overwritten by a stale YAML tab.
+        view.editor.set_text("# stale draft\n".into());
+        fs::write(&descriptor, original).unwrap();
+        view.save(&ctx);
+        assert!(view.editor.notice.contains("changed on disk"));
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), original);
+        assert!(view.editor.dirty());
     }
 }

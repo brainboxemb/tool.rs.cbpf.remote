@@ -199,6 +199,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I104 | [Independent GUI verification ownership](0104-gui-ci-ownership.md) |
 
+| I105 | [YAML editor and project activation](0105-yaml-editor.md) |
+
 | I095 | [Bracket desktop regression](0095-bracket-desktop-regression.md) |
 
 ## Evidence

@@ -320,8 +320,21 @@ impl Smoke {
                                 || view.project.dirty() || view.project.visible {
                                 return Err("Ordinary source open did not associate a clean project without showing settings".into());
                             }
-                            view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
-                            self.phase = 3;
+                            view.explorer_action(ExplorerAction::OpenSource(root.join("proj.yml")), ctx);
+                            if view.editor.identity()!=Some(root.join("proj.yml").as_path())
+                                || view.editor.is_model() || view.editor.capture_run().is_ok() {
+                                return Err("Opening proj.yml did not produce a non-model editor tab".into());
+                            }
+                            if view.project.path()!=Some(root.join("proj.yml").as_path()) || view.project.busy() {
+                                return Err("Opening YAML unexpectedly switched projects".into());
+                            }
+                            self.phase = 20;
+                        }
+                        20 => {
+                            if self.capture.take(ctx,"yaml-editor-light")? {
+                                view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
+                                self.phase = 3;
+                            }
                         }
                         3 if !view.project.busy() && !view.explorer.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
                             if view.project.visible || view.project.dirty() || view.editor.identity()!=Some(root.join("model.py").as_path()) {
@@ -390,7 +403,7 @@ impl Smoke {
                                 return Err("Project Run was not refused for configured import paths".into());
                             }
                             view.explorer_action(ExplorerAction::OpenSource(root.join("helpers/helper.py")), ctx);
-                            if view.editor.tab_count() != 3 || !view.editor.contains_dirty_source("# unsaved first tab")
+                            if view.editor.tab_count() != 4 || !view.editor.contains_dirty_source("# unsaved first tab")
                                 || !view.editor.contains_dirty_source("# unsaved model edit") {
                                 return Err("Explorer lost an independent dirty source".into());
                             }
@@ -420,7 +433,7 @@ impl Smoke {
                             let workspace=view.recent.workspace();
                             let files=view.recent.files();
                             if workspace!=[Item{kind:Kind::Project,path:root.join("proj.yml")},Item{kind:Kind::Folder,path:root.clone()}]
-                                ||files!=[Item{kind:Kind::File,path:root.join("helpers/helper.py")},Item{kind:Kind::File,path:root.join("model.py")}]
+                                ||files!=[Item{kind:Kind::File,path:root.join("helpers/helper.py")},Item{kind:Kind::File,path:root.join("model.py")},Item{kind:Kind::File,path:root.join("proj.yml")}]
                                 {return Err("Recent history order differs from successful opens".into());}
                             view.recent_open(files[1].clone(),ctx);
                             if view.editor.text()!="# unsaved model edit"{return Err("Recent file lost unsaved source".into());}
@@ -438,7 +451,7 @@ impl Smoke {
                         10 if !view.project.busy()&&!view.explorer.busy()=>{
                             use super::recent::{Recent,Kind};
                             if view.recent.workspace().first().map(|item|item.kind)!=Some(Kind::Project)
-                                ||view.editor.text()!="# unsaved model edit"||view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
+                                ||view.editor.text()!="# unsaved model edit"||view.editor.tab_count()!=4||view.editor.dirty_count()!=2{
                                 return Err("Recent project did not preserve the editor".into());
                             }
                             let (reopened,warning)=Recent::at(root.join("recent-smoke.json"));
@@ -452,7 +465,7 @@ impl Smoke {
                                 ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                                 return Err("Recent clear or no-CAD verification failed".into());
                             }
-                            if view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
+                            if view.editor.tab_count()!=4||view.editor.dirty_count()!=2{
                                 return Err("Schema 1 project changed editor tabs".into());
                             }
                             view.workspace_path(WorkspaceDialog::Project,root.join("named/proj.yml"),ctx);
@@ -492,13 +505,13 @@ impl Smoke {
                                 ||!view.editor.contains_dirty_source("# unsaved named helper")
                                 ||!view.editor.contains_dirty_source("# unsaved first tab")
                                 ||!view.editor.contains_dirty_source("# unsaved model edit")
-                                ||view.editor.tab_count()!=6||view.editor.dirty_count()!=4
+                                ||view.editor.tab_count()!=7||view.editor.dirty_count()!=4
                                 ||client.pending()||client.state()!=State::Disconnected
                                 ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                                 return Err("Named target selection lost source or issued CAD traffic".into());
                             }
                             view.recent.clear()?;
-                            println!("{}", json!({"source_tabs":3,
+                            println!("{}", json!({"source_tabs":4,"yaml_editor_verified":true,
                                 "dirty_tabs":2,"project_saved":true,
                                 "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true,
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
