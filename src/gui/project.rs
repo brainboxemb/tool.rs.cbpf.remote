@@ -238,9 +238,10 @@ mod tests {
                 crate::gui::theme::apply(&ctx, dark);
                 pane.visible = true;
                 for _ in 0..3 {
-                    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                         assert!(pane.draw(ui, true).unwrap().is_none());
                     });
+                    output.textures_delta.clear(); // Headless layout test; no renderer.
                     assert!(!pane.dirty());
                 }
             }
