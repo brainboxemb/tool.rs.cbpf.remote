@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/190-i059b-cancellation-s139
+branch: issue/229-i085-prepared-image
 modules: all
-tasks: [wasm]
-platforms: [linux, windows]
+tasks: [build, test]
+platforms: [linux]
