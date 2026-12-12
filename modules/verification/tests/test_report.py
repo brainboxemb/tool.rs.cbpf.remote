@@ -183,9 +183,11 @@ class ReportTests(unittest.TestCase):
                 "parameters":{"available":True,"rows":[]},"diagnostic":""}}
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
-            project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
+            project = {"source_tabs":4,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
                        **dict.fromkeys(("recent_order_verified","recent_reopen_verified","recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified"),True)}
-            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(named_source_tabs=7,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(dict.fromkeys(("project_panel_switch_verified", "automatic_source_association_verified",
+                "project_switch_decisions_verified", "yaml_editor_verified", "existing_tab_association_verified"), True))
             write("project-check.json", project)
             mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
                 "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
@@ -206,7 +208,27 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 47)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 48)
+            for key, old, ids in (("source_tabs", 3, ("UI-005", "UI-019")), ("named_source_tabs", 6, ("UI-020",))):
+                current = project[key]
+                project[key] = old
+                write("project-check.json", project)
+                failed = {row["id"] for row in generate(root, {}, tasks)["cases"] if row["status"] == "FAIL"}
+                self.assertTrue(set(ids) <= failed)
+                project[key] = current
+            for key in ("project_panel_switch_verified", "automatic_source_association_verified",
+                        "project_switch_decisions_verified", "yaml_editor_verified", "existing_tab_association_verified"):
+                for invalid in (False, None):
+                    if invalid is None:
+                        project.pop(key)
+                    else:
+                        project[key] = invalid
+                    write("project-check.json", project)
+                    result = generate(root, {}, tasks)
+                    self.assertFalse(result["automated_acceptance"])
+                    self.assertEqual(next(row["status"] for row in result["cases"] if row["id"] == "UI-021"), "FAIL")
+                project[key] = True
+            write("project-check.json", project)
             project["named_files_unchanged"] = False
             write("project-check.json", project)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-020"), "FAIL")
