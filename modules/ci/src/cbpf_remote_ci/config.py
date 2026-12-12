@@ -11,12 +11,32 @@ TASK_ORDER = ("build", "test", "transport", "execution", "cbpf-source", "gui", "
 APP_DEPENDENT_TASKS = {"test", "gui", "control", "performance"}
 LOCAL_DEFAULT = ("build", "test", "transport")
 TRACKS = ("standard", "secure-engine")
+MANUAL_SCOPES = (*TRACKS, "all", "performance")
 
 
 def track_tasks(tasks, track):
     if track not in TRACKS:
         raise ValueError("Invalid build track")
     return [task for task in tasks if (task == "wasm") == (track == "secure-engine")]
+
+
+def complete_tracks(tasks, affected):
+    """Expand only affected tracks; benchmarks are never implicit."""
+    complete = {task for track in TRACKS if track_tasks(affected, track)
+                for task in track_tasks(tasks, track) if task != "performance"}
+    if "performance" in affected:
+        complete.add("performance")
+    return complete
+
+
+def manual_tasks(tasks, scope):
+    if scope not in MANUAL_SCOPES:
+        raise ValueError("Invalid manual CI scope")
+    if scope == "all":
+        return set(tasks) - {"performance"}
+    if scope == "performance":
+        return set(track_tasks(tasks, "standard"))
+    return set(track_tasks(tasks, scope)) - {"performance"}
 
 
 def validate_list(chosen, allowed, label, *, allow_empty=False):
@@ -135,7 +155,7 @@ def product_scope(path):
                 tasks.add("cbpf-source")
             return tasks, both or actual_source
         tasks.update(("build", "test", "cbpf-source"))
-        if path.endswith(("/src/lib.rs", "/Cargo.toml")):
+        if path.endswith(("/src/lib.rs", "/Cargo.toml", "/src/strict_json.rs", "/src/model_validation.rs")):
             tasks.add("wasm")
         if path.startswith(tuple(f"crates/model-execution/src/{part}/"
                                  for part in ("embedded", "callback", "model", "process", "python"))):
@@ -202,21 +222,30 @@ def required_scope(config, paths):
 
 
 def resolve(root, config, branch="", target="", *, hosted=False, event="",
-            paths=None, explicit=None, full=False):
+            paths=None, explicit=None, full=False, manual_scope=None):
     tasks = config["tasks"]
-    chosen, selection_reason = branch_selection(root, config, branch)
+    manual = hosted and event == "workflow_dispatch"
+    if manual_scope is not None and not manual:
+        raise ValueError("Manual scope is valid only for workflow_dispatch")
+    chosen, selection_reason = ((None, "explicit manual scope; build.yml ignored") if manual
+                                else branch_selection(root, config, branch))
     if hosted:
         if explicit is not None or full:
             raise ValueError("Local task override is not CI acceptance evidence")
-        required, platforms, module_tests, reason = required_scope(config, paths)
-        if event == "workflow_dispatch" or target == config["branches"]["stable"]:
-            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "full or stable promotion"
-        elif branch == config["branches"]["stable"] and (required or paths is None):
-            required, platforms, module_tests, reason = set(tasks), set(config["platforms"]), True, "stable product push"
-        if chosen is not None:
-            required.update(chosen["tasks"])
-            platforms.update(chosen["platforms"])
-            module_tests |= bool(chosen["tasks"])
+        if manual:
+            required = manual_tasks(tasks, manual_scope)
+            platforms, module_tests, reason = set(config["platforms"]), True, f"manual {manual_scope}"
+        else:
+            required, platforms, module_tests, reason = required_scope(config, paths)
+            if chosen is not None:
+                required.update(chosen["tasks"])
+                platforms.update(chosen["platforms"])
+                module_tests |= bool(chosen["tasks"])
+            stable = target == config["branches"]["stable"] or (
+                branch == config["branches"]["stable"] and event == "push")
+            if stable and required:
+                required = complete_tracks(tasks, required)
+                platforms, module_tests, reason = set(config["platforms"]), True, "stable affected tracks"
     else:
         reason = "local development"
         if full:
@@ -241,6 +270,7 @@ def resolve(root, config, branch="", target="", *, hosted=False, event="",
         "tasks": selected,
         "platforms": [p for p in config["platforms"] if p in platforms],
         "module_tests": module_tests,
+        "manual_scope": manual_scope,
         "reason": reason + "; " + selection_reason,
     }
 
