@@ -773,7 +773,6 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                             raise ValueError("WASM engine test must not use a Remote executable")
                         check_wasm_models(cbpf_source, port, token, token_file, original, before, original_geometry)
                         check_scope(port, token, root / "scope")
-                    check_bracket(port, token, binary, token_file, app_env, root)
                         return
                     if binary is None:
                         raise ValueError("Standard product test requires its executable")
@@ -845,6 +844,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                                         original, before, app_env, root, parameter_model=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
+                    check_bracket(port, token, binary, token_file, app_env, root)
                 finally:
                     if host.poll() is None:
                         host.terminate()
