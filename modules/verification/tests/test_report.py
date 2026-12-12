@@ -134,19 +134,43 @@ class ReportTests(unittest.TestCase):
             project_flange["design"]["project_import_fingerprint"] = digest
             project_flange["project_descriptor_unchanged"] = True
             write("project-flange-models.json", {"bolted_flange": project_flange})
-            parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
+            parameter_gui = model(56980, [-37,-38.5,-5],[37,38.5,5])
             parameter_gui.update(native_calls=6,parameter_observation_verified=True,
                 parameter_draft_verified=True,parameter_rows_rendered=5,parameter_themes_rendered=3)
             parameter_gui["parameter_apply_verified"] = True
             parameter_gui["parameter_documents"] = [dict(model(volume,[0,0,0],[1,1,1]),document_id=str(index))
                 for index,volume in enumerate((56980,70520,68000))]
+            apply_doc = parameter_gui["parameter_documents"][-1]
+            apply_doc["parameter_observation"] = {"document_id":apply_doc["document_id"],"revision":3,"table":{"parameters":[
+                {"name":name,"value":value,"source":"user"} for name,value in
+                (("width_mm",90),("wall_mm",5),("inner_mm",80),("height_mm",10),("scale_ratio",2))]}}
             parameter_gui["run_history_verified"] = True
             parameter_gui["run_history_documents"] = copy.deepcopy(parameter_gui["parameter_documents"])
+            rerun_observation = {"document_id":"rerun","revision":4,"table":{"parameters":[
+                {"name":name,"value":value,"source":"user"} for name,value in
+                (("width_mm",80),("wall_mm",3),("inner_mm",74),("height_mm",10),("scale_ratio",2))]}}
+            rerun = dict(model(56980,[-37,-38.5,-5],[37,38.5,5]),document_id="rerun",
+                         applied_parameters=None,parameter_observation=rerun_observation)
+            parameter_gui.update(document_id="rerun",parameter_observation=rerun_observation,
+                                 rerun_document=rerun,rerun_verified=True,rerun_history_verified=True,
+                                 background_source_preserved=True)
+            parameter_gui["communication"] = [{"action_id":i,"action":action,"request_id":i,"operation":"inspect.measure","status":"Success","duration_ms":1}
+                for i,action in enumerate(("Connect","Run","Apply","Apply","Run"),1)]
+            def mcp_read(doc, rows):
+                return {"parameters":doc["parameter_observation"],
+                        "run_result":{"document_id":doc["document_id"],"measurement":doc["independent_measurement"],
+                                      "parameters_available":True,"native_calls":6,"duration_ms":1},
+                        "communication":{"omitted":0,"exchanges":rows},
+                        **dict.fromkeys(("ungranted_refused","no_cad_traffic","source_unchanged",
+                                        "workbench_observation_verified","listener_disabled"),True)}
+            observations = [mcp_read(apply_doc,parameter_gui["communication"][:-1]),
+                            mcp_read(rerun,parameter_gui["communication"])]
+            parameter_gui.update(mcp_observations=observations,mcp_observations_verified=True)
             write("gui-parameter-check.json", parameter_gui)
             project_apply = copy.deepcopy(parameter_gui)
             project_apply.update(project_snapshot_verified=True, project_helper_files_unchanged=True, background_source_preserved=True)
             project_apply["design"]["project_import_fingerprint"] = digest
-            for doc in project_apply["parameter_documents"]:
+            for doc in [*project_apply["parameter_documents"],project_apply["rerun_document"]]:
                 doc["project_import_fingerprint"] = digest
             write("gui-project-parameter-check.json", project_apply)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
@@ -197,7 +221,17 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 47)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 49)
+            observations[0]["run_result"]["document_id"] = "wrong"
+            write("gui-parameter-check.json", parameter_gui)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "MCP-002"), "FAIL")
+            observations[0]["run_result"]["document_id"] = apply_doc["document_id"]
+            write("gui-parameter-check.json", parameter_gui)
+            rerun["document_id"] = "0"
+            write("gui-parameter-check.json", parameter_gui)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-018"), "FAIL")
+            rerun["document_id"] = "rerun"
+            write("gui-parameter-check.json", parameter_gui)
             mcp["listener_disabled"] = False
             write("mcp-connection-check.json", mcp)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "MCP-001"), "FAIL")

@@ -24,3 +24,6 @@ This does not make the native interpreter a sandbox or extend MCP/Assistant exec
 ## Status
 
 Candidate implementation. The exact Standard admission policy and real product acceptance remain open. No release.
+
+### Reconciliation with I078/I079
+Reuse the expanded ordinary GUI fixture for the project as well. Independently verify the fourth document (new Run uses original source defaults), unchanged project fingerprint across all four documents and both read-only MCP observations. Retain all preceding Apply, source/helper and CAD preservation checks. No change to source admission or execution authority.

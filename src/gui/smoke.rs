@@ -57,6 +57,7 @@ pub(super) struct Smoke {
     history_documents: Vec<serde_json::Value>,
     capture:super::smoke_capture::Capture,
     mcp:super::smoke_mcp::Fixture,
+    mcp_observations:Vec<serde_json::Value>,
 }
 
 impl Smoke {
@@ -112,7 +113,7 @@ impl Smoke {
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
             external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
-            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default() }))
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -132,7 +133,7 @@ impl Smoke {
             return;
         }
         match self.kind {
-            Kind::Mcp => match self.mcp.advance(view,client,ctx){
+            Kind::Mcp => match self.mcp.advance(view,client,ctx,false){
                 Ok(Some(observed))=>{
                     println!("{}",observed);
                     self.completed.set(true);
@@ -412,7 +413,22 @@ impl Smoke {
                     }
                     6 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
                         self.parameter_documents.push(parameter_document(view.model_result.as_ref().unwrap()));
-                        self.phase = 7;
+                        self.phase = 15;
+                    }
+                    15 if self.parameter_model => {
+                        match self.mcp.advance(view,client,ctx,true){
+                            Ok(Some(observed))=>{
+                                self.mcp_observations.push(observed);
+                                self.mcp=Default::default();
+                                self.phase=7;
+                            }
+                            Ok(None)=>{},
+                            Err(error)=>{
+                                eprintln!("MCP Apply observation: {error}");
+                                view.local_mcp.stop();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
                     }
                     7 if self.parameter_model && !client.pending() => {
                         let tab = view.editor.active_id();
@@ -462,9 +478,39 @@ impl Smoke {
                         if self.history_trace != Some(trace_signature(&trace)) || client.pending()
                             || view.model_result.as_ref().map(|r| parameter_document(r)).as_ref() != self.parameter_documents.last()
                             || view.parameter_draft.dirty() { return; }
-                        self.phase = 12;
+                        if view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({})).is_ok() { self.phase = 12; }
                     }
-                    2 | 12 if client.state() == State::Connected && view.model_result.is_some()
+                    12 if self.parameter_model && !client.pending() && client.state() == State::Connected && view.model_result.is_some() => {
+                        let result = view.model_result.as_ref().unwrap();
+                        if result.applied_parameters.is_some() { return; }
+                        let rerun = parameter_document(result);
+                        let mut expected = self.history_documents.clone();
+                        if expected.iter().any(|doc| doc["document_id"] == rerun["document_id"]) { return; }
+                        expected.push(rerun);
+                        let mut records = view.history.records(self.history_tab);
+                        let Some(latest) = records.next() else { return; };
+                        if latest.kind != super::history::Kind::Run || !view.editor.matches_run(&latest.source) { return; }
+                        let actual: Vec<_> = view.history.records(self.history_tab).map(|record| record.result().map(parameter_document)).collect();
+                        if actual.len() != 4 || actual.iter().any(Option::is_none)
+                            || actual.into_iter().rev().flatten().collect::<Vec<_>>() != expected { return; }
+                        view.dock.select(Tab::Parameters);
+                        self.phase = 13;
+                    }
+                    13 if self.parameter_model && view.parameter_rows_rendered == 5 && !client.pending() => {
+                        match self.mcp.advance(view,client,ctx,true){
+                            Ok(Some(observed))=>{
+                                self.mcp_observations.push(observed);
+                                self.phase=14;
+                            }
+                            Ok(None)=>{},
+                            Err(error)=>{
+                                eprintln!("MCP Run observation: {error}");
+                                view.local_mcp.stop();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
+                    }
+                    2 | 14 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
                         let result = view.model_result.as_ref().unwrap();
                         let Some(trace) = client.trace().snapshot() else { return; };
@@ -484,10 +530,13 @@ impl Smoke {
                                 "measurement": result.measurement,
                                 "native_calls": result.native_calls,
                                 "parameter_observation": result.parameters.as_ref().ok().map(|snapshot| snapshot.observation()),
-                                "parameter_draft_verified": self.parameter_model && self.phase == 12 && !view.parameter_draft.dirty(),
+                                "parameter_draft_verified": self.parameter_model && self.phase == 14 && !view.parameter_draft.dirty(),
                                 "parameter_documents": self.parameter_documents,
-                                "run_history_verified": self.parameter_model && self.phase == 12,
+                                "run_history_verified": self.parameter_model && self.phase == 14,
                                 "run_history_documents": self.history_documents,
+                                "rerun_history_verified": self.parameter_model && self.phase == 14,
+                                "rerun_document": self.parameter_model.then(|| parameter_document(result)),
+                                "mcp_observations":self.mcp_observations,
                                 "parameter_rows_rendered": view.parameter_rows_rendered,
                                 "parameter_themes_rendered": view.rendered_themes,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,

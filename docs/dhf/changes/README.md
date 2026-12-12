@@ -155,6 +155,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I077 | [Update CBPF to S139](0077-cbpf-s139.md) |
 
+| I078 | [Run again after repeated Apply](0078-run-again.md) |
+
+| I079 | [Read Run and Apply observations through MCP](0079-mcp-run-observation.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -78,12 +78,16 @@ def observed_summary(identifier, observed):
 def requirement(identifier):
     if identifier == "MCP-001":
         return "I075"
+    if identifier == "MCP-002":
+        return "I079"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-018":
+        return "I078"
     if identifier == "UI-017":
         return "I041"
     if identifier == "UI-016":
@@ -230,18 +234,19 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "project-model-check.json", "control")
 
     project_apply = read("gui-project-parameter-check.json")
-    project_documents = project_apply.get("parameter_documents", [])
+    project_documents = [*project_apply.get("parameter_documents", []),project_apply.get("rerun_document") or {}]
     project_fingerprints = [doc.get("project_import_fingerprint", "") for doc in project_documents]
-    case("CAD-015", "Actual project GUI Run and two parameter Applies; distinct documents, independently measured 56980/70520/68000 mm³, identical project snapshot and unchanged source/helper files.",
-         project_apply, geometry_matches(project_apply, 68000, [-40,-42.5,-5], [40,42.5,5], .001, .001, calls=6)
+    case("CAD-015", "Actual project GUI Run, two parameter Applies and a new Run; four distinct documents, independently measured 56980/70520/68000/56980 mm³, identical project snapshot, read-only MCP observations and unchanged source/helper files.",
+         project_apply, geometry_matches(project_apply, 56980, [-37,-38.5,-5], [37,38.5,5], .001, .001, calls=6)
          and all(project_apply.get(k) is True for k in ("project_snapshot_verified","project_helper_files_unchanged",
              "parameter_apply_verified","parameter_observation_verified","run_history_verified",
+             "rerun_verified","rerun_history_verified","mcp_observations_verified",
              "previous_documents_preserved","source_file_unchanged","new_tab_active","background_source_preserved"))
-         and len(project_documents) == 3 and len({doc.get("document_id") for doc in project_documents}) == 3
+         and len(project_documents) == 4 and len({doc.get("document_id") for doc in project_documents}) == 4
          and all(len(bodies) == 1 and isinstance(bodies[0].get("volume_mm3"), (int, float))
                  and abs(bodies[0]["volume_mm3"] - volume) <= .001
                  for bodies, volume in zip((doc.get("independent_measurement", {}).get("bodies", [])
-                                           for doc in project_documents), (56980,70520,68000), strict=True))
+                                           for doc in project_documents), (56980,70520,68000,56980), strict=True))
          and len(set(project_fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", project_fingerprints[0]) is not None
          and project_fingerprints[0] == project_apply.get("design", {}).get("project_import_fingerprint"),
          "gui-project-parameter-check.json", "control")
@@ -362,7 +367,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and parameter_gui.get("parameter_draft_verified") is True
          and parameter_gui.get("parameter_rows_rendered") == 5 and parameter_gui.get("parameter_themes_rendered") == 3
          and all(parameter_gui.get(k) is True for k in ("source_file_unchanged","previous_documents_preserved","new_tab_active"))
-         and geometry_matches(parameter_gui,68000,[-40,-42.5,-5],[40,42.5,5],.001,.001,calls=6)
+         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
          and all(models.get(name,{}).get("parameter_observation_verified") is True for name in ("parameter_box","flex_bench_dog")),
          "gui-parameter-check.json / representative-models.json", "control")
     parameter_docs = parameter_gui.get("parameter_documents", [])
@@ -385,6 +390,45 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                  for history, doc in zip(history_docs, parameter_docs))
          and parameter_gui.get("previous_documents_preserved") is True
          and parameter_gui.get("source_file_unchanged") is True,
+         "gui-parameter-check.json", "control")
+    rerun = parameter_gui.get("rerun_document") or {}
+    rerun_rows = (rerun.get("parameter_observation") or {}).get("table", {}).get("parameters", [])
+    case("UI-018", "Run again after two Applies uses the restored unsaved source, not Apply overrides; a fourth independently verified CAD document, all earlier history and geometry preserved.",
+         parameter_gui, parameter_gui.get("rerun_verified") is True
+         and parameter_gui.get("rerun_history_verified") is True
+         and len(parameter_docs) == 3 and bool(rerun.get("document_id"))
+         and rerun.get("document_id") == parameter_gui.get("document_id")
+         and rerun.get("document_id") not in {doc.get("document_id") for doc in parameter_docs}
+         and rerun.get("applied_parameters", "missing") is None
+         and rerun.get("measurement") == rerun.get("independent_measurement") == parameter_gui.get("independent_measurement")
+         and rerun.get("parameter_observation") == parameter_gui.get("parameter_observation")
+         and {row.get("name"):row.get("value") for row in rerun_rows if row.get("source") == "user"} ==
+             {"width_mm":80,"wall_mm":3,"inner_mm":74,"height_mm":10,"scale_ratio":2}
+         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
+         and all(parameter_gui.get(k) is True for k in ("previous_documents_preserved","source_file_unchanged","background_source_preserved")),
+         "gui-parameter-check.json", "control")
+    observations = parameter_gui.get("mcp_observations", [])
+    def mcp_model_matches(observation, doc, action):
+        result = observation.get("run_result", {})
+        trace = observation.get("communication", {})
+        exchanges = trace.get("exchanges", [])
+        rows = parameter_gui.get("communication", [])
+        return (all(observation.get(k) is True for k in ("ungranted_refused","no_cad_traffic",
+                    "source_unchanged","workbench_observation_verified","listener_disabled"))
+                and bool(doc.get("parameter_observation"))
+                and observation.get("parameters") == doc.get("parameter_observation")
+                and bool(doc.get("document_id")) and result.get("document_id") == doc.get("document_id")
+                and bool(doc.get("independent_measurement"))
+                and result.get("measurement") == doc.get("independent_measurement")
+                and result.get("parameters_available") is True and result.get("native_calls") == 6
+                and trace.get("omitted") == 0 and bool(exchanges) and exchanges == rows[:len(exchanges)]
+                and exchanges[-1].get("action") == action)
+    case("MCP-002", "Read the actual second Apply and next Run through local MCP; exact independent parameters and geometry; no extra CAD traffic or new execution authority; revoke both listeners.",
+         parameter_gui, parameter_gui.get("mcp_observations_verified") is True
+         and len(observations) == 2 and len(parameter_docs) == 3
+         and mcp_model_matches(observations[0],parameter_docs[-1],"Apply")
+         and mcp_model_matches(observations[1],rerun,"Run")
+         and observations[1]["communication"]["exchanges"] == parameter_gui.get("communication"),
          "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""

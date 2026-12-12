@@ -201,6 +201,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I077-02](I077-02.md) | S139 and parameter diagnostics merged; actual project and Run again evidence |
 
+| [I075-02](I075-02.md) | MCP, Run again and retained observations; retrospective evidence and integration |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
