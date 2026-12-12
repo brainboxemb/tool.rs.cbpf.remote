@@ -186,6 +186,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I094 | [Window version placement](0094-window-version.md) |
 | I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
 
+| I099 | [Independent stable and release CI scopes](0099-independent-ci.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -31,11 +31,23 @@ def changed_paths(base, head):
         return None
 
 
+def dispatch_scope(event, payload):
+    if event != "workflow_dispatch":
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("inputs"), dict):
+        raise ValueError("Missing workflow_dispatch inputs")
+    scope = payload["inputs"].get("scope")
+    if scope not in ("standard", "secure-engine", "all", "performance"):
+        raise ValueError("Invalid workflow_dispatch scope")
+    return scope
+
+
 def hosted_context(head):
     event = os.getenv("GITHUB_EVENT_NAME", "")
     try:
         payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
         base = event_base(event, payload)
     except (OSError, KeyError, TypeError, ValueError):
-        base = None
-    return event, base, changed_paths(base, head)
+        payload, base = None, None
+    scope = dispatch_scope(event, payload)
+    return event, base, changed_paths(base, head), scope

@@ -97,7 +97,7 @@ def main():
     if not branch:
         branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
     target = os.getenv("GITHUB_BASE_REF", "") if args.ci else ""
-    event, base, paths = hosted_context(head) if args.ci else ("local", None, None)
+    event, base, paths, manual_scope = hosted_context(head) if args.ci else ("local", None, None, None)
     plan = {
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
@@ -109,7 +109,7 @@ def main():
     try:
         config = read_config(Path.cwd())
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
-                           event=event, paths=paths, full=args.full,
+                           event=event, paths=paths, full=args.full, manual_scope=manual_scope,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
         plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
@@ -125,7 +125,7 @@ def main():
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
         "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules",
-        "prepared_image"
+        "prepared_image", "manual_scope"
     )}
     if args.plan:
         runners = matrix(config, resolved)
