@@ -83,7 +83,7 @@ flowchart TD
     G --> H[Evidence and report]
 ```
 
-Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. The WASM guest check uses the separate `wasm` task and its own native runner, never the offline prepared image. Its evidence is separate from application executable and CAD verification. Changes to verification module implementation test the complete product because its checks share the executable and report; tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
+Source impact uses the existing Rust responsibilities rather than a list of individual implementation files. Shared tooling or unknown impact uses the full product scope, without the separate performance benchmark. The WASM guest check uses the separate `wasm` task and its own native runner, never the offline prepared image. Its evidence is separate from application executable and CAD verification. Changes to shared verification implementation test the complete product. The independent GUI verifier selects Standard build, test, GUI and connected control on both platforms; its imports and settings are not used by the secure-engine runner. Stable promotion expands this to full Standard. Tooling test-only changes remain isolated. The I031b change records deliberate widening of the former narrow GUI and CAD production rules.
 
 | Change or event | Required tasks |
 | --- | --- |
