@@ -46,7 +46,6 @@ impl ProjectPane {
         }).map_err(|error| error.to_string())?;
         self.pending = Some(receive);
         self.open_entry = open_entry;
-        self.visible = true;
         Ok(())
     }
 
@@ -99,18 +98,25 @@ impl ProjectPane {
         self.start(false, ctx, move || { project.save_settings(&settings)?; Ok(project) })
     }
 
-    pub(super) fn draw(&mut self, ctx: &egui::Context, enabled: bool) -> Result<Option<Option<usize>>, String> {
+    pub(super) fn draw(&mut self, root: &mut egui::Ui, enabled: bool) -> Result<Option<Option<usize>>, String> {
         if !self.visible { return Ok(None); }
+        let ctx = root.ctx().clone();
         let mut visible = true;
         let mut browse = None;
         let mut save = false;
         let mut revert = false;
         let dirty = self.dirty();
         let busy = self.busy();
-        egui::Window::new("Project Settings").open(&mut visible).default_width(510.0).resizable(true).show(ctx, |ui| {
+        egui::Panel::left("project-settings").resizable(true).default_size(340.0).size_range(230.0..=550.0).show(root, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong("Project");
+                if ui.button("Hide").clicked() { visible = false; }
+            });
+            egui::ScrollArea::vertical().id_salt("project-settings-scroll").show(ui, |ui| {
             if busy { ui.spinner(); }
             if let Some(project) = &self.project {
-                ui.label(project.path.display().to_string());
+                let path = project.path.display().to_string();
+                ui.label(path.strip_prefix(r"\\?\").unwrap_or(&path));
                 ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
                 if let Some(form) = &mut self.form {
                     ui.add_enabled_ui(enabled && !busy, |ui| {
@@ -131,8 +137,8 @@ impl ProjectPane {
                                         ui.horizontal(|ui|{
                                             ui.add(egui::TextEdit::singleline(&mut target.name).desired_width(100.0));
                                             ui.add(egui::TextEdit::singleline(&mut target.entry).desired_width(180.0));
-                                            if ui.add_enabled(index>0,egui::Button::new("↑")).clicked(){swap=Some((index,index-1));}
-                                            if ui.add_enabled(index+1<count,egui::Button::new("↓")).clicked(){swap=Some((index,index+1));}
+                                            if ui.add_enabled(index>0,egui::Button::new("Up")).clicked(){swap=Some((index,index-1));}
+                                            if ui.add_enabled(index+1<count,egui::Button::new("Down")).clicked(){swap=Some((index,index+1));}
                                             if ui.add_enabled(count>1,egui::Button::new("Remove")).clicked(){remove=Some(index);}
                                         });
                                     });
@@ -155,8 +161,8 @@ impl ProjectPane {
                                     ui.horizontal(|ui| {
                                         ui.add(egui::TextEdit::singleline(path).desired_width(210.0));
                                         if ui.button("Browse…").clicked() { browse = Some(Some(index)); }
-                                        if ui.add_enabled(index > 0, egui::Button::new("↑")).clicked() { swap = Some((index, index - 1)); }
-                                        if ui.add_enabled(index + 1 < count, egui::Button::new("↓")).clicked() { swap = Some((index, index + 1)); }
+                                        if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() { swap = Some((index, index - 1)); }
+                                        if ui.add_enabled(index + 1 < count, egui::Button::new("Down")).clicked() { swap = Some((index, index + 1)); }
                                         if ui.button("Remove").clicked() { remove = Some(index); }
                                     });
                                 });
@@ -180,11 +186,12 @@ impl ProjectPane {
                     revert = ui.add_enabled(enabled && !busy && dirty, egui::Button::new("Revert")).clicked();
                     if dirty { ui.label("Unsaved project settings"); }
                 });
-            }
+            } else { ui.label("Open a proj.yml to configure a project."); }
+            });
         });
         self.visible = visible;
         if revert { self.form = self.project.as_ref().map(|project| project.settings.clone()); }
-        if save { self.save(ctx)?; }
+        if save { self.save(&ctx)?; }
         Ok(browse)
     }
 }
