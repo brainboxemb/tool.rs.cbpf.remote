@@ -1,0 +1,71 @@
+{
+  "commands": [
+    {
+      "command": "solid.box",
+      "params": {
+        "length": 5,
+        "width": 6,
+        "height": 7
+      }
+    },
+    {
+      "command": "view.pick",
+      "params": {
+        "rays": [
+          {
+            "origin": [
+              2.5,
+              3,
+              8
+            ],
+            "dir": [
+              0,
+              0,
+              -1
+            ]
+          },
+          {
+            "origin": [
+              -1,
+              3,
+              8
+            ],
+            "dir": [
+              1,
+              0,
+              -1
+            ]
+          },
+          {
+            "origin": [
+              -1,
+              -1,
+              8
+            ],
+            "dir": [
+              1,
+              1,
+              -1
+            ]
+          },
+          {
+            "origin": [
+              -2,
+              3,
+              8
+            ],
+            "dir": [
+              0,
+              0,
+              -1
+            ]
+          }
+        ],
+        "bodies": [
+          "Body1"
+        ],
+        "clouds": false
+      }
+    }
+  ]
+}
