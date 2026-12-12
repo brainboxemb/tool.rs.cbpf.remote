@@ -8,3 +8,6 @@ The view owns one pending project action: explicit open, create, source associat
 
 ## Acceptance
 Owner tests cover clean open, dirty Cancel, Discard, Save, failed external-change save, helper/selected-entry open, exact target identity, and existing source/recent history preservation. Confirm descriptor bytes and that CAD traffic is not triggered. Retain all existing project and editor tests. Verify on Linux and Windows; physical dialog acceptance remains manual. The empty Project pane and sidebar switching are already covered by I101.
+
+## Combined verification
+Reconcile I103's target form without replacing I102's pending action owner. Exercise the real GUI window with a dirty descriptor, capture the decision, then Cancel, Discard and Save through the same owner. Keep the existing source and descriptor byte checks and the no-CAD checks. Update the user guide and plan.

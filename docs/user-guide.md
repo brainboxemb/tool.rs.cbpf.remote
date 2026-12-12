@@ -1,6 +1,6 @@
 # CBPF Remote — User guide
 
-This guide describes the workbench, model execution, parameter editing and session run history through I034. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
+This guide describes the ordinary workbench, model execution, parameter editing, project navigation and session run history. It does not claim that every feature of the previous Remote is available. The [development plan](plan.md) lists the remaining work.
 
 ## 1. Start the workbench
 
@@ -33,7 +33,7 @@ With a connection, select **Run**. Remote uses the selected editor text, includi
 
 ## 3. Explorer
 
-Choose **File > Open Folder…**. On Windows this opens the folder picker; on Linux enter a path in the workbench prompt. The left Explorer lists directories before files. Expand directories and double-click a Python file to open it. Double-click `proj.yml` to open its settings. Use **Refresh** to rescan after external filesystem changes. Use **Hide** or **View > Toggle Explorer** to control visibility.
+Choose **File > Open Folder…**. On Windows this opens the folder picker; on Linux enter a path in the workbench prompt. The left Explorer lists directories before files. Expand directories and double-click a Python file to open it. Double-click `proj.yml` to load the project and open its selected entry, without running it. Use the left Activity Bar to switch between Explorer and Project. Use **Refresh** to rescan after external filesystem changes. Use **Hide** or **View > Toggle Explorer** to control visibility.
 
 Scanning happens outside the GUI frame. It is bounded to 4,096 examined entries and 24 directory levels. Symlinks, directory junctions and common generated directories are excluded. Incomplete scans are indicated; a failed refresh reports a problem and retains the previous inventory.
 
@@ -41,7 +41,7 @@ Use **File > Open Recent** to reopen a previously opened folder, project or Pyth
 
 ## 4. Project settings
 
-Schema 2 supports an ordered list of named targets with shared import paths. Use **Use named targets** in Project Settings to convert a schema 1 descriptor explicitly. Add, rename, reorder and remove targets; save settings explicitly. The **Target** dropdown opens the selected entry while retaining other editor tabs. Target selection does not run or save a model. Named target execution remains blocked until project import and source admission integration is complete.
+The Project icon in the Activity Bar opens the project settings pane, independently of Explorer. A single-entry project shows a Default target without changing its descriptor. Choose **Add target** to add a second named target; edit its name and entry, reorder or remove targets, and save settings explicitly. Removing an added target and returning to the original single Default target restores the original single-entry format. The **Target** dropdown opens the selected entry while retaining other editor tabs. Target selection does not run or save a model. Named target execution remains blocked until project import and source admission integration is complete.
 
 For the catalog HUB75 Frame Coupler, save the following as `models/components/hub75_frame_coupler/cbpf/proj.yml`. The paths correspond to the ten published catalog entries; the shared Python modules are in the descriptor directory.
 
@@ -72,9 +72,9 @@ import_paths:
   - ../../../components/**/cbpf
 ```
 
-Use **File > Open Project…** to open an existing descriptor and its entry source. To create a descriptor, first save the Python source, then choose **File > Create Project…**. An existing descriptor is not overwritten by Create. **View > Project Settings…** opens the descriptor associated with the selected source. Double-clicking a descriptor in Explorer opens its settings without changing the source selection.
+Use **File > Open Project…** to open an existing descriptor and its entry source. To create a descriptor, first save the Python source, then choose **File > Create Project…**. An existing descriptor is not overwritten by Create. **View > Project Settings…** or the Project icon opens the settings pane. Opening a Python file from File, Explorer or Open Recent associates the nearest project within the selected workspace (or the file directory if no workspace applies) and selects an exact matching target. Opening a helper retains the current target in the same project. An ordinary Python file without a descriptor can still be opened independently. No Open action runs a model.
 
-In the settings window, edit Entry, add paths or browse to folders, reorder or remove import paths, then choose **Save** or **Revert**. Save is explicit, checks for an externally changed descriptor, and rewrites changed settings as standard YAML (comments are not preserved when changed). The descriptor does not grant permission to execute imports. For CAD catalog projects with sibling component imports (for example `../../../components/hub75_panel/cbpf`), first use **File > Open Folder…** to select the catalog repository root, then open the model's `proj.yml`. A project file does not automatically widen the selected workspace. The current development version still refuses execution of configured imports and named targets until the remaining execution changes are integrated. Entry must be a relative Python file inside the project; configured import paths are retained for later execution support. Running with unresolved configured import paths is refused, rather than silently ignoring them.
+In the Project pane, edit Entry, add paths or browse to folders, reorder or remove import paths, then choose **Save** or **Revert**. Switching projects or targets with unsaved settings offers **Save**, **Discard** or **Cancel**. Save must succeed before the requested action proceeds. An external-change save failure keeps the draft and decision. Cancel retains the draft and current project; an already-opened Python source remains in its editor tab. Save is explicit, checks for an externally changed descriptor, and rewrites changed settings as standard YAML (comments are not preserved when changed). The descriptor does not grant permission to execute imports. For CAD catalog projects with sibling component imports (for example `../../../components/hub75_panel/cbpf`), first use **File > Open Folder…** to select the catalog repository root, then open the model's `proj.yml`. A project file does not automatically widen the selected workspace. The current development version still refuses execution of configured imports and named targets until the remaining execution changes are integrated. Entry must be a relative Python file inside the project; configured import paths are retained for later execution support. Running with unresolved configured import paths is refused, rather than silently ignoring them.
 
 ## 5. Parameters
 
@@ -106,9 +106,9 @@ Use **View > Problems**, **Output** or **Communication**, or select the diagnost
 
 ## 9. Current limits and verification
 
-- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. This is not qualification of every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports and broader Assistant authoring remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
+- I030r forwards the actual CBPF commands without operation-specific translation or validation in Remote. Representative verified models include parameter_box, sketch_plate, independent_bodies and the standalone FlexBenchDog, alongside earlier regression examples. These tests do not cover every CBPF API. Document/global actions and external file access remain restricted; configuration, drawing and rule-library scope require boundary review. Configured project imports and broader Assistant authoring remain separate milestones. Parameter editing supports independent numeric user inputs; formula or source editing is not implicit.
 - Run trusted local Python only. The interpreter is not a security sandbox.
-- The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming a source revision is qualified.
+- The automated checks exercise the actual window, project descriptor save and refresh, independent editor tabs, clipboard, both palettes, and real SolidCraft geometry. The physical Windows folder/file dialogs and mouse-driven Explorer navigation still need manual acceptance. See the ZIP's TEST-REPORT.html for the exact executable's results rather than assuming every build of a source revision has passed those checks.
 
 ### Retained Run result in Assistant
 

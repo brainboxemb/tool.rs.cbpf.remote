@@ -344,7 +344,42 @@ impl Smoke {
                             }
                             view.project.set_folder(None, &root.join("helpers"))?;
                             if !view.project.dirty() { return Err("Project draft was not changed".into()); }
-                            view.project.save(ctx)?;
+                            view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                            self.phase = 17;
+                        }
+                        17 => {
+                            use super::view::ProjectDecision;
+                            if !view.project_switch_pending() || view.project.busy() || !view.project.dirty() {
+                                return Err("Dirty project did not present a decision".into());
+                            }
+                            if self.capture.take(ctx,"project-switch-light")? {
+                                view.decide_project_switch(ProjectDecision::Cancel, ctx);
+                                if view.project_switch_pending() || !view.project.dirty() {
+                                    return Err("Cancel did not retain the project draft".into());
+                                }
+                                view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                                view.decide_project_switch(ProjectDecision::Discard, ctx);
+                                self.phase = 18;
+                            }
+                        }
+                        18 if !view.project.busy() && !view.explorer.busy() => {
+                            use super::view::ProjectDecision;
+                            if view.project_switch_pending() || view.project.dirty()
+                                || view.editor.text() != "# unsaved model edit"
+                                || std::fs::read_to_string(root.join("proj.yml")).map_err(|e|e.to_string())?
+                                    != "schema: 1\nentry: model.py\n" {
+                                return Err("Discard changed the descriptor or lost the editor".into());
+                            }
+                            view.project.set_folder(None, &root.join("helpers"))?;
+                            view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                            view.decide_project_switch(ProjectDecision::Save, ctx);
+                            self.phase = 19;
+                        }
+                        19 if !view.project.busy() && !view.explorer.busy() => {
+                            if view.project_switch_pending() || view.project.dirty()
+                                || view.editor.text() != "# unsaved model edit" {
+                                return Err("Save did not complete the requested project action".into());
+                            }
                             self.phase = 4;
                         }
                         4 if !view.project.busy() && !view.project.dirty() && !view.explorer.busy() => {
@@ -466,7 +501,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
-                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,
+                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,"project_switch_decisions_verified":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));

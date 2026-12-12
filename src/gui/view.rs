@@ -74,7 +74,7 @@ impl ProjectAction {
 }
 
 #[derive(Clone, Copy)]
-enum ProjectDecision { Save, Discard, Cancel }
+pub(super) enum ProjectDecision { Save, Discard, Cancel }
 
 #[derive(Default)]
 pub(super) struct View {
@@ -735,7 +735,9 @@ impl View {
         if let Err(error) = result { self.dock.record("Project action", &error, true); }
     }
 
-    fn decide_project_switch(&mut self, decision: ProjectDecision, ctx: &egui::Context) {
+    pub(super) fn project_switch_pending(&self) -> bool { self.project_switch.is_some() }
+
+    pub(super) fn decide_project_switch(&mut self, decision: ProjectDecision, ctx: &egui::Context) {
         if self.project_switch.is_none() || self.project.busy() || self.project_switch_saving { return; }
         self.project_switch_error.clear();
         match decision {

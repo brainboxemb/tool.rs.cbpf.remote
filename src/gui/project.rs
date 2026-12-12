@@ -168,15 +168,12 @@ impl ProjectPane {
                 ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
                 if let Some(form) = &mut self.form {
                     ui.add_enabled_ui(enabled && !busy, |ui| {
-                        if form.schema==1{
+                        ui.strong("Targets");
+                        if form.schema==1 {
+                            ui.label("Default");
                             ui.label("Entry");
                             ui.add(egui::TextEdit::singleline(&mut form.entry).desired_width(ui.available_width()));
-                            if ui.button("Use named targets").clicked(){
-                                form.schema=2;
-                                form.targets=vec![crate::project::Target{name:"Default".into(),entry:std::mem::take(&mut form.entry)}];
-                            }
-                        }else{
-                            ui.strong("Targets");
+                        } else {
                             let mut remove=None;
                             let mut swap=None;
                             let count=form.targets.len();
@@ -197,11 +194,11 @@ impl ProjectPane {
                                     });
                                 }
                             });
-                            if let Some(index)=remove{form.targets.remove(index);}
+                            if let Some(index)=remove{remove_target(form,index,project.settings.schema);}
                             else if let Some((a,b))=swap{form.targets.swap(a,b);}
-                            if ui.add_enabled(count<128,egui::Button::new("Add target")).clicked(){
-                                form.targets.push(crate::project::Target{name:String::new(),entry:String::new()});
-                            }
+                        }
+                        if ui.add_enabled(form.targets.len()<128,egui::Button::new("Add target")).clicked(){
+                            add_target(form);
                         }
                         ui.separator();
                         ui.strong("Import paths");
@@ -248,6 +245,27 @@ impl ProjectPane {
         if revert { self.revert(); }
         if save { self.save(&ctx)?; }
         Ok(browse)
+    }
+}
+
+// The descriptor format is a storage detail. Only an explicit second
+// target changes a single-entry draft to the named-target schema.
+fn add_target(form: &mut Settings) {
+    if form.schema == 1 {
+        form.schema = 2;
+        form.targets = vec![crate::project::Target { name: "Default".into(), entry: std::mem::take(&mut form.entry) }];
+    }
+    if form.targets.len() < 128 {
+        form.targets.push(crate::project::Target { name: String::new(), entry: String::new() });
+    }
+}
+
+fn remove_target(form: &mut Settings, index: usize, saved_schema: u32) {
+    if form.schema != 2 || form.targets.len() <= 1 || index >= form.targets.len() { return; }
+    form.targets.remove(index);
+    if saved_schema == 1 && form.targets.len() == 1 && form.targets[0].name == "Default" {
+        form.entry = form.targets.remove(0).entry;
+        form.schema = 1;
     }
 }
 
@@ -300,6 +318,69 @@ mod tests {
             assert!(pane.open(descriptor.clone(), true, &ctx).is_err());
             assert_eq!(std::fs::read_to_string(&descriptor).unwrap(), schema);
         }
+    }
+
+    #[test]
+    fn adding_then_removing_a_target_restores_single_entry_format() {
+        let original = Settings::parse("schema: 1\nentry: model.py\nimport_paths: []\n").unwrap();
+        let mut form = original.clone();
+        add_target(&mut form);
+        assert_eq!(form.schema, 2);
+        assert_eq!(form.targets.len(), 2);
+        assert_eq!(form.targets[0].name, "Default");
+        assert_eq!(form.targets[0].entry, "model.py");
+        assert!(form.entry.is_empty());
+        assert!(form.to_yaml().is_err(), "Blank new target must not save");
+        remove_target(&mut form, 1, original.schema);
+        assert_eq!(form, original);
+
+        form.entry = "edited.py".into();
+        add_target(&mut form);
+        remove_target(&mut form, 1, original.schema);
+        assert_eq!(form.schema, 1);
+        assert_eq!(form.entry, "edited.py");
+        assert!(form.targets.is_empty());
+        assert_eq!(form.import_paths, original.import_paths);
+    }
+
+    #[test]
+    fn named_target_schema_is_retained_when_the_name_is_intentional() {
+        let mut form = Settings::parse("schema: 1\nentry: model.py\n").unwrap();
+        add_target(&mut form);
+        form.targets[0].name = "Bracket".into();
+        remove_target(&mut form, 1, 1);
+        assert_eq!(form.schema, 2);
+        assert_eq!(form.targets[0].name, "Bracket");
+        assert!(form.to_yaml().is_ok());
+
+        let mut saved_named = Settings::parse("schema: 2\ntargets:\n  - {name: Default, entry: model.py}\n  - {name: Other, entry: other.py}\n").unwrap();
+        remove_target(&mut saved_named, 1, 2);
+        assert_eq!(saved_named.schema, 2);
+        assert_eq!(saved_named.targets[0].name, "Default");
+        remove_target(&mut saved_named, 0, 2);
+        assert_eq!(saved_named.targets.len(), 1);
+    }
+
+    #[test]
+    fn intentional_second_target_is_saved_only_after_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let descriptor = dir.path().join("proj.yml");
+        let yaml = "schema: 1\nentry: model.py\nimport_paths: []\n";
+        std::fs::write(&descriptor, yaml).unwrap();
+        std::fs::write(dir.path().join("model.py"), "# first").unwrap();
+        std::fs::write(dir.path().join("other.py"), "# second").unwrap();
+        let mut project = Project::load(&descriptor).unwrap();
+        let mut form = project.settings.clone();
+        add_target(&mut form);
+        assert!(project.save_settings(&form).is_err());
+        assert_eq!(std::fs::read_to_string(&descriptor).unwrap(), yaml);
+        form.targets[1].name = "Other".into();
+        form.targets[1].entry = "other.py".into();
+        project.save_settings(&form).unwrap();
+        let saved = Project::load(&descriptor).unwrap();
+        assert_eq!(saved.settings, form);
+        assert_eq!(saved.target_entry(0).unwrap(), dir.path().join("model.py").canonicalize().unwrap());
+        assert_eq!(saved.target_entry(1).unwrap(), dir.path().join("other.py").canonicalize().unwrap());
     }
 
     #[test]
