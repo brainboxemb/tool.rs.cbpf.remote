@@ -197,6 +197,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I075-01](I075-01.md) | MCP and flange integrated; current desktop and repeated project Apply verification |
 
+| [I077-01](I077-01.md) | SolidCraft 0.61 merged; S139 initial source and API candidate (retrospective) |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
