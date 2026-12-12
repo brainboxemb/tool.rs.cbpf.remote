@@ -1,0 +1,119 @@
+{
+  "catalog_revision": "29b0c24dc9df69b8c6af7ec986594387285cd944",
+  "projects": [
+    {
+      "path": "models/assemblies/simple_mft_assembly/cbpf/proj.yml",
+      "descriptor_blob": "ffac06dc8c49ff4f74aacd8f18106904c893eaf2",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n  - '../../../components/flex_bench_dog/cbpf'\n  - '../../../components/guide_rail/cbpf'\n  - '../../../components/mft_rail_corner_bracket/cbpf'\n  - '../../../components/mft_rail_corner_insert/cbpf'\n  - '../../../components/mounting_rail_m8/cbpf'\n  - '../../../components/simple_mft/cbpf'\n",
+      "ci_path": "models/assemblies/simple_mft_assembly/ci.yml",
+      "ci_blob": "7715bb4b78227886c1519e3eb5c68c2160163bb3",
+      "ci": "schema: 1\nid: simple-mft-assembly\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\ndependencies:\n  - simple-mft\n  - guide-rail\n  - mounting-rail-m8\n  - flex-bench-dog\n  - mft-rail-corner-bracket\n  - mft-rail-corner-insert\n\n# Independent verification consumes these shared, non-modeling inputs.\nwatch:\n  - models/components/simple_mft/verify/model.expected.yml\n  - models/components/simple_mft/verify/historical-worktop.yml\n  - models/components/simple_mft/verify/worktop_geometry.py\n  - models/components/mounting_rail_m8/verify/folded_rail_profile.py\n\n# Components are imported and built within this assembly; no generated artifacts.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [90, 0, 0]\n    yaw: -0.65\n    pitch: 0.55\n    distance: 1250\n    fov: 0\n\nsnapshots:\n  - name: exploded.png\n    exploded_view: Assembly review\n    camera:\n      target: [40, 0, 150]\n      yaw: -0.75\n      pitch: 0.35\n      distance: 2050\n      fov: 0\n\n  - name: support-rails-top.png\n    camera:\n      target: [97.5, 0, 0]\n      yaw: 0\n      pitch: 1.50\n      distance: 1250\n      fov: 0\n  - name: support-rails-right.png\n    camera:\n      target: [500, 0, -5]\n      yaw: 1.5708\n      pitch: 0\n      distance: 720\n      fov: 0\n\n  - name: support-corners-underneath.png\n    camera:\n      target: [-350, 0, -13.5]\n      yaw: -0.75\n      pitch: -0.55\n      distance: 750\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/assemblies/simple_mft_assembly/cbpf",
+        "models/components/flex_bench_dog/cbpf",
+        "models/components/guide_rail/cbpf",
+        "models/components/mft_rail_corner_bracket/cbpf",
+        "models/components/mft_rail_corner_insert/cbpf",
+        "models/components/mounting_rail_m8/cbpf",
+        "models/components/simple_mft/cbpf"
+      ]
+    },
+    {
+      "path": "models/assemblies/wood_leddisplay_v1/cbpf/proj.yml",
+      "descriptor_blob": "0dcb18add577fb3d3b5cb92f7ffcf128acd93230",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\n  - '../../../components/corner_bracket/cbpf'\n  - '../../../components/hub75_panel/cbpf'\ntargets:\n  - name: Basic\n    entry: model.py\n  - name: Detailed\n    entry: detailed.py\n",
+      "ci_path": "models/assemblies/wood_leddisplay_v1/ci.yml",
+      "ci_blob": "cbd77c183ea39835738e959d806c00ee4379985b",
+      "ci": "schema: 1\nid: wood-leddisplay-v1\nbuilder: forge\nvariants:\n  - id: wood-leddisplay-v1\n    source: cbpf/model.py\n  - id: wood-leddisplay-v1-detailed\n    source: cbpf/detailed.py\nprocess: true\ndependencies:\n  - corner-bracket\n  - hub75-panel\n\n# Dependencies import Python source; no generated artifacts are consumed.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [0, 28, 181]\n    yaw: -0.40\n    pitch: 0.25\n    distance: 1020\n    fov: 0\n\nsnapshots:\n  - name: exploded.png\n    exploded_view: Assembly review\n    camera:\n      target: [0, -300, 193]\n      yaw: -1.20\n      pitch: 0.30\n      distance: 2000\n      fov: 0\n  - name: rear-exploded.png\n    exploded_view: Assembly review\n    camera:\n      target: [0, -300, 193]\n      yaw: 1.94\n      pitch: 0.30\n      distance: 2000\n      fov: 0\n",
+      "entries": [
+        "model.py",
+        "detailed.py"
+      ],
+      "imports": [
+        "models/assemblies/wood_leddisplay_v1/cbpf",
+        "models/components/corner_bracket/cbpf",
+        "models/components/hub75_panel/cbpf"
+      ]
+    },
+    {
+      "path": "models/assemblies/wood_leddisplay_v2/cbpf/proj.yml",
+      "descriptor_blob": "0dcb18add577fb3d3b5cb92f7ffcf128acd93230",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\n  - '../../../components/corner_bracket/cbpf'\n  - '../../../components/hub75_panel/cbpf'\ntargets:\n  - name: Basic\n    entry: model.py\n  - name: Detailed\n    entry: detailed.py\n",
+      "ci_path": "models/assemblies/wood_leddisplay_v2/ci.yml",
+      "ci_blob": "f1508c080e2f0d7e7c27099b27cb36f692c48b70",
+      "ci": "schema: 1\nid: wood-leddisplay-v2\nbuilder: forge\nvariants:\n  - id: wood-leddisplay-v2\n    source: cbpf/model.py\n  - id: wood-leddisplay-v2-detailed\n    source: cbpf/detailed.py\nprocess: true\ndependencies:\n  - corner-bracket\n  - hub75-panel\n\n# Dependencies import Python source; no generated artifacts are consumed.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [0, 28, 234]\n    yaw: -0.40\n    pitch: 0.25\n    distance: 1100\n    fov: 0\n\nsnapshots:\n  - name: exploded.png\n    exploded_view: Assembly review\n    camera:\n      target: [0, -300, 234]\n      yaw: -1.20\n      pitch: 0.30\n      distance: 2050\n      fov: 0\n  - name: rear-exploded.png\n    exploded_view: Assembly review\n    camera:\n      target: [0, -300, 234]\n      yaw: 1.94\n      pitch: 0.30\n      distance: 2050\n      fov: 0\n",
+      "entries": [
+        "model.py",
+        "detailed.py"
+      ],
+      "imports": [
+        "models/assemblies/wood_leddisplay_v2/cbpf",
+        "models/components/corner_bracket/cbpf",
+        "models/components/hub75_panel/cbpf"
+      ]
+    },
+    {
+      "path": "models/basic/bolted_flange/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/bolted_flange/ci.yml",
+      "ci_blob": "0a5cb13df8d99f555b1e8a4ead607ff7a73b9104",
+      "ci": "schema: 1\nid: bolted-flange\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_bolt_circle\n    - test_bolt_count\n    - test_bolt_diameter\n    - test_bore_diameter\n    - test_flange_diameter\n    - test_hub_diameter\n    - test_hub_height\n    - test_parameter_sequence\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/bracket/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/bracket/ci.yml",
+      "ci_blob": "9230aeeb7458809971f04a841986d7ac2f6202bd",
+      "ci": "schema: 1\nid: bracket\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_height\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/csg_cube/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/csg_cube/ci.yml",
+      "ci_blob": "752bf238585fe4628cfc6e45ce676c6f5669092f",
+      "ci": "schema: 1\nid: csg-cube\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_scale_up\n    - test_scale_down\n  regression:\n    - test_scale_up\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/hinge/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/hinge/ci.yml",
+      "ci_blob": "2973167b09a19cc732117b2b978c3aac7402ac06",
+      "ci": "schema: 1\nid: hinge\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nsnapshot:\n  camera:\n    target: [0, 24, -8]\n    yaw: -0.75\n    pitch: 0.35\n    distance: 125\n    fov: 0\n\nsnapshots:\n  - name: side.png\n    camera:\n      target: [0, 24, -8]\n      yaw: -1.57\n      pitch: 0.0\n      distance: 115\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/plastic_enclosure/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/plastic_enclosure/ci.yml",
+      "ci_blob": "32d8e5d072f2cf8c311bcb73e375c022ddcd40fd",
+      "ci": "schema: 1\nid: plastic-enclosure\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    }
+  ]
+}
