@@ -201,6 +201,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I105 | [YAML editor and project activation](0105-yaml-editor.md) |
 
+| I106 | [Project association on editor tab selection](0106-tab-association.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
