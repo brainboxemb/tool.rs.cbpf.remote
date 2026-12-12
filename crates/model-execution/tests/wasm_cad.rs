@@ -95,7 +95,10 @@ impl LiveStage {
         // These effects have been selected for the controlled source fixtures.
         // No expected request order, dimensions, entity IDs or model name.
         if !matches!(name,"solid.box"|"solid.cylinder"|"parameters.add"|
-            "sketch.create"|"sketch.rectangle.center"|"sketch.circle.center"|"sketch.finish"|"sketch.inspect"){
+            "sketch.create"|"sketch.rectangle.center"|"sketch.circle.center"|"sketch.finish"|"sketch.inspect"|
+            "config.configure"|"config.table"|"config.row"|"config.activate"|
+            "sheet.rules"|"sheet.manage_rules"|"sheet.flange"|"inspect.measure"|
+            "material.list"|"material.create"|"material.inspect"|"material.assign"|"appearance.assign"){
             return Err(format!("Command outside live fixture scope: {name}"));
         }
         let deadline=Instant::now()+left;
@@ -283,6 +286,102 @@ model = Box(60,40,10)"#;
         "forbidden_after_write_sticky":true,"partial_stage_not_published":true})
 }
 
+// Observe document-owned metadata separately from geometry and the guest reply.
+fn local_state(client:&mut Connection,document:&str)->Value{
+    let deadline=Instant::now()+Duration::from_secs(10);
+    json!({
+        "configuration":command(client,"config.table",json!({}),Some(document),deadline).unwrap(),
+        "sheet_rules":command(client,"sheet.rules",json!({}),Some(document),deadline).unwrap(),
+        "materials":command(client,"material.list",json!({}),Some(document),deadline).unwrap()
+    })
+}
+
+fn verify_document_local_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
+    let mut execution=Execution::new(guest).unwrap();
+    let mut models=serde_json::Map::new();
+    let mut before=snapshot(inspect);
+    let original=before.active.clone();
+    let original_state=local_state(inspect,&original);
+    for (name,volume,required) in [
+        ("configured_body",6400.,&["config.configure","config.table","config.row","config.activate"][..]),
+        ("sheet_blank",6400.,&["sheet.rules","sheet.manage_rules","sheet.flange"][..]),
+        ("presentation",1000.,&["material.list","material.create","material.assign","appearance.assign"][..]),
+    ]{
+        let path=root.join("examples").join(name).join("model.py");
+        let bytes=std::fs::read(&path).unwrap();
+        let source=std::str::from_utf8(&bytes).unwrap();
+        let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+        assert!(report.denial.is_none(),"{name}: {report:?}");
+        assert_eq!(report.attempts,report.accepted,"{name}: {report:?}");
+        assert_eq!(report.accepted,requests.len());
+        assert_eq!(requests.len(),responses.len());
+        for command in required{
+            assert!(requests.iter().any(|request|request["command"].as_str()==Some(*command)),
+                "{name}: missing required callback {command}");
+        }
+        let target=target.unwrap();
+        let result=report.result.unwrap();
+        assert_eq!(result.value["backend"],"solidcraft");
+        let after=snapshot(inspect);
+        preserve(&before,&after,Some(&target));
+        let geometry=&after.documents[&target].1;
+        assert_eq!(geometry["body_count"],1,"{name}: {geometry}");
+        let body=&geometry["bodies"][0];
+        assert_eq!(body["closed"],true);
+        assert_eq!(result.value["bodies"],json!([body["name"]]));
+        let near=|actual:&Value,expected:f64|{
+            assert!((actual.as_f64().unwrap()-expected).abs()<=0.001,
+                "{name}: {actual} != {expected}");
+        };
+        near(&body["volume_mm3"],volume);
+        let state=local_state(inspect,&target);
+        match name{
+            "configured_body"=>{
+                let table=&state["configuration"];
+                assert_eq!(table["active"],"Medium");
+                assert_eq!(table["matches"],true);
+                assert_eq!(table["columns"],json!(["param:size_mm"]));
+                let rows=table["rows"].as_array().unwrap();
+                assert_eq!(rows.len(),2);
+                for (row,label,value) in [(&rows[0],"Medium","80 mm"),(&rows[1],"Small","60 mm")]{
+                    assert_eq!(row["name"],label);
+                    assert_eq!(row["values"]["param:size_mm"],value);
+                }
+            }
+            "sheet_blank"=>{
+                let rules=&state["sheet_rules"];
+                assert_eq!(rules["active"],"Forge Sheet");
+                let rule=rules["rules"].as_array().unwrap().iter()
+                    .find(|row|row["rule"]["name"]=="Forge Sheet").unwrap();
+                near(&rule["values"]["thickness"],2.);
+                near(&rule["values"]["bend_radius"],2.);
+                near(&rule["values"]["k_factor"],0.44);
+            }
+            "presentation"=>{
+                assert_eq!(body["material"],"PETG prototype");
+                near(&body["density_g_cm3"],1.27);
+                near(&body["mass_g"],1.27);
+                let deadline=Instant::now()+Duration::from_secs(10);
+                let definition=command(inspect,"material.inspect",json!({"material":"PETG prototype"}),Some(&target),deadline).unwrap();
+                assert_eq!(definition["user"],true);
+                near(&definition["density_g_cm3"],1.27);
+                assert_eq!(definition["appearance"]["color"].as_str().unwrap().to_uppercase(),"#30343B");
+                let look=command(inspect,"appearance.list",json!({"body":body["name"]}),Some(&target),deadline).unwrap();
+                assert_eq!(look["body"]["appearance"]["color"].as_str().unwrap().to_uppercase(),"#B80D0A");
+            }
+            _=>unreachable!(),
+        }
+        assert_eq!(local_state(inspect,&original),original_state,"Original document metadata changed");
+        assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        models.insert(name.into(),json!({"document_id":target,"requests":requests,"result":result.value,
+            "measurement":geometry,"state":state,"elapsed_ms":result.elapsed.as_secs_f64()*1000.0,
+            "previous_revisions_and_geometry_preserved":true,"original_local_state_preserved":true,
+            "active_document_preserved":true,"unsaved_stage":true,"source_file_unchanged":true}));
+        before=after;
+    }
+    Value::Object(models)
+}
+
 #[test]
 #[ignore="Requires disposable SolidCraft verification desktop and exact WASM execution guest"]
 fn actual_wasm_cad_fixture(){
@@ -357,7 +456,8 @@ EmbeddedConnector.call = duplicate
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,20.],[30.,20.,30.],24000.);
     let generic=verify_generic_models(&root,&guest,port,&token,&mut inspect);
-    let evidence=json!({"models":models,"generic":generic,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
+    let document_local=verify_document_local_models(&root,&guest,port,&token,&mut inspect);
+    let evidence=json!({"models":models,"generic":generic,"document_local":document_local,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
         "invalid_source_no_cad":true,"load_callback_no_cad":true,
         "caught_repeat_refusal_sticky":true,"partial_stage_not_published":true,
         "fixture_teardown_owns_cleanup":true,"production_scope_qualified":false});
