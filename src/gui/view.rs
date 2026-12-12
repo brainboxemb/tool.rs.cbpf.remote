@@ -852,8 +852,9 @@ impl View {
                 match result {
                     Ok(_) => {
                         self.project_switch_error.clear();
+                        let action = self.project_switch.take();
                         if !self.close_prompt && !self.close_approved {
-                            if let Some(action) = self.project_switch.take() { self.perform_project_action(action, ctx); }
+                            if let Some(action) = action { self.perform_project_action(action, ctx); }
                         }
                     }
                     Err(error) => {
@@ -1051,7 +1052,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     #[cfg(any(target_os="linux",windows))]
                     if ui.button("Assistant…").clicked() { self.assistant.open(); ui.close(); }
-                    if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
+                    if ui.add_enabled(self.project_switch.is_none(), egui::Button::new("Toggle Explorer")).clicked() { self.toggle_explorer(); ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
@@ -1538,6 +1539,7 @@ mod recent_tests {
         assert_eq!(view.recent.workspace()[0].path,second.join("proj.yml"));
         let item=Item{kind:Kind::File,path:source.clone()};
         view.recent_open(item.clone(),&ctx);
+        settle(&mut view,&ctx);
         assert_eq!(view.editor.text(),"# unsaved first model");
         assert_eq!(view.recent.files()[0],item);
         view.recent_open(Item{kind:Kind::Folder,path:first.clone()},&ctx);
@@ -1710,5 +1712,145 @@ mod source_project_association_tests {
         view.open_user_path(false, inner.join("model.py").to_str().unwrap(), &ctx);
         std::fs::remove_file(inner.join("proj.yml")).unwrap();
         assert!(view.project_run_ready().is_err());
+    }
+}
+
+#[cfg(test)]
+mod project_switch_tests {
+    use super::*;
+    use std::fs;
+
+    const SINGLE: &str = "schema: 1\nentry: model.py\n";
+
+    fn project(root: &Path) -> PathBuf {
+        fs::create_dir_all(root).unwrap();
+        fs::write(root.join("model.py"), "# saved source").unwrap();
+        fs::write(root.join("helper.py"), "# helper").unwrap();
+        let descriptor = root.join("proj.yml");
+        fs::write(&descriptor, SINGLE).unwrap();
+        descriptor
+    }
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.project.busy() || view.explorer.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn dirty_open_cancel_discard_and_save_preserve_sources_and_recent_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let first = project(&root.join("first"));
+        let second = project(&root.join("second"));
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.editor.set_text("# unsaved first model".into());
+        view.project.set_folder(None, first.parent().unwrap()).unwrap();
+        let recent = view.recent.workspace().to_vec();
+
+        view.workspace_path(WorkspaceDialog::Project, second.clone(), &ctx);
+        assert!(view.modal_open());
+        assert!(!view.project.busy());
+        assert!(view.project_run_ready().is_err());
+        assert_eq!(view.recent.workspace(), recent);
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        // Another action cannot replace the decision.
+        view.workspace_path(WorkspaceDialog::Folder, second.parent().unwrap().to_owned(), &ctx);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert!(!view.modal_open());
+        assert!(view.project.dirty());
+        assert_eq!(fs::read_to_string(&first).unwrap(), SINGLE);
+
+        view.workspace_path(WorkspaceDialog::Project, second.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Discard, &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(second.as_path()));
+        assert!(!view.project.dirty());
+        assert_eq!(fs::read_to_string(&first).unwrap(), SINGLE);
+        assert!(view.editor.contains_dirty_source("# unsaved first model"));
+
+        view.project.set_folder(None, second.parent().unwrap()).unwrap();
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        assert!(view.project_switch_saving);
+        assert!(view.modal_open());
+        settle(&mut view, &ctx);
+        assert!(!view.modal_open());
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        assert_eq!(view.editor.text(), "# unsaved first model");
+        assert_eq!(crate::project::Project::load(&second).unwrap().settings.import_paths, ["."]);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        assert_eq!(fs::read_to_string(first.parent().unwrap().join("model.py")).unwrap(), "# saved source");
+    }
+
+    #[test]
+    fn failed_save_keeps_decision_draft_and_external_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let first = project(&root.join("first"));
+        let second = project(&root.join("second"));
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.project.set_folder(None, first.parent().unwrap()).unwrap();
+        let external = format!("# external change\n{SINGLE}");
+        fs::write(&first, &external).unwrap();
+        view.workspace_path(WorkspaceDialog::Project, second, &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        settle(&mut view, &ctx);
+        assert!(view.modal_open());
+        assert!(!view.project_switch_saving);
+        assert!(view.project_switch_error.contains("changed on disk"));
+        assert!(view.project.dirty());
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        assert_eq!(fs::read_to_string(&first).unwrap(), external);
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert!(view.project.dirty());
+        assert!(!view.modal_open());
+    }
+
+    #[test]
+    fn helper_and_current_entry_do_not_prompt_but_new_target_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let descriptor = root.join("proj.yml");
+        fs::write(&descriptor, "schema: 2\ntargets:\n  - {name: First, entry: first.py}\n  - {name: Second, entry: second.py}\n").unwrap();
+        for path in ["first.py", "second.py", "helper.py"] {
+            fs::write(root.join(path), "# source").unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Project, descriptor.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.project.set_folder(None, &root).unwrap();
+        view.open_user_path(false, root.join("helper.py").to_str().unwrap(), &ctx);
+        assert!(!view.modal_open());
+        view.open_user_path(false, root.join("first.py").to_str().unwrap(), &ctx);
+        assert!(!view.modal_open());
+        assert!(view.project.dirty());
+        view.open_user_path(false, root.join("second.py").to_str().unwrap(), &ctx);
+        assert!(view.modal_open());
+        assert_eq!(view.project.selected_target(), 0);
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert_eq!(view.editor.identity(), Some(root.join("second.py").as_path()));
+        assert_eq!(view.project.selected_target(), 0);
+        assert!(view.project.dirty());
+        view.request_project_action(ProjectAction::Target(root.join("second.py")), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        settle(&mut view, &ctx);
+        assert!(!view.modal_open());
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.editor.identity(), Some(root.join("second.py").as_path()));
+        assert!(!view.project.dirty());
     }
 }
