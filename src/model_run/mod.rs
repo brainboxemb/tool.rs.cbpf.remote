@@ -45,13 +45,17 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
                 edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
+    // Capture source before any Apply pre-read. This establishes identity, not origin.
+    let (filename, source) = input.source.read()?;
+    if source.trim().is_empty() || filename.is_empty() || filename.contains('\0') {
+        return Err("Model execution InvalidInput: No CAD document was created. Invalid model source or filename".into());
+    }
     let original = edit.map(|edit| -> Result<_, String> {
         let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
         edit.verify_before(&observed)?;
         Ok((edit, observed))
     }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
-    let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
     let mut creation_attempted = false;
     let mut native_calls = 0;
@@ -99,17 +103,31 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
         applied_parameters = Some(json!({"source_document":edit.document_id,
             "source_revision":edit.revision,"changes":edit.changes,"native_batch":batch}));
     }
-    let measurement = target.finish(client, deadline, stop)
-        .map_err(|error| format!("Model inspection (document: {}): {error}", target.id))?;
-    let parameters = read_parameters(client, &target.id, deadline, stop);
-    if let Some((edit, confirmed)) = &original {
-        let actual = parameters.as_ref().map_err(|error| partial(error.clone()))?;
-        edit.verify_after(confirmed, actual).map_err(&partial)?;
-    }
+    let (measurement, parameters) = observe_and_publish(client, &target,
+        original.as_ref().map(|(edit, confirmed)| (edit, confirmed)), deadline, stop)?;
     Ok(ModelResult {
         document_id: target.id, execution, measurement, parameters, applied_parameters, native_calls, native_duration,
         elapsed: started.elapsed(),
     })
+}
+
+fn observe_and_publish(
+    client: &mut Connection, target: &NewDocument, original: Option<(&EditRequest, &Snapshot)>,
+    deadline: Instant, stop: &AtomicBool,
+) -> Result<(Value, Result<Snapshot, String>), String> {
+    let inspection = |error: String| format!("Model inspection (document: {}): {error}. New CAD tab may contain partial results.", target.id);
+    let measurement = target.measure(client, deadline, stop).map_err(&inspection)?;
+    if let Some((edit, confirmed)) = original {
+        let partial = |error: String| format!("Parameter Apply (document: {}): {error}. New CAD tab may contain partial results.", target.id);
+        let parameters = read_parameters(client, &target.id, deadline, stop).map_err(&partial)?;
+        edit.verify_after(confirmed, &parameters).map_err(&partial)?;
+        target.publish(client, deadline, stop).map_err(&inspection)?;
+        Ok((measurement, Ok(parameters)))
+    } else {
+        target.publish(client, deadline, stop).map_err(&inspection)?;
+        // A successful ordinary Run can have geometry but no confirmed parameter table.
+        Ok((measurement, read_parameters(client, &target.id, deadline, stop)))
+    }
 }
 
 fn format_run_failure(kind: &str, diagnostic: &str, document: Option<&str>, creation_attempted: bool) -> String {

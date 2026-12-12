@@ -42,6 +42,7 @@ fn identifiers(client: &Connection, inventory: &Value) -> Result<BTreeSet<String
 pub(super) struct NewDocument {
     pub(super) id: String,
     before: BTreeSet<String>,
+    original: Option<String>,
 }
 
 impl NewDocument {
@@ -51,6 +52,11 @@ impl NewDocument {
     ) -> Result<Self, String> {
         let inventory = command(client, "document.list", json!({}), None, deadline, stop, false)?;
         let before = identifiers(client, &inventory)?;
+        let original = match inventory["active_document_id"].as_str() {
+            Some(id) if before.contains(id) && inventory["start_page"] == false => Some(id.to_owned()),
+            None if inventory["start_page"] == true && inventory["active_document_id"].is_null() => None,
+            _ => return Err("Invalid active document before Run".into()),
+        };
         let created = command(client, "file.new", json!({"name": "CBPF Model", "new_tab": true}),
             None, deadline, stop, true)?;
         let id = created["document_id"].as_str().filter(|id| client.is_safe_identifier(id))
@@ -58,18 +64,28 @@ impl NewDocument {
         if before.contains(id) {
             return Err("file.new: returned existing document; write outcome uncertain".into());
         }
+        let stage = Self { id: id.into(), before, original };
+        // file.new activates the stage. Restore the original before model callbacks.
+        if let Some(original) = &stage.original {
+            command(client, "document.activate", json!({"document_id":original}),
+                None, deadline, stop, true)?;
+        }
+        stage.verify_inventory(client, deadline, stop, stage.active_before_publish())?;
         let blank = command(client, "inspect.measure", json!({}), Some(id), deadline, stop, false)
             .map_err(|error| format!("document {id}: {error}"))?;
         if blank["body_count"].as_u64() != Some(0)
             || blank["bodies"].as_array().is_none_or(|bodies| !bodies.is_empty()) {
             return Err(format!("document {id}: new target is not empty"));
         }
-        Ok(Self { id: id.into(), before })
+        Ok(stage)
     }
 
-    /// Inspect actual geometry and verify the target remains a new unsaved tab.
-    /// Expected fixture dimensions belong to the independent verifier.
-    pub(super) fn finish(
+    fn active_before_publish(&self) -> &str {
+        self.original.as_deref().unwrap_or(&self.id)
+    }
+
+    /// Inspect actual geometry without activating the stage.
+    pub(super) fn measure(
         &self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
     ) -> Result<Value, String> {
         let measured = command(client, "inspect.measure", json!({}), Some(self.id.as_str()), deadline, stop, false)?;
@@ -78,19 +94,31 @@ impl NewDocument {
         if measured["body_count"].as_u64() != Some(bodies.len() as u64) {
             return Err("Inconsistent measured body inventory".into());
         }
+        Ok(measured)
+    }
+
+    pub(super) fn publish(
+        &self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
+    ) -> Result<(), String> {
+        self.verify_inventory(client, deadline, stop, self.active_before_publish())?;
         command(client, "document.activate", json!({"document_id": self.id}),
             None, deadline, stop, true)?;
+        self.verify_inventory(client, deadline, stop, &self.id)
+    }
+
+    fn verify_inventory(&self, client: &mut Connection, deadline: Instant, stop: &AtomicBool,
+                        expected_active: &str) -> Result<(), String> {
         let inventory = command(client, "document.list", json!({}), None, deadline, stop, false)?;
         let ids = identifiers(client, &inventory)?;
         let mut expected = self.before.clone();
         expected.insert(self.id.clone());
-        if ids != expected || inventory["active_document_id"].as_str() != Some(self.id.as_str())
+        if ids != expected || inventory["active_document_id"].as_str() != Some(expected_active)
             || inventory["start_page"] != false
             || !inventory["documents"].as_array().unwrap().iter().any(|row|
                 row["document_id"].as_str() == Some(self.id.as_str())
                 && row.get("path").is_some_and(Value::is_null)) {
-            return Err("New target is not an active separate unsaved tab".into());
+            return Err("Separate unsaved stage or active document changed".into());
         }
-        Ok(measured)
+        Ok(())
     }
 }
