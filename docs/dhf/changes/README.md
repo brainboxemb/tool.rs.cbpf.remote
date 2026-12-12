@@ -100,8 +100,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
-
-| I050 | [Consistent toolbar and menu presentation](0050-toolbar-presentation.md) |
+| I050 | [Toolbar presentation](0050-toolbar-presentation.md) |
 
 | I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
 
@@ -131,6 +130,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I064 | [Restore negotiated authoring grant](0064-authoring-grant.md) |
 
 | I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
+
+| I059 | [Correlated cancellation](0059-request-cancellation.md) |
+
+| I059b | [Interrupt cancelled WASM evaluation](0059b-wasm-cancellation.md) |
 
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
@@ -165,6 +168,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I081 | [Open Recent](0081-open-recent.md) |
 
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
+
+| I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
 ## Evidence
 

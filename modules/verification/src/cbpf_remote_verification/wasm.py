@@ -16,7 +16,7 @@ def validation(source: Path, revision: str) -> None:
         raise ValueError("Wrong pinned CBPF source")
     if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
         raise ValueError("Modified pinned CBPF source")
-    for name in ("wasm-identity.json", "wasm-validation.json", "wasm-epoch.json"):
+    for name in ("wasm-identity.json", "wasm-validation.json", "wasm-epoch.json", "wasm-cancellation.json"):
         (EVIDENCE / name).unlink(missing_ok=True)
     measured("WASM target setup", ["rustup", "target", "add", TARGET])
     env = dict(os.environ,
@@ -44,7 +44,17 @@ def validation(source: Path, revision: str) -> None:
     epoch = json.loads((EVIDENCE / "wasm-epoch.json").read_text(encoding="utf-8"))
     if epoch.get("resource") != "Interrupt" or epoch.get("progress") != 2:
         raise ValueError("Missing independent WASM epoch interruption evidence")
+    check_cancellation_evidence(json.loads((EVIDENCE / "wasm-cancellation.json").read_text(encoding="utf-8")))
     execution_probe(source, revision, env)
+
+
+def check_cancellation_evidence(evidence: dict) -> None:
+    if (evidence.get("resource") != "Interrupt" or evidence.get("progress") != 2
+            or not all(type(evidence.get(key)) in (int, float)
+                       for key in ("cancel_after_ms", "elapsed_ms", "recovery_ms"))
+            or not 0 < evidence["cancel_after_ms"] <= evidence["elapsed_ms"] < 15000
+            or not 0 < evidence["recovery_ms"] < 15000):
+        raise ValueError("Missing or invalid WASM cancellation evidence")
 
 
 def execution_probe(source: Path, revision: str, env: dict) -> None:
@@ -71,6 +81,8 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if (evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Missing or mismatched WASM command probe evidence")
+    if any(evidence.get(key) is not True for key in ("pre_cancelled_no_callback", "callback_cancelled", "cancel_recovery")):
+        raise ValueError("Missing callback cancellation evidence")
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -137,6 +149,29 @@ def check_document_local_evidence(models: dict) -> None:
             raise ValueError(f"Incomplete document-local CAD evidence: {name}")
 
 
+def check_cad_cancellation(evidence: dict) -> None:
+    partial = evidence.get("partial_measurement", {})
+    recovery = evidence.get("recovery_measurement", {})
+    def volumes(measurement):
+        bodies = measurement.get("bodies", [])
+        if (measurement.get("body_count") != len(bodies)
+                or any(body.get("closed") is not True
+                       or type(body.get("volume_mm3")) not in (int, float) for body in bodies)):
+            return None
+        return sorted(round(body["volume_mm3"], 3) for body in bodies)
+    if (evidence.get("resource") != "Cancelled" or evidence.get("native_writes") != 1
+            or evidence.get("accepted") != 0 or evidence.get("recovery_accepted") != 2
+            or not evidence.get("partial_document_id") or not evidence.get("recovery_document_id")
+            or evidence["partial_document_id"] == evidence["recovery_document_id"]
+            or volumes(partial) != [24000.0] or volumes(recovery) != [3000.0, 24000.0]
+            or any(evidence.get(key) is not True for key in ("pre_cancelled_no_stage",
+                "original_and_partial_preserved", "active_document_preserved",
+                "unsaved_stage", "source_file_unchanged"))
+            or evidence.get("native_rollback_claimed") is not False
+            or evidence.get("in_flight_native_cancel_qualified") is not False):
+        raise ValueError("Missing or invalid real CAD cancellation evidence")
+
+
 def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
     guest = verified_execution_guest(source)
     identity = json.loads((EVIDENCE / "wasm-execution-identity.json").read_text(encoding="utf-8"))
@@ -165,6 +200,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                 or row.get("previous_revisions_and_geometry_preserved") is not True
                 or row.get("unsaved_stage") is not True):
             raise ValueError(f"Incomplete generic live CAD evidence: {name}")
+    check_cad_cancellation(generic.get("cancellation", {}))
     check_document_local_evidence(evidence.get("document_local", {}))
     if verified_execution_guest(source) != guest:
         raise ValueError("Execution guest path changed during the live CAD fixture")
