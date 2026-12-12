@@ -197,6 +197,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I102 | [Explicit project switch decisions](0102-project-switch.md) |
 
+| I104 | [Independent GUI verification ownership](0104-gui-ci-ownership.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
