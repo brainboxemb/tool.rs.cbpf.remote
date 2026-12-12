@@ -22,7 +22,12 @@ if cbpf_source is not None:
 forge = Forge()
 forge.configure_backend(SolidCraftBackend(connector=EmbeddedConnector(call)))
 start = time.perf_counter()
-model = forge.load_model(model_source, filename=model_filename)
+project_fingerprint = None
+if project_imports_json is None:
+    model = forge.load_model(model_source, filename=model_filename)
+else:
+    import json
+    model, project_fingerprint = load_project(forge, json.loads(project_imports_json))
 load_ms = (time.perf_counter() - start) * 1000
 with forge:
     start = time.perf_counter()
@@ -35,3 +40,5 @@ result = {
     "load_ms": load_ms,
     "execute_ms": execute_ms,
 }
+if project_fingerprint is not None:
+    result["project_import_fingerprint"] = project_fingerprint

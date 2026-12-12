@@ -164,6 +164,21 @@ impl Project {
         Ok(())
     }
 
+    /// Capture the configured local workspace, not a file or execution grant.
+    pub fn execution_imports(&self, explorer_root: Option<&Path>) -> Result<crate::model_run::ProjectImports, String> {
+        let directory = self.path.parent().ok_or("Project has no parent folder")?;
+        let root = explorer_root.filter(|root| directory.starts_with(root)).unwrap_or(directory);
+        if root.canonicalize().map_err(|error| error.to_string())? != root || !root.is_dir() {
+            return Err("Invalid project workspace root".into());
+        }
+        Ok(crate::model_run::ProjectImports {
+            root: root.to_str().ok_or("Project workspace path must be UTF-8")?.to_owned(),
+            directory: directory.to_str().ok_or("Project directory must be UTF-8")?.to_owned(),
+            patterns: self.settings.import_paths.clone(),
+            buffers: Default::default(), restricted: Vec::new(), expected_fingerprint: None,
+        })
+    }
+
     /// Persist changed settings only, refusing to overwrite an externally edited descriptor.
     pub fn save_settings(&mut self, settings: &Settings) -> Result<(), String> {
         if self.path.canonicalize().map_err(|error| error.to_string())? != self.path
