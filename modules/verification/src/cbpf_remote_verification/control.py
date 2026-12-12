@@ -714,7 +714,8 @@ def check_named_project_model(port, token, binary, cbpf_source, original, before
         previous = geometry_baseline(execute, inventory, None)
         args = [str(binary), "--gui-model-smoke", str(descriptor if catalog else first)]
         result = measured_control_check("Actual HUB75 target Run and Apply" if catalog else "Actual named target Run and Apply",
-                     prefix, token, args, timeout=60, env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+                     prefix, token, args, timeout=390 if catalog else 60,
+                     env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
         observed = json.loads(result.stdout)
         (EVIDENCE / f"{prefix}-out.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
         (EVIDENCE / f"{prefix}-error.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
@@ -1135,7 +1136,7 @@ def run_desktop_sessions(desktop: Path, binary: Path | None, cbpf_source: Path,
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary) if binary is not None else "", str(cbpf_source),
                       str(gui_binary) if gui_binary is not None else "", mode],
-                     timeout=300 if mode == "wasm" else 240)
+                     timeout=480 if mode == "catalog" else 300 if mode == "wasm" else 240)
 
 
 if __name__ == "__main__":

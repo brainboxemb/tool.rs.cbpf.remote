@@ -16,7 +16,8 @@ use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const MODEL_BUDGET: Duration = Duration::from_secs(30);
+// Bound the whole ordinary model action independently of each CAD exchange.
+pub(crate) const MODEL_BUDGET: Duration = Duration::from_secs(120);
 #[derive(Debug)]
 pub struct ModelResult {
     pub document_id: String,

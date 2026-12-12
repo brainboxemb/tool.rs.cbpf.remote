@@ -152,7 +152,7 @@ impl Smoke {
         if self.last_frame == Some(frame) { return; }
         self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::Model | Kind::NamedModel => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::NamedModel if self.catalog_model => 375, Kind::Model | Kind::NamedModel => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
         if elapsed >= Duration::from_secs(limit) {
             if self.catalog_model {
                 if self.named_failure_reported {

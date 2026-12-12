@@ -1,7 +1,7 @@
 //! Command-line adapters for the application connection worker.
 
 use crate::connection::{BoxResult, Client, Command, Config, Outcome, Worker};
-use crate::model_run::ModelInput;
+use crate::model_run::{ModelInput, MODEL_BUDGET};
 use serde_json::{Value, json};
 use std::io;
 use std::time::Duration;
@@ -89,7 +89,7 @@ pub fn run_model_once(config: Config, input: ModelInput) -> io::Result<Value> {
         };
         if !state.stable() { return Err(io::Error::other("Unstable document state")); }
         client.submit(Command::RunModel(input))?;
-        let result = match client.wait(Duration::from_secs(45))?.outcome {
+        let result = match client.wait(MODEL_BUDGET + Duration::from_secs(15))?.outcome {
             Outcome::ModelExecuted(result) => result,
             Outcome::Failed(error) => return Err(io::Error::other(error)),
             _ => return Err(io::Error::other("Unexpected model-run result")),
