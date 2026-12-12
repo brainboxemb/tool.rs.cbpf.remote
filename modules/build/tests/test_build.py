@@ -43,7 +43,8 @@ class BuildTests(unittest.TestCase):
         import json
         records = [
             {"reason":"compiler-artifact","package_id":"rustpython","fresh":True,"target":{"name":"vm"}},
-            {"reason":"compiler-artifact","package_id":"remote","fresh":False,"target":{"name":"app"}},
+            {"reason":"compiler-artifact","package_id":"remote","fresh":False,"target":{"name":"app"},
+             "manifest_path":"/work/Cargo.toml","executable":"/work/target/debug/app"},
             {"reason":"compiler-artifact","package_id":"serde","fresh":False},
             {"reason":"compiler-message","message":{"rendered":"error: example\n"}},
         ]
@@ -52,6 +53,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(evidence["external_rebuilt"], ["serde"])
         self.assertEqual(evidence["workspace_rebuilt"], ["remote"])
         self.assertEqual(evidence["fresh_artifacts"], 1)
+        self.assertEqual(evidence["artifacts"][1]["manifest_path"], "/work/Cargo.toml")
+        self.assertEqual(evidence["artifacts"][1]["executable"], "/work/target/debug/app")
         self.assertIn("error: example", log)
         self.assertIn("test case ... ok", log)
 

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
 from cbpf_remote_verification.product import test
+from cbpf_remote_verification.license_evidence import collect_license_evidence
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
 from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve, track_tasks
@@ -170,6 +171,11 @@ def main():
         os.environ["CBPF_REFERENCE_REVISION"] = revision
         build("performance" in tasks)
 
+    def verify_product():
+        compiler = EVIDENCE / ("restored-compiler.json" if "performance" in tasks else "build-compiler.json")
+        collect_license_evidence(compiler, binary, EVIDENCE / "license-evidence", Path.cwd())
+        test(binary, args.ci)
+
     def verify_transport():
         record_rustc()
         transport(args.ci)
@@ -211,7 +217,7 @@ def main():
 
     runners = {
         "build": compile_product,
-        "test": lambda: test(binary, args.ci),
+        "test": verify_product,
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,

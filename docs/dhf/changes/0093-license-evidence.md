@@ -14,6 +14,6 @@ Collect reproducible license evidence for the actual Standard executable. A sour
 ## Acceptance
 
 1. Unit tests cover duplicate compiler artifacts, package identity, declared file outside package root (record for review, do not read), missing declarations/files, explicit license-file, preservation of bytes and hashes, and stale output replacement.
-2. Failed/incomplete compiler evidence cannot masquerade as an inventory of a successful executable. Capture exact package IDs, file paths relative to package root and executable hash; no absolute source/cache paths in the published inventory.
+2. Failed/incomplete compiler evidence cannot masquerade as an inventory of a successful executable. Capture exact registry/git package IDs, stable workspace-relative identities for local packages, file paths relative to package root and executable hash; no absolute source/cache paths in the published inventory. Record other local path identities as review items.
 3. Standard Linux and Windows checks produce distinct inventory artifacts using existing CI. No isolated-engine job requires the Standard inventory. A missing third-party notice is a review item, not an invented permission.
 4. Review the inventory for non-Cargo material (Python standard library, fonts, bundled resources, native libraries). Public release requires review of applicable obligations and current executable-specific verification, separate from maintainer preview and the ongoing MAIN source promotion.
