@@ -6,8 +6,28 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+enum Target<'a> {
+    Host(Option<&'a str>),
+    Model(&'a str),
+}
+
 pub(super) fn command(
     client: &mut Connection, name: &str, params: Value, document: Option<&str>,
+    deadline: Instant, stop: &AtomicBool, write: bool,
+) -> Result<Value, String> {
+    request(client,name,params,Target::Host(document),deadline,stop,write)
+}
+
+pub(super) fn scoped_callback(
+    client: &mut Connection, name: &str, params: Value, document: &str,
+    deadline: Instant, stop: &AtomicBool,
+) -> Result<Value, String> {
+    super::operations::validate_callback(name,&params)?;
+    request(client,name,params,Target::Model(document),deadline,stop,true)
+}
+
+fn request(
+    client: &mut Connection, name: &str, params: Value, target: Target<'_>,
     deadline: Instant, stop: &AtomicBool, write: bool,
 ) -> Result<Value, String> {
     if stop.load(Ordering::Acquire) {
@@ -18,7 +38,11 @@ pub(super) fn command(
     if budget.is_zero() {
         return Err(format!("{name}: model deadline expired [NotSent]"));
     }
-    client.execute_request(name, params, document, budget).map_err(|error| {
+    let reply=match target {
+        Target::Host(document)=>client.execute_request(name,params,document,budget),
+        Target::Model(document)=>client.execute_scoped_request(name,params,document,budget),
+    };
+    reply.map_err(|error| {
         let uncertainty = if write && error.state == RequestState::PossiblySent {
             "; write outcome uncertain"
         } else { "" };

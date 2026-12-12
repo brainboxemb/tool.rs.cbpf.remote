@@ -176,6 +176,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
+| I087 | [Explicit model callback scope](0087-model-callback-scope.md) |
+
 | I089 | [Preserve CAD stage before publication](0089-cad-stage-publication.md) |
 
 ## Evidence
