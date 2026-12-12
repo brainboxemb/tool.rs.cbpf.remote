@@ -18,7 +18,7 @@ pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 pub(super) struct View {
     #[cfg(any(target_os="linux",windows))]
     pub(super) assistant: super::assistant::Setup,
-    local_mcp: super::local_mcp::LocalMcp,
+    pub(super) local_mcp: super::local_mcp::LocalMcp,
     pub(super) port: String,
     pub(super) token_file: String,
     pub(super) message: String,
@@ -74,6 +74,12 @@ impl View {
                     State::Failed=>"failed",
                 },
                 "pending_action_id":client.pending_id(),
+                "observation":if client.state()==State::Connected&&!client.pending(){
+                    self.snapshot.as_ref().map(|snapshot|json!({
+                        "document_id":snapshot.document_id(),"revision":snapshot.revision(),
+                        "document_count":snapshot.document_count(),"stable":snapshot.stable()
+                    }))
+                }else{None},
             })),
             WorkbenchCommand::Communication => {
                 let trace=client.trace().snapshot().ok_or("Communication snapshot busy")?;

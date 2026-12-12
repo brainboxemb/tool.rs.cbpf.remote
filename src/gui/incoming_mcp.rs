@@ -87,6 +87,7 @@ impl Server {
     pub fn finished(&self)->bool{self.worker.is_finished()}
     pub fn running(&self)->bool{!self.finished()}
     fn endpoint(&self)->&policy::LocalEndpoint{self.endpoint.as_deref().expect("ready endpoint")}
+    pub(super) fn ready_address(&self)->Option<SocketAddr>{self.ready().then(||self.endpoint().address())}
     pub fn url(&self)->String{format!("http://{}/mcp",self.endpoint().address())}
 
     /// Deliberate UI clipboard action only. Never include in logs or control state.
@@ -282,28 +283,8 @@ mod protocol_tests {
     use super::*;
     use super::super::{local_mcp_bridge::{TestOwner,catalogue},view::View};
     use crate::connection::Worker;
-    use axum::http::{HeaderMap,Request as HttpRequest};
+    use super::super::smoke_mcp::post;
 
-    async fn post(address:SocketAddr,token:Option<&str>,session:Option<&str>,value:Value)
-        ->(StatusCode,HeaderMap,Value){
-        let socket=tokio::net::TcpStream::connect(address).await.unwrap();
-        let (mut sender,connection)=hyper::client::conn::http1::handshake(TokioIo::new(socket)).await.unwrap();
-        let task=tokio::spawn(async move{let _=connection.await;});
-        let mut builder=HttpRequest::builder().method("POST").uri("/mcp")
-            .header("Host",address.to_string()).header("Accept","application/json, text/event-stream")
-            .header("Content-Type","application/json").header("MCP-Protocol-Version","2025-11-25");
-        if let Some(token)=token{builder=builder.header("Authorization",format!("Bearer {token}"));}
-        if let Some(session)=session{builder=builder.header("Mcp-Session-Id",session);}
-        let body=value.to_string();
-        let request=builder.header("Content-Length",body.len().to_string()).body(Body::from(body)).unwrap();
-        let reply=sender.send_request(request).await.unwrap();
-        let status=reply.status();
-        let headers=reply.headers().clone();
-        let bytes=to_bytes(Body::new(reply.into_body()),1024*1024).await.unwrap();
-        drop(sender);
-        let _=task.await;
-        (status,headers,serde_json::from_slice(&bytes).unwrap_or(Value::Null))
-    }
 
     #[tokio::test(flavor="current_thread")]
     async fn actual_http_mcp_calls_shared_workbench_owner(){
@@ -344,7 +325,7 @@ mod protocol_tests {
             let (status,_,body)=post(address,Some(&credential),session.as_deref(),call).await;
             assert_eq!(status,StatusCode::OK);
             let observed:Value=serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-            assert_eq!(observed,json!({"state":"disconnected","pending_action_id":null}));
+            assert_eq!(observed,json!({"state":"disconnected","pending_action_id":null,"observation":null}));
             assert!(!body.to_string().contains(&credential));
             let call=json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
                 "name":"connection_connect","arguments":{}}});

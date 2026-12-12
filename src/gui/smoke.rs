@@ -29,6 +29,7 @@ fn select_all(view: &View, ctx: &egui::Context) -> bool {
 pub enum Mode {
     Normal,
     ConnectionSmoke,
+    McpSmoke,
     ModelSmoke { input: ModelInput },
     ProjectSmoke { root: PathBuf },
     #[cfg(any(target_os="linux",windows))]
@@ -36,7 +37,7 @@ pub enum Mode {
 }
 
 #[derive(Clone, Copy)]
-enum Kind { Connection, Model, Project, #[cfg(any(target_os="linux",windows))] Assistant }
+enum Kind { Connection, Mcp, Model, Project, #[cfg(any(target_os="linux",windows))] Assistant }
 
 pub(super) struct Smoke {
     kind: Kind,
@@ -55,6 +56,7 @@ pub(super) struct Smoke {
     history_trace: Option<(usize, usize, Option<u64>)>,
     history_documents: Vec<serde_json::Value>,
     capture:super::smoke_capture::Capture,
+    mcp:super::smoke_mcp::Fixture,
 }
 
 impl Smoke {
@@ -67,6 +69,7 @@ impl Smoke {
         let mut assistant_model = false;
         let kind = match mode {
             Mode::Normal => return Ok(None),
+            Mode::McpSmoke => Kind::Mcp,
             Mode::ConnectionSmoke => {
                 view.manual_connection = true;
                 view.port = "1".into();
@@ -109,7 +112,7 @@ impl Smoke {
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
             external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
-            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default() }))
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -119,7 +122,7 @@ impl Smoke {
         if self.last_frame == Some(frame) { return; }
         self.last_frame = Some(frame);
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
-        let limit = match self.kind { Kind::Connection => 15, Kind::Model => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
+        let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::Model => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
         if elapsed >= Duration::from_secs(limit) {
             eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
                 self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
@@ -129,6 +132,19 @@ impl Smoke {
             return;
         }
         match self.kind {
+            Kind::Mcp => match self.mcp.advance(view,client,ctx){
+                Ok(Some(observed))=>{
+                    println!("{}",observed);
+                    self.completed.set(true);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Ok(None)=>{},
+                Err(error)=>{
+                    eprintln!("Local MCP GUI smoke: {error}");
+                    view.local_mcp.stop();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            },
             Kind::Connection => {
                 let prior = self.phase;
                 match self.phase {
