@@ -233,6 +233,9 @@ Write a report after every work session. A report records results, not intended 
 | [I101-02](I101-02.md) | Source association integrated; all PR and required DEV checks passed |
 | [I103-02](I103-02.md) | Target form integrated; both PR platforms and DEV passed |
 
+| [I102-01](I102-01.md) | Explicit project switch; both PR platforms passed and merged |
+| [I104-01](I104-01.md) | GUI ownership corrected; independent checks and reconciliation |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
