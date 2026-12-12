@@ -100,10 +100,12 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
 
 | I045d | [Validate with the execution guest](0045d-execution-guest-validation.md) |
+| I045e | [Preserve bounded model output](0045e-guest-output.md) |
 
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
+| I050 | [Toolbar presentation](0050-toolbar-presentation.md) |
 
 | I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
 
@@ -173,6 +175,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
 
 | I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
+
 | I086 | [Reuse compiled module in live CAD checks](0086-compiled-module-reuse.md) |
 
 ## Evidence
