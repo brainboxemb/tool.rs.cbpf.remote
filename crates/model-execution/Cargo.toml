@@ -30,6 +30,7 @@ cbpf-remote-control = { path = "../control" }
 [features]
 wasm-validation = ["dep:wasmtime", "dep:getrandom"]
 wasm-execution = ["wasm-validation"]
+embedded-wasm = ["wasm-execution"]
 wasm-execution-probe = ["wasm-execution"]
 wasm-cad-fixture = ["wasm-execution-probe"]
 embedded-python = ["rustpython-pylib/freeze-stdlib", "dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]

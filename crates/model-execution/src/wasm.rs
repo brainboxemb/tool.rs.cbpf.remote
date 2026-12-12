@@ -8,6 +8,8 @@ use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimits,StoreLimitsBuilde
 mod execution;
 #[cfg(feature="wasm-execution")]
 pub use execution::{Execution,ExecutionResult,ExecutionReport};
+#[cfg(feature="embedded-wasm")]
+mod embedded;
 #[cfg(feature="wasm-execution-probe")]
 mod probe;
 #[cfg(feature="wasm-execution-probe")]
