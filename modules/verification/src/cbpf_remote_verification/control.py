@@ -641,6 +641,13 @@ def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path
                 "command": command, "params": {}, "document": model["document_id"]})
             assert state == model["state"][key]
     wasm["document_local_reference_verified"] = True
+    cancelled = wasm["generic"]["cancellation"]
+    for prefix in ("partial", "recovery"):
+        actual = reference_call(port, token, "engine.execute", {
+            "command": "inspect.measure", "params": {},
+            "document": cancelled[f"{prefix}_document_id"]})
+        assert actual == cancelled[f"{prefix}_measurement"]
+    cancelled["independent_reference_verified"] = True
     (EVIDENCE / "wasm-real-cad.json").write_text(
         json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
 
