@@ -47,6 +47,7 @@ pub(super) struct Smoke {
     external_clipboard: bool,
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
+    project_descriptor_before: Option<Vec<u8>>,
     parameter_model: bool,
     assistant_model: bool,
     parameter_documents: Vec<serde_json::Value>,
@@ -66,6 +67,7 @@ impl Smoke {
     ) -> Result<Option<Self>, String> {
         let background_tab = view.editor.active_id();
         let mut project_root = None;
+        let mut project_descriptor_before = None;
         let mut parameter_model = false;
         let mut assistant_model = false;
         let kind = match mode {
@@ -80,6 +82,7 @@ impl Smoke {
             Mode::ProjectSmoke { root } => {
                 let root=root.canonicalize().map_err(|error| error.to_string())?;
                 view.recent=super::recent::Recent::at(root.join("recent-smoke.json")).0;
+                project_descriptor_before = Some(std::fs::read(root.join("proj.yml")).map_err(|error| error.to_string())?);
                 project_root = Some(root);
                 view.editor.set_text("# unsaved first tab".into());
                 Kind::Project
@@ -114,7 +117,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, project_descriptor_before, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
@@ -366,8 +369,8 @@ impl Smoke {
                             use super::view::ProjectDecision;
                             if view.project_switch_pending() || view.project.dirty()
                                 || view.editor.text() != "# unsaved model edit"
-                                || std::fs::read_to_string(root.join("proj.yml")).map_err(|e|e.to_string())?
-                                    != "schema: 1\nentry: model.py\n" {
+                                || self.project_descriptor_before.as_ref()
+                                    != Some(&std::fs::read(root.join("proj.yml")).map_err(|e|e.to_string())?) {
                                 return Err("Discard changed the descriptor or lost the editor".into());
                             }
                             view.project.set_folder(None, &root.join("helpers"))?;
