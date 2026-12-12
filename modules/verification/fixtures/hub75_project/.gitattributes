@@ -1,0 +1,4 @@
+# Exact catalog Git blobs must survive Windows checkout unchanged.
+*.py -text
+*.yml -text
+manifest.json -text
