@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/207-i077-cbpf-s139
+branch: issue/195-i076-parameter-diagnostic
 modules: all
-tasks: [build, test, gui, control, cbpf-source]
+tasks: [build, test, gui, control]
 platforms: [linux, windows]
