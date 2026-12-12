@@ -343,6 +343,122 @@
         "models/components/mft_rail_corner_bracket/cbpf",
         "models/components/mounting_rail_m8/cbpf"
       ]
+    },
+    {
+      "path": "models/components/mft_rail_corner_insert/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/mft_rail_corner_insert/ci.yml",
+      "ci_blob": "9a5ab7d4390617d86372a534644e581dfae19801",
+      "ci": "schema: 1\nid: mft-rail-corner-insert\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\nartifacts:\n  - stl\n\nsnapshot:\n  camera:\n    target: [-9, -9, 13.3]\n    yaw: -0.78\n    pitch: 0.40\n    distance: 90\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [-9, -9, 13.3]\n      yaw: 0\n      pitch: 1.48\n      distance: 85\n      fov: 0\n  - name: underside.png\n    camera:\n      target: [-9, -9, 9.8]\n      yaw: -0.78\n      pitch: -0.50\n      distance: 90\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/mft_rail_corner_insert/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/mounting_rail_m8/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/mounting_rail_m8/ci.yml",
+      "ci_blob": "47886dac3667ed5c4406f39566c9a991d950cabf",
+      "ci": "schema: 1\nid: mounting-rail-m8\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\nqualifications:\n  - id: mounting-rail-m8-short-length-driven-qualification\n    source: cbpf/variants/short.py\n\nsnapshot:\n  camera:\n    target: [0, 125, 9]\n    yaw: -0.60\n    pitch: 0.28\n    distance: 340\n    fov: 0\n\nsnapshots:\n  - name: rear-pattern.png\n    camera:\n      target: [0, 125, 18]\n      yaw: 0\n      pitch: 1.45\n      distance: 290\n      fov: 0\n  - name: right-profile.png\n    camera:\n      target: [0, 250, 9]\n      yaw: 3.14159\n      pitch: 0\n      distance: 85\n      fov: 0\n  - name: pattern-closeup.png\n    camera:\n      target: [0, 100, 18]\n      yaw: -0.35\n      pitch: 0.72\n      distance: 135\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/mounting_rail_m8/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/simple_mft/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/simple_mft/ci.yml",
+      "ci_blob": "fb2b9be3896138f02e29fa2bb125f23d789666e4",
+      "ci": "schema: 1\nid: simple-mft\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/simple_mft/cbpf"
+      ]
+    },
+    {
+      "path": "models/simple_box/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/simple_box/ci.yml",
+      "ci_blob": "b22a8a9e7c261fd87831dfa9a2c1d64d8ee5e4ac",
+      "ci": "schema: 1\nid: simple-box\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nartifacts:\n  - stl\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [0, 0, 5]\n      yaw: 0\n      pitch: -1.55\n      distance: 90\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/subassemblies/benchdog_clamp/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/subassemblies/benchdog_clamp/ci.yml",
+      "ci_blob": "b2d53da01a8acf33d7cce9a17904f9e753e6053f",
+      "ci": "schema: 1\nid: benchdog-clamp\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nsnapshot:\n  camera:\n    target: [6, 3, 9]\n    yaw: -0.82\n    pitch: 0.48\n    distance: 115\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [6, 4, 7]\n      yaw: 0\n      pitch: 1.48\n      distance: 115\n      fov: 0\n  - name: side.png\n    camera:\n      target: [6, 3, 9]\n      yaw: -1.57\n      pitch: 0.05\n      distance: 110\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/subassemblies/hub75_display_frame_2panel/cbpf/proj.yml",
+      "descriptor_blob": "8dca612300c73d43979f17df79fdbf1b736905ac",
+      "descriptor": "schema: 2\nimport_paths:\n  - '../../../components/hub75_frame_coupler/cbpf'\n  - '../../../components/hub75_frame_tube/cbpf'\n  - '../../../components/hub75_panel/cbpf'\n  - '../../../components/hub75_tube_clamp/cbpf'\n  - '.'\ntargets:\n  - name: Standard\n    entry: standard.py\n  - name: Tube Rail\n    entry: rail.py\n  - name: Tube Receiver\n    entry: receiver.py\n",
+      "ci_path": "models/subassemblies/hub75_display_frame_2panel/ci.yml",
+      "ci_blob": "0f89dfc216132d1d363dd852e6c734f19cc8ca10",
+      "ci": "schema: 1\nid: hub75-display-frame-2panel\nbuilder: forge\nvariants:\n  - id: hub75-display-frame-2panel\n    source: cbpf/standard.py\n  - id: hub75-display-frame-2panel-tube\n    source: cbpf/rail.py\n  - id: hub75-display-frame-2panel-tube-dovetail\n    source: cbpf/receiver.py\nqualifications:\n  - id: hub75-display-frame-2panel-tube-qualification-patterned\n    source: cbpf/rail_patterned.py\n  - id: hub75-display-frame-2panel-tube-dovetail-qualification-patterned\n    source: cbpf/receiver_patterned.py\nprocess: true\ndependencies:\n  - hub75-panel\n  - hub75-frame-coupler\n  - hub75-frame-tube-10mm\n  - hub75-tube-clamp\n\n# Dependencies import Python source; no generated artifacts are consumed.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [0, -8, 160]\n    yaw: -0.32\n    pitch: 0.22\n    distance: 520\n    fov: 0\n\nsnapshots:\n  - name: rear.png\n    camera:\n      target: [0, -12, 160]\n      yaw: 2.88\n      pitch: 0.16\n      distance: 520\n      fov: 0\n  - name: front.png\n    camera:\n      target: [0, 0, 160]\n      yaw: 0\n      pitch: 0\n      distance: 500\n      fov: 0\n  - name: side.png\n    camera:\n      target: [0, -8, 160]\n      yaw: -1.57\n      pitch: 0\n      distance: 520\n      fov: 0\n",
+      "entries": [
+        "standard.py",
+        "rail.py",
+        "receiver.py"
+      ],
+      "imports": [
+        "models/components/hub75_frame_coupler/cbpf",
+        "models/components/hub75_frame_tube/cbpf",
+        "models/components/hub75_panel/cbpf",
+        "models/components/hub75_tube_clamp/cbpf",
+        "models/subassemblies/hub75_display_frame_2panel/cbpf"
+      ]
+    },
+    {
+      "path": "models/subassemblies/hub75_screen/cbpf/proj.yml",
+      "descriptor_blob": "6a2239fd5b04e2d8f668a5a7a6c97d7ee1a6abc0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '../../../components/hub75_panel/cbpf'\n  - '.'\n",
+      "ci_path": "models/subassemblies/hub75_screen/ci.yml",
+      "ci_blob": "81c8003fefb8fbc502a2e1d6455b38895a15c519",
+      "ci": "schema: 1\nid: hub75-screen\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\ndependencies:\n  - hub75-panel\n\n# Dependencies import Python source; no generated artifacts are consumed.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [0, 0, 160]\n    yaw: -0.24\n    pitch: 0.20\n    distance: 920\n    fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/hub75_panel/cbpf",
+        "models/subassemblies/hub75_screen/cbpf"
+      ]
+    },
+    {
+      "path": "models/subassemblies/hub75_screen_2panel/cbpf/proj.yml",
+      "descriptor_blob": "6a2239fd5b04e2d8f668a5a7a6c97d7ee1a6abc0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '../../../components/hub75_panel/cbpf'\n  - '.'\n",
+      "ci_path": "models/subassemblies/hub75_screen_2panel/ci.yml",
+      "ci_blob": "60e6b536236aeeb25fd97c568febc3e4f61bf191",
+      "ci": "schema: 1\nid: hub75-screen-2panel\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\ndependencies:\n  - hub75-panel\n\n# Dependencies import Python source; no generated artifacts are consumed.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [0, 0, 160]\n    yaw: -0.24\n    pitch: 0.20\n    distance: 500\n    fov: 0\n\nsnapshots:\n  - name: rear.png\n    camera:\n      target: [0, -8, 160]\n      yaw: 2.90\n      pitch: 0.20\n      distance: 500\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/hub75_panel/cbpf",
+        "models/subassemblies/hub75_screen_2panel/cbpf"
+      ]
     }
   ]
 }
