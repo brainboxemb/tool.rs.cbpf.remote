@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/269-i101-project-association
+branch: issue/271-i102-project-switch
 modules: all
 tasks: [build, test, gui]
 platforms: [linux, windows]
