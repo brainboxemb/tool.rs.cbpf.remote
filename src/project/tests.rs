@@ -126,7 +126,7 @@ fn actual_catalog_descriptors_match_published_targets_and_workspace_paths() {
     // These are exact catalog configuration files, not executable model fixtures.
     // Placeholder entries are only used by Project::load to check path handling.
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../modules/verification/fixtures/catalog_projects.json")).unwrap();
+        "fixtures/catalog_projects.json")).unwrap();
     assert_eq!(fixture["catalog_revision"], "29b0c24dc9df69b8c6af7ec986594387285cd944");
     let rows = fixture["projects"].as_array().unwrap();
     assert_eq!(rows.len(), 33);
