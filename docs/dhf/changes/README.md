@@ -205,6 +205,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I107 | [Project report evidence](0107-project-report-evidence.md) |
 
+| I108 | [Update embedded CBPF to S153](0108-cbpf-s153.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

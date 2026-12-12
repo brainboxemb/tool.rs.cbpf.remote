@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/281-i107-project-report
+branch: issue/284-i108-cbpf-s153
 modules: all
-tasks: [build, test, transport, execution, cbpf-source, gui, control]
+tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
 platforms: [linux, windows]
