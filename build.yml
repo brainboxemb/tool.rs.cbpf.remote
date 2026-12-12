@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/267-i100-project-pane
+branch: issue/272-i103-target-form
 modules: all
 tasks: [build, test, gui]
-platforms: [linux, windows]
+platforms: [linux]
