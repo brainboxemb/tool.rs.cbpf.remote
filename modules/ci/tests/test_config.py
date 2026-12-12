@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_ci.config import matrix, read_config, resolve, track_tasks
+from cbpf_remote_ci.config import full_test_scope, matrix, read_config, resolve, track_tasks
 from cbpf_remote_ci.event import changed_paths, event_base, dispatch_scope
 from cbpf_remote_ci.__main__ import execute
 
@@ -121,6 +121,15 @@ class ConfigTests(unittest.TestCase):
                 self.hosted(None, event="workflow_dispatch", manual_scope=scope)
         with self.assertRaises(ValueError):
             self.hosted(["src/main.rs"], manual_scope="standard")
+
+    def test_full_scope_evidence_does_not_require_performance(self):
+        standard = track_tasks(self.product, "standard")
+        self.assertTrue(full_test_scope(self.full, standard, "standard"))
+        self.assertFalse(full_test_scope(self.full, standard))
+        self.assertTrue(full_test_scope(self.full, ["wasm"], "secure-engine"))
+        self.assertFalse(full_test_scope(self.full, ["build", "test"], "standard"))
+        self.assertTrue(full_test_scope(self.full, self.product))
+        self.assertTrue(full_test_scope(self.full, self.full))
 
     def test_explicit_temporary_benchmark_is_not_dropped(self):
         self.select("[build, performance]")

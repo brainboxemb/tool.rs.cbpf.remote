@@ -20,6 +20,12 @@ def track_tasks(tasks, track):
     return [task for task in tasks if (task == "wasm") == (track == "secure-engine")]
 
 
+def full_test_scope(all_tasks, selected, track=None):
+    """Report complete required tests independently of optional benchmarks."""
+    required = track_tasks(all_tasks, track) if track is not None else all_tasks
+    return (set(required) - {"performance"}) <= set(selected)
+
+
 def complete_tracks(tasks, affected):
     """Expand only affected tracks; benchmarks are never implicit."""
     complete = {task for track in TRACKS if track_tasks(affected, track)

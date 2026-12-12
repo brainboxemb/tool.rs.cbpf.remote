@@ -16,7 +16,7 @@ from cbpf_remote_build.build import EVIDENCE, build, measured, performance, targ
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
-from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve, track_tasks
+from .config import APP_DEPENDENT_TASKS, full_test_scope, matrix, read_config, resolve, track_tasks
 from cbpf_remote_verification.control import control, control_settings, wasm_control
 from .event import hosted_context
 from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
@@ -112,7 +112,7 @@ def main():
                            event=event, paths=paths, full=args.full, manual_scope=manual_scope,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+        plan.update(resolved, modules=config["modules"], full_scope=full_test_scope(config["tasks"], tasks))
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
@@ -149,7 +149,7 @@ def main():
         track = "secure-engine" if tasks == ["wasm"] else "standard"
     plan["requested_tasks"] = tasks
     tasks = track_tasks(tasks, track)
-    plan.update(track=track, tasks=tasks, full_scope=tasks == track_tasks(config["tasks"], track))
+    plan.update(track=track, tasks=tasks, full_scope=full_test_scope(config["tasks"], tasks, track))
     write_json("build-plan.json", plan)
     print("Build track:", track, "| Tasks:", ", ".join(tasks) or "module tests", flush=True)
     binary = (target_directory() / "debug" /

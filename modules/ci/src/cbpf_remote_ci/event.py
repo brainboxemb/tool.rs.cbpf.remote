@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from .config import MANUAL_SCOPES
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
@@ -37,7 +39,7 @@ def dispatch_scope(event, payload):
     if not isinstance(payload, dict) or not isinstance(payload.get("inputs"), dict):
         raise ValueError("Missing workflow_dispatch inputs")
     scope = payload["inputs"].get("scope")
-    if scope not in ("standard", "secure-engine", "all", "performance"):
+    if scope not in MANUAL_SCOPES:
         raise ValueError("Invalid workflow_dispatch scope")
     return scope
 
