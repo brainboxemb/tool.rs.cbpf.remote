@@ -82,7 +82,7 @@ impl Peer {
         }
     }
 
-    async fn run(mut self)->Result<Value,String>{
+    async fn initialize(&mut self)->Result<(),String>{
         let init=json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"remote-smoke","version":"1"}}});
         if post(self.address,None,None,init.clone()).await.0!=StatusCode::UNAUTHORIZED{
@@ -102,6 +102,22 @@ impl Peer {
         let expected=["connection_status","connection_connect","connection_check","connection_disconnect",
             "communication_list","parameters_list","run_result"].into_iter().collect::<std::collections::BTreeSet<_>>();
         if names!=expected{return Err("Unexpected MCP tool catalogue".into());}
+        Ok(())
+    }
+
+    async fn observe(mut self)->Result<Value,String>{
+        self.initialize().await?;
+        self.refuse("model_run",json!({})).await?;
+        self.refuse("parameters_apply",json!({})).await?;
+        let parameters=self.call("parameters_list").await?;
+        let result=self.call("run_result").await?;
+        let communication=self.call("communication_list").await?;
+        Ok(json!({"parameters":parameters,"run_result":result,"communication":communication,
+            "ungranted_refused":true}))
+    }
+
+    async fn run(mut self)->Result<Value,String>{
+        self.initialize().await?;
         if self.call("connection_status").await?!=json!({"state":"disconnected","pending_action_id":null,"observation":null}){
             return Err("Expected initially disconnected Remote".into());
         }
@@ -136,14 +152,15 @@ impl Peer {
     }
 }
 
-fn spawn(address:SocketAddr,credential:String)->Result<JoinHandle<Result<Value,String>>,String>{
+fn spawn(address:SocketAddr,credential:String,read_model:bool)->Result<JoinHandle<Result<Value,String>>,String>{
     thread::Builder::new().name("mcp-smoke-peer".into()).spawn(move||{
         let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build()
             .map_err(|_|"Could not start HTTP test peer".to_owned())?;
         runtime.block_on(async move{
             let peer=Peer{address,credential,session:None,next_id:2};
-            tokio::time::timeout(Duration::from_secs(25),peer.run()).await
-                .map_err(|_|"Local MCP peer deadline".to_owned())?
+            tokio::time::timeout(Duration::from_secs(25),async move{
+                if read_model{peer.observe().await}else{peer.run().await}
+            }).await.map_err(|_|"Local MCP peer deadline".to_owned())?
         })
     }).map_err(|_|"Could not start HTTP test peer".into())
 }
@@ -154,13 +171,31 @@ pub(super) struct Fixture {
     address:Option<SocketAddr>,
     peer:Option<JoinHandle<Result<Value,String>>>,
     observed:Option<Value>,
+    expected:Option<Value>,
+    source:Option<(u64,String)>,
+}
+
+// The HTTP peer never receives this owner-side expectation.
+fn model_observation(view:&mut View,client:&mut Client)->Result<Value,String>{
+    if client.state()!=State::Connected||client.pending()||view.editor.tab_count()!=2
+        ||view.editor.dirty_count()!=2{return Err("Expected completed model and two dirty tabs".into());}
+    let args=json!({});
+    Ok(json!({
+        "parameters":view.dispatch_workbench(client,"parameters.list",&args)?,
+        "run_result":view.dispatch_workbench(client,"run.result",&args)?,
+        "communication":view.dispatch_workbench(client,"communication.list",&args)?
+    }))
 }
 
 impl Fixture {
-    pub(super) fn advance(&mut self,view:&mut View,client:&Client,ctx:&egui::Context)
+    pub(super) fn advance(&mut self,view:&mut View,client:&mut Client,ctx:&egui::Context,read_model:bool)
         ->Result<Option<Value>,String>{
         if !self.started{
-            if view.local_mcp.active()||client.state()!=State::Disconnected{return Err("Unexpected initial state".into());}
+            if view.local_mcp.active()||!view.local_mcp.stopped(){return Err("Unexpected initial grant".into());}
+            if read_model{
+                self.expected=Some(model_observation(view,client)?);
+                self.source=Some((view.editor.active_id(),view.editor.text().to_owned()));
+            }else if client.state()!=State::Disconnected{return Err("Unexpected initial state".into());}
             view.local_mcp.start(ctx);
             if !view.local_mcp.active(){return Err("Local grant did not start".into());}
             self.started=true;
@@ -179,18 +214,29 @@ impl Fixture {
         if self.peer.is_none(){
             if let Some((address,credential))=view.local_mcp.fixture_endpoint(){
                 self.address=Some(address);
-                self.peer=Some(spawn(address,credential)?);
+                self.peer=Some(spawn(address,credential,read_model)?);
             }
             return Ok(None);
         }
         if self.peer.as_ref().is_some_and(|peer|peer.is_finished()){
             let mut observed=self.peer.take().unwrap().join().map_err(|_|"Local MCP peer failed")??;
-            let snapshot=view.snapshot.as_ref().ok_or("No completed workbench observation")?;
-            if client.state()!=State::Connected||client.pending()||!snapshot.stable()
-                ||observed["observation"]["document_id"]!=snapshot.document_id()
-                ||observed["observation"]["revision"]!=snapshot.revision()
-                ||!view.editor.text().is_empty()||view.editor.any_dirty()||view.editor.tab_count()!=1{
-                return Err("MCP result differs from the actual workbench".into());
+            if read_model{
+                let expected=self.expected.as_ref().ok_or("Missing retained result expectation")?;
+                let actual=model_observation(view,client)?;
+                if &actual!=expected||["parameters","run_result","communication"].iter()
+                    .any(|key|observed[*key]!=expected[*key])
+                    ||self.source.as_ref()!=Some(&(view.editor.active_id(),view.editor.text().to_owned())){
+                    return Err("MCP retained observation or source changed".into());
+                }
+                observed["no_cad_traffic"]=json!(true);
+            }else{
+                let snapshot=view.snapshot.as_ref().ok_or("No completed workbench observation")?;
+                if client.state()!=State::Connected||client.pending()||!snapshot.stable()
+                    ||observed["observation"]["document_id"]!=snapshot.document_id()
+                    ||observed["observation"]["revision"]!=snapshot.revision()
+                    ||!view.editor.text().is_empty()||view.editor.any_dirty()||view.editor.tab_count()!=1{
+                    return Err("MCP result differs from the actual workbench".into());
+                }
             }
             observed["source_unchanged"]=json!(true);
             observed["workbench_observation_verified"]=json!(true);
