@@ -49,7 +49,7 @@ For the catalog HUB75 Frame Coupler, save the following as `models/components/hu
 schema: 2
 import_paths: ['.']
 targets:
-  - {name: Center, entry: center/model.py}
+  - {name: Center, entry: center/variants/plain.py}
   - {name: Edge, entry: edge/model.py}
   - {name: Corner Left, entry: corner/left.py}
   - {name: Corner Right, entry: corner/right.py}

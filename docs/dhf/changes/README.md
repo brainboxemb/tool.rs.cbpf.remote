@@ -161,6 +161,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I081 | [Open Recent](0081-open-recent.md) |
 
+| I083 | [Catalog project example](0083-catalog-target-example.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
