@@ -90,3 +90,33 @@ fn descriptor_input_is_bounded_and_utf8() {
     fs::write(&path, " ".repeat(MAX_DESCRIPTOR + 1)).unwrap();
     assert!(Project::load(&path).unwrap_err().contains("64 KiB"));
 }
+
+#[test]
+fn named_targets_order_roundtrip_and_reject_invalid_entries(){
+    let source="schema: 2\nimport_paths: ['.']\ntargets:\n  - {name: Center, entry: center/model.py}\n  - {name: Edge, entry: edge/model.py}\n";
+    let settings=Settings::parse(source).unwrap();
+    assert_eq!(settings.targets.iter().map(|t|t.name.as_str()).collect::<Vec<_>>(),["Center","Edge"]);
+    assert_eq!(Settings::parse(&settings.to_yaml().unwrap()).unwrap(),settings);
+    for invalid in [source.replace("name: Edge","name: center"),source.replace("edge/model.py","center/model.py"),
+        source.replace("edge/model.py","../outside.py"),source.replace("name: Edge","name: ''"),
+        "schema: 2\ntargets: []".into(),format!("{source}entry: model.py\n")]{
+        assert!(Settings::parse(&invalid).is_err(),"{invalid}");
+    }
+    let dir=tempfile::tempdir().unwrap();
+    let root=dir.path().canonicalize().unwrap();
+    let descriptor=root.join(FILE_NAME);
+    fs::write(&descriptor,source).unwrap();
+    for folder in ["center","edge"]{
+        fs::create_dir(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("model.py"),"").unwrap();
+    }
+    let mut project=Project::load(&descriptor).unwrap();
+    assert_eq!(project.entry().unwrap(),root.join("center/model.py"));
+    assert_eq!(project.target_entry(1).unwrap(),root.join("edge/model.py"));
+    let mut edited=settings.clone();
+    edited.targets.swap(0,1);
+    project.save_settings(&edited).unwrap();
+    assert_eq!(Project::load(&descriptor).unwrap().entry().unwrap(),root.join("edge/model.py"));
+    fs::remove_file(root.join("center/model.py")).unwrap();
+    assert!(Project::load(&descriptor).is_err());
+}

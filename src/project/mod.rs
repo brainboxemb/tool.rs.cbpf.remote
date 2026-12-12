@@ -11,9 +11,29 @@ const MAX_DESCRIPTOR: usize = 64 * 1024;
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub schema: u32,
+    #[serde(default,skip_serializing_if="String::is_empty")]
     pub entry: String,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub targets: Vec<Target>,
     #[serde(default)]
     pub import_paths: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub name: String,
+    pub entry: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Descriptor {
+    schema: u32,
+    entry: Option<String>,
+    targets: Option<Vec<Target>>,
+    #[serde(default)]
+    import_paths: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -33,12 +53,27 @@ impl Settings {
 
     pub fn parse(source: &str) -> Result<Self, String> {
         if source.len() > MAX_DESCRIPTOR { return Err("Project descriptor exceeds 64 KiB".into()); }
-        let settings: Self = serde_yaml_ng::from_str(source).map_err(|error| error.to_string())?;
-        if settings.schema != 1 { return Err("Unsupported project schema; expected 1".into()); }
-        if !portable_relative(&settings.entry)
-            || settings.entry.split('/').any(|p| matches!(p, "." | ".." | "") || p.contains(['*', '?', '[', ']']))
-            || !settings.entry.ends_with(".py") {
-            return Err("Project entry must be a relative Python file inside the project".into());
+        let raw: Descriptor = serde_yaml_ng::from_str(source).map_err(|error| error.to_string())?;
+        match raw.schema {
+            1 if raw.entry.is_some() && raw.targets.is_none() => (),
+            2 if raw.entry.is_none() && raw.targets.is_some() => (),
+            _ => return Err("Expected schema 1 with entry or schema 2 with targets".into()),
+        }
+        let settings=Self{schema:raw.schema,entry:raw.entry.unwrap_or_default(),
+            targets:raw.targets.unwrap_or_default(),import_paths:raw.import_paths};
+        if settings.schema==1{validate_entry(&settings.entry)?;}
+        else{
+            if settings.targets.is_empty()||settings.targets.len()>128{return Err("Expected 1 to 128 project targets".into());}
+            let mut names=std::collections::BTreeSet::new();
+            let mut entries=std::collections::BTreeSet::new();
+            for target in &settings.targets{
+                if target.name.is_empty()||target.name.len()>128||target.name.trim()!=target.name
+                    ||target.name.chars().any(char::is_control)||!names.insert(target.name.to_lowercase()){
+                    return Err("Target names must be nonempty and unique".into());
+                }
+                validate_entry(&target.entry)?;
+                if !entries.insert(&target.entry){return Err("Duplicate target entry".into());}
+            }
         }
         if settings.import_paths.len() > 128 || settings.import_paths.iter().any(|path| !portable_relative(path)) {
             return Err("Expected at most 128 portable relative import paths".into());
@@ -53,11 +88,11 @@ impl Project {
         let script = script.canonicalize().map_err(|error| error.to_string())?;
         let root = script.parent().ok_or("Script has no parent folder")?;
         let entry = script.file_name().and_then(|name| name.to_str()).ok_or("Non-UTF-8 script name")?;
-        let settings = Settings { schema: 1, entry: entry.to_owned(), import_paths: Vec::new() };
+        let settings = Settings { schema: 1, entry: entry.to_owned(), targets:Vec::new(), import_paths: Vec::new() };
         let source = settings.to_yaml()?;
         let path = root.join(FILE_NAME);
         let project = Self { path, settings, source };
-        project.entry()?;
+        project.validate_entries()?;
         document_io::save(&project.path, &project.source, false)?;
         Ok(project)
     }
@@ -99,18 +134,34 @@ impl Project {
         let source = document_io::read(&path)?;
         let settings = Settings::parse(&source)?;
         let project = Self { path, settings, source };
-        project.entry()?;
+        project.validate_entries()?;
         Ok(project)
     }
 
-    pub fn entry(&self) -> Result<PathBuf, String> {
+    pub fn entry(&self) -> Result<PathBuf, String> { self.target_entry(0) }
+
+    pub fn target_entry(&self,index:usize)->Result<PathBuf,String>{
+        let entry=if self.settings.schema==1{
+            if index!=0{return Err("Unknown project target".into());}
+            &self.settings.entry
+        }else{&self.settings.targets.get(index).ok_or("Unknown project target")?.entry};
+        validate_entry(entry)?;
         let root = self.path.parent().ok_or("Project has no parent folder")?;
-        let path = root.join(&self.settings.entry);
+        let path = root.join(entry);
         let resolved = path.canonicalize().map_err(|error| format!("Project entry: {error}"))?;
         if !resolved.starts_with(root) || !resolved.is_file() || resolved != path {
             return Err("Project entry is not a regular file within the project".into());
         }
         Ok(resolved)
+    }
+
+    fn validate_entries(&self)->Result<(),String>{
+        let count=if self.settings.schema==1{1}else{self.settings.targets.len()};
+        let mut paths=std::collections::BTreeSet::new();
+        for index in 0..count{
+            if !paths.insert(self.target_entry(index)?){return Err("Duplicate resolved target entry".into());}
+        }
+        Ok(())
     }
 
     /// Persist changed settings only, refusing to overwrite an externally edited descriptor.
@@ -122,7 +173,7 @@ impl Project {
         if settings == &self.settings { return Ok(()); }
         let source = settings.to_yaml()?;
         let candidate = Self { path: self.path.clone(), settings: settings.clone(), source };
-        candidate.entry()?;
+        candidate.validate_entries()?;
         document_io::save(&self.path, &candidate.source, true)?;
         *self = candidate;
         Ok(())
@@ -145,6 +196,14 @@ pub fn associated(script: &Path, explorer_root: Option<&Path>) -> Result<Option<
         if folder == boundary { break; }
     }
     Ok(None)
+}
+
+fn validate_entry(entry:&str)->Result<(),String>{
+    if !portable_relative(entry)||entry.split('/').any(|p|matches!(p,"."|".."|"")||p.contains(['*','?','[',']']))
+        ||!entry.ends_with(".py"){
+        return Err("Project entry must be a relative Python file inside the project".into());
+    }
+    Ok(())
 }
 
 fn portable_relative(path: &str) -> bool {

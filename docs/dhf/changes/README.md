@@ -157,6 +157,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I079 | [Read Run and Apply observations through MCP](0079-mcp-run-observation.md) |
 
+| I080 | [Named project targets](0080-project-targets.md) |
+
 | I081 | [Open Recent](0081-open-recent.md) |
 
 ## Evidence

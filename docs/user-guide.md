@@ -41,7 +41,29 @@ Use **File > Open Recent** to reopen a previously opened folder, project or Pyth
 
 ## 4. Project settings
 
-A project describes one entry script and an ordered list of relative import paths:
+Schema 2 supports an ordered list of named targets with shared import paths. Use **Use named targets** in Project Settings to convert a schema 1 descriptor explicitly. Add, rename, reorder and remove targets; save settings explicitly. The **Target** dropdown opens the selected entry while retaining other editor tabs. Target selection does not run or save a model. Named target execution remains blocked until project import and source admission integration is complete.
+
+For the catalog HUB75 Frame Coupler, save the following as `models/components/hub75_frame_coupler/cbpf/proj.yml`. The paths correspond to the ten published catalog entries; the shared Python modules are in the descriptor directory.
+
+```yaml
+schema: 2
+import_paths: ['.']
+targets:
+  - {name: Center, entry: center/model.py}
+  - {name: Edge, entry: edge/model.py}
+  - {name: Corner Left, entry: corner/left.py}
+  - {name: Corner Right, entry: corner/right.py}
+  - {name: Edge Tube Rail, entry: edge/tube.py}
+  - {name: Corner Left Tube Rail, entry: corner/left_tube.py}
+  - {name: Corner Right Tube Rail, entry: corner/right_tube.py}
+  - {name: Edge Tube Receiver, entry: edge/tube_receiver.py}
+  - {name: Corner Left Tube Receiver, entry: corner/left_tube_receiver.py}
+  - {name: Corner Right Tube Receiver, entry: corner/right_tube_receiver.py}
+```
+
+The example is a project selection configuration, not yet verified model execution.
+
+Schema 1 describes one entry script and an ordered list of relative import paths:
 
 ```yaml
 schema: 1
