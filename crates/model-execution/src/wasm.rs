@@ -17,6 +17,8 @@ enum EvaluationMode {
     Validate,
     #[cfg(feature="wasm-execution")]
     Execute(std::sync::Arc<std::sync::Mutex<execution::State>>),
+    #[cfg(feature="wasm-execution")]
+    ValidateExecutionGuest(std::sync::Arc<std::sync::Mutex<execution::State>>),
 }
 
 struct StoreState {
@@ -112,12 +114,7 @@ impl Validator{
 
     /// Actual CBPF model loading only. No raw IR or CAD access is returned.
     pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
-        use crate::ModelValidation;
-        match self.validate(source){
-            Ok(_)=>ModelValidation::Valid,
-            Err(error) if error.model_error=>ModelValidation::Invalid(error.message),
-            Err(error)=>ModelValidation::Unavailable(error.message),
-        }.bounded()
+        project_model_validation(self.validate(source))
     }
 
     fn evaluate(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
@@ -134,12 +131,13 @@ impl Validator{
         let limits=StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(10000)
             .instances(1).tables(1).memories(1).trap_on_grow_failure(true).build();
         #[cfg(feature="wasm-execution")]
-        let execution=match mode{
-            EvaluationMode::Validate=>None,
-            EvaluationMode::Execute(state)=>Some(state),
+        let (execution,execute)=match mode{
+            EvaluationMode::Validate=>(None,false),
+            EvaluationMode::Execute(state)=>(Some(state),true),
+            EvaluationMode::ValidateExecutionGuest(state)=>(Some(state),false),
         };
         #[cfg(feature="wasm-execution")]
-        let execute=execution.is_some();
+        let link_command=execution.is_some();
         #[cfg(not(feature="wasm-execution"))]
         let execute={let _=mode; false};
         let mut store=Store::new(&self.engine,StoreState{
@@ -158,9 +156,9 @@ impl Validator{
             .map_err(ValidationFailure::boundary)?;
         let result=(||{
             // Ordinary validation always instantiates with no imports.
-            // Only explicit execution links the caller-owned handler.
+            // Validation of the execution guest links only a deny-only state.
             #[cfg(feature="wasm-execution")]
-            let imports:Vec<wasmtime::Extern>=if execute{
+            let imports:Vec<wasmtime::Extern>=if link_command{
                 vec![wasmtime::Func::wrap(&mut store,execution::dispatch).into()]
             }else{vec![]};
             #[cfg(not(feature="wasm-execution"))]
@@ -223,6 +221,15 @@ impl Validator{
         if watchdog.join().is_err(){return Err(ValidationFailure::boundary("Deadline worker failed"));}
         result
     }
+}
+
+fn project_model_validation(result:Result<Validation,ValidationFailure>)->crate::ModelValidation{
+    use crate::ModelValidation;
+    match result{
+        Ok(_)=>ModelValidation::Valid,
+        Err(error) if error.model_error=>ModelValidation::Invalid(error.message),
+        Err(error)=>ModelValidation::Unavailable(error.message),
+    }.bounded()
 }
 
 #[cfg(test)]
