@@ -37,6 +37,7 @@ def validation(source: Path, revision: str) -> None:
                   "--lib", "--test", "wasm_validation", "--", "--include-ignored", "--nocapture"],
                   "wasm-validation", env=env)
     evidence = json.loads((EVIDENCE / "wasm-validation.json").read_text(encoding="utf-8"))
+    check_named_input(evidence, execution=False)
     if evidence.get("imports") != 0 or evidence.get("guest_bytes") != identity["bytes"]:
         raise ValueError("Missing or mismatched WASM validation evidence")
     if evidence.get("model_validation_feedback") != {"valid": True, "invalid": True, "unavailable": True, "cad_executed": False}:
@@ -66,6 +67,16 @@ def check_shared_guest_validation(evidence: dict) -> None:
             or type(row.get("valid_ms")) not in (int, float)
             or not 0 < row["valid_ms"] < 15000):
         raise ValueError("Missing or invalid shared guest validation evidence")
+
+
+def check_named_input(evidence: dict, *, execution: bool) -> None:
+    expected = {"exact_filename": True, "diagnostic": True, "fresh_default": True,
+                "invalid_filename_refused": True}
+    if execution:
+        expected["same_geometry_result"] = True
+    row = evidence.get("named_input")
+    if not isinstance(row, dict) or set(row) != set(expected) or any(row[key] is not True for key in expected):
+        raise ValueError("Missing or invalid named input evidence")
 
 
 def check_model_output(evidence: dict) -> None:
@@ -111,6 +122,7 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
         raise ValueError("Missing callback cancellation evidence")
     check_shared_guest_validation(evidence)
     check_model_output(evidence)
+    check_named_input(evidence, execution=True)
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -139,6 +151,7 @@ def verified_execution_guest(source: Path) -> Path:
         raise ValueError("Current execution guest identity or probe evidence mismatch")
     check_shared_guest_validation(evidence)
     check_model_output(evidence)
+    check_named_input(evidence, execution=True)
     return guest
 
 

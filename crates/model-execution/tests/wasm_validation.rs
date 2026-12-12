@@ -40,6 +40,17 @@ fn actual_cbpf_guest_validation_and_capability_denial(){
     let plate=validate(&mut validator,PLATE);
     assert!(equal(&plate.ir["objects"][0]["geometry"],&json!({"type":"cylinder","diameter":40,"height":5,"axis":"Z"})));
     models.insert("plate".into(),observe(&plate));
+    let filename="project/één model.py";
+    let named=validator.validate_named(filename,&format!("assert __file__ == {}\n{PLATE}",json!(filename))).unwrap();
+    assert!(equal(&named.ir,&plate.ir));
+    let diagnostic=validator.validate_named(filename,"raise RuntimeError('named model marker')").unwrap_err();
+    assert!(diagnostic.model_error&&diagnostic.progress==2);
+    assert!(diagnostic.message.contains(filename)&&diagnostic.message.contains("named model marker"),"{}",diagnostic.message);
+    for filename in ["", "bad\0filename", &"é".repeat(2049)]{
+        assert_eq!(validator.validate_named(filename,PLATE).unwrap_err().progress,0);
+    }
+    let fresh_named=validate(&mut validator,&format!("assert __file__ == '<model>'\n{PLATE}"));
+    assert!(equal(&fresh_named.ir,&plate.ir));
     let invalid=validator.validate("from cbpf import Box\nmodel = Box(").unwrap_err();
     assert_eq!(invalid.progress,2);
     assert!(invalid.model_error);
@@ -150,7 +161,7 @@ model = Cylinder(d=40, h=5)
     let unavailable_feedback=validator.validate_model("");
     assert!(matches!(&unavailable_feedback,ModelValidation::Unavailable(_)));
     let evidence=json!({"model_validation_feedback":{"valid":true,"invalid":true,"unavailable":true,"cad_executed":false},"imports":0,"guest_bytes":guest.len(),"compile_ms":compile_ms,
-        "models":models,"invalid_source":true,"runtime_error":true,"oversize_refused":true,
+        "models":models,"named_input":{"exact_filename":true,"diagnostic":true,"fresh_default":true,"invalid_filename_refused":true},"invalid_source":true,"runtime_error":true,"oversize_refused":true,
         "fresh_interpreter":true,"oversize_result_refused":true,"memory_limit_refused":true,
         "memory_failure":memory_failure.message,
         "host_file_read_write_denied":true,"host_network_denied":true,"host_process_denied":true,

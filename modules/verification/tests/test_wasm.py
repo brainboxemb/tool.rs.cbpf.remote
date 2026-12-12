@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from cbpf_remote_verification.wasm import (check_cad_cancellation, check_cancellation_evidence,
-                                          check_document_local_evidence, check_shared_guest_validation, check_model_output, prepare_real_cad_fixture,
+                                          check_document_local_evidence, check_shared_guest_validation, check_model_output, check_named_input, prepare_real_cad_fixture,
                                           real_cad_fixture, verified_execution_guest)
 
 
@@ -100,6 +100,27 @@ def model_output_evidence():
             "fresh": {"characters": 0, "bytes": 0, "truncated": False, "exact": True}}
 
 
+def named_input_evidence(execution=True):
+    row = {"exact_filename": True, "diagnostic": True, "fresh_default": True,
+           "invalid_filename_refused": True}
+    if execution:
+        row["same_geometry_result"] = True
+    return row
+
+
+class NamedInputTests(unittest.TestCase):
+    def test_exact_named_input_evidence(self):
+        for execution in (False, True):
+            row = named_input_evidence(execution)
+            check_named_input({"named_input": row}, execution=execution)
+            for key in row:
+                with self.subTest(execution=execution, key=key):
+                    with self.assertRaisesRegex(ValueError, "named input evidence"):
+                        check_named_input({"named_input": {**row, key: 1}}, execution=execution)
+            with self.assertRaisesRegex(ValueError, "named input evidence"):
+                check_named_input({}, execution=execution)
+
+
 class ModelOutputTests(unittest.TestCase):
     def test_requires_exact_bounds_and_fresh_output(self):
         check_model_output({"model_output": model_output_evidence()})
@@ -133,7 +154,8 @@ class WasmFixtureTests(unittest.TestCase):
         self.probe = {"imports": ["remote.command"], "synthetic": True,
                       "guest_bytes": self.guest.stat().st_size,
                       "shared_guest_validation": shared_guest_validation(),
-                      "model_output": model_output_evidence()}
+                      "model_output": model_output_evidence(),
+                      "named_input": named_input_evidence()}
         for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
