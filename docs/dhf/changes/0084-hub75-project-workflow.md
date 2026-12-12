@@ -8,3 +8,6 @@ Extend I082's existing named-model GUI smoke mode to accept a fixed project desc
 
 ## Acceptance
 Three distinct closed bodies. Center Plain Medium 17837.386443570107 mm³, Small 6694.433405670594 mm³, Edge Medium 11788.368618484608 mm³; exact catalog bounds and eight parameters within the catalog tolerances (0.0001 mm, 0.05 mm³). Confirm stable CAD revisions, unchanged source and descriptor, previous CAD documents, independent source histories and distinct target fingerprints. No enlarged product or test deadlines without measured evidence. Both platforms required before integration; no claim that all ten targets have run.
+
+## Test fixture arrangement
+Run the HUB75 workflow in a separate disposable SolidCraft session using the same installed desktop and exact relocated Remote executable. Seed the original 5 × 6 × 7 mm body as in the other desktop checks. Verify that body and the complete session inventory before and after the three target operations. Keep the existing standard desktop suite, including its scope checks, unchanged. Do not retry uncertain writes or change timeouts, geometry tolerances or admission rules. The two desktop sessions must both pass; this arrangement does not prove that the Windows timeout was caused by accumulated tabs.
