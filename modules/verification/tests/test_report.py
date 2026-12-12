@@ -184,6 +184,15 @@ class ReportTests(unittest.TestCase):
                 second=dict(model(2688,[-6,-7,-8],[6,7,8]),document_id="edge",
                             project_import_fingerprint="b"*64,applied_parameters=None))
             write("named-target-check.json", named)
+            hub75 = copy.deepcopy(named)
+            hub75.update(catalog_revision="14284b573cf9a4ce51a5efc4de27da65e9d2ea36",catalog_model=True,catalog_blobs_verified=True,
+                first=dict(model(17837.386443570107,[-40,-3,-40],[40,6,40]),document_id="hub75-center",
+                           project_import_fingerprint=digest,applied_parameters=None),
+                applied=dict(model(6694.433405670594,[-30,-2,-30],[30,4.4,30]),document_id="hub75-small",
+                             project_import_fingerprint=digest,applied_parameters={"source_document":"hub75-center"}),
+                second=dict(model(11788.368618484608,[-40,-3,-40],[40,6,3.855]),document_id="hub75-edge",
+                            project_import_fingerprint="b"*64,applied_parameters=None))
+            write("hub75-target-check.json", hub75)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -235,7 +244,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 52)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 53)
+            hub75["catalog_blobs_verified"] = False
+            write("hub75-target-check.json", hub75)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-018"), "FAIL")
+            hub75["catalog_blobs_verified"] = True
+            write("hub75-target-check.json", hub75)
             named["stale_apply_refused"] = False
             write("named-target-check.json", named)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-017"), "FAIL")

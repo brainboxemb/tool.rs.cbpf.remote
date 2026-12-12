@@ -48,6 +48,7 @@ pub(super) struct Smoke {
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
     parameter_model: bool,
+    catalog_model: bool,
     assistant_model: bool,
     parameter_documents: Vec<serde_json::Value>,
     background_tab: u64,
@@ -67,6 +68,7 @@ impl Smoke {
         let background_tab = view.editor.active_id();
         let mut project_root = None;
         let mut parameter_model = false;
+        let mut catalog_model = false;
         let mut assistant_model = false;
         let kind = match mode {
             Mode::Normal => return Ok(None),
@@ -104,6 +106,17 @@ impl Smoke {
                 // The second tab holds the actual model fixture.
                 // Keep a separate dirty source tab while running the actual model.
                 view.editor.set_text("# unsaved first tab".into());
+                if path.file_name().and_then(|n|n.to_str())==Some(crate::project::FILE_NAME){
+                    let project=crate::project::Project::load(&path)?;
+                    if project.settings.schema!=2||project.settings.targets.len()!=2{
+                        return Err("Expected two named catalog fixture targets".into());
+                    }
+                    view.editor.open_path(&project.entry()?.to_string_lossy())?;
+                    view.editor.set_text(format!("{}\n# Unsaved catalog entry",view.editor.text()));
+                    project_root=project.path.parent().map(Path::to_owned);
+                    catalog_model=true;
+                    Kind::NamedModel
+                }else{
                 view.editor.open_path(&path.to_string_lossy())?;
                 parameter_model = view.editor.text().contains("width_mm = 60");
                 let edited = if parameter_model { view.editor.text().replacen("width_mm = 60", "width_mm = 80", 1) }
@@ -122,10 +135,11 @@ impl Smoke {
                         Kind::NamedModel
                     }else{Kind::Model}
                 }else{Kind::Model}
+                }
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, catalog_model, assistant_model, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
@@ -490,7 +504,8 @@ impl Smoke {
                         }
                         1 if !view.project.busy()&&!view.explorer.busy()=>{
                             if view.project.selected_target()!=0||view.editor.tab_count()!=2
-                                ||!view.editor.text().contains("width_mm = 80"){
+                                ||if self.catalog_model{!view.editor.text().ends_with("# Unsaved catalog entry")}
+                                    else{!view.editor.text().contains("width_mm = 80")}{
                                 return Err("Named project did not preserve the edited first entry".into());
                             }
                             view.dispatch_workbench(client,WorkbenchCommand::Connect.id(),&json!({}))?;
@@ -504,8 +519,10 @@ impl Smoke {
                             let result=view.model_result.as_ref().ok_or("First target failed")?;
                             self.parameter_documents.push(parameter_document(result));
                             let snapshot=result.parameters.as_ref().map_err(|e|e.clone())?;
-                            view.parameter_draft.set(snapshot,"width_mm",90.0)?;
-                            view.parameter_draft.set(snapshot,"wall_mm",4.0)?;
+                            let changes:&[(&str,f64)]=if self.catalog_model{
+                                &[("size_mm",60.0),("wall_mm",2.0),("base_depth_mm",2.0),("guide_depth_mm",4.0)]
+                            }else{&[("width_mm",90.0),("wall_mm",4.0)]};
+                            for &(name,value) in changes{view.parameter_draft.set(snapshot,name,value)?;}
                             view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({}))?;
                             self.phase=4;
                         }
@@ -531,7 +548,7 @@ impl Smoke {
                         }
                         5 if client.state()==State::Connected&&!client.pending()=>{
                             let result=view.model_result.as_ref().ok_or("Second target Run failed")?;
-                            if view.project.selected_target()!=1||view.editor.identity()!=Some(root.join("edge.py").as_path())
+                            if view.project.selected_target()!=1||view.editor.identity()!=Some(view.project.target_path(1)?.as_path())
                                 ||view.editor.tab_count()!=3||view.editor.dirty_count()!=2
                                 ||!view.editor.contains_dirty_source(&self.history_source)
                                 ||!view.editor.contains_dirty_source("# unsaved first tab")
@@ -540,14 +557,14 @@ impl Smoke {
                                 return Err("Named Run lost target or source history".into());
                             }
                             let trace=client.trace().snapshot().ok_or("Trace busy")?;
-                            if trace.omitted!=0||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success){
+                            if (!self.catalog_model&&trace.omitted!=0)||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success){
                                 return Err("Unexpected named target CAD traffic".into());
                             }
                             let second=parameter_document(result);
                             println!("{}",json!({"first":self.parameter_documents[0],"applied":self.parameter_documents[1],"second":second,
                                 "stale_apply_refused":true,"dirty_source_preserved":true,"separate_history":true,
                                 "source_tabs":view.editor.tab_count(),"dirty_tabs":view.editor.dirty_count(),
-                                "active_target":"Edge"}));
+                                "active_target":"Edge","catalog_model":self.catalog_model,"trace_omitted":trace.omitted}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

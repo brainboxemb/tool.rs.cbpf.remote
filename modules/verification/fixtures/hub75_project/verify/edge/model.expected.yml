@@ -1,0 +1,85 @@
+# Independent model expectations. See docs/verification.md for fields and units.
+tolerance_mm: 0.0001
+
+tolerance_mm3: 0.05
+
+bodies:
+  - closed: true
+    minimum: [-40, -3, -40]
+    maximum: [40, 6, 3.855]
+    volume_mm3: 11788.368618484608
+
+parameters:
+  size_mm:
+    unit: "mm"
+    value: 80
+  wall_mm:
+    unit: "mm"
+    value: 4
+  base_depth_mm:
+    unit: "mm"
+    value: 3
+  guide_depth_mm:
+    unit: "mm"
+    value: 6
+  fit_mm:
+    unit: "mm"
+    value: 0.25
+  screw_d_mm:
+    unit: "mm"
+    value: 3.4
+  screw_x_mm:
+    unit: "mm"
+    value: 8
+  key_height_mm:
+    unit: "mm"
+    value: 4
+
+edits:
+  - changes:
+      size_mm: 60
+      wall_mm: 2
+      base_depth_mm: 2
+      guide_depth_mm: 4
+    bodies:
+      - closed: true
+        minimum: [-30, -2, -30]
+        maximum: [30, 4.4, 1.855]
+        volume_mm3: 4219.6754252077
+  - changes:
+      size_mm: 100
+      wall_mm: 6
+      base_depth_mm: 4
+      guide_depth_mm: 10
+    bodies:
+      - closed: true
+        minimum: [-50, -4, -50]
+        maximum: [50, 10, 5.855]
+        volume_mm3: 28480.57240765848
+  - changes:
+      size_mm: 80
+      wall_mm: 4
+      base_depth_mm: 3
+      guide_depth_mm: 6
+    bodies:
+      - closed: true
+        minimum: [-40, -3, -40]
+        maximum: [40, 6, 3.855]
+        volume_mm3: 11788.368618484608
+
+appearance:
+  color: "#B80D0A"
+
+reference_step:
+  file: "reference/edge/production-reference.step"
+  git_blob: "96c41ad2d93dcb038b5b0ec07074cf96438fe5ad"
+  tolerance_mm: 0.05
+  volume_tolerance_mm3: 0.05
+  spacing_mm: 0.25
+
+native_commands:
+  "solid.extrude": 2
+  "solid.loft": 2
+  "solid.hole": 0
+  "solid.revolve": 4
+  "sketch.mirror": 3

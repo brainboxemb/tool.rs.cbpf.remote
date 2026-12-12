@@ -14,6 +14,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+import yaml
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
@@ -653,7 +654,7 @@ def check_project_parameter_model(port, token, binary, token_file, cbpf_source, 
         (EVIDENCE / "gui-project-parameter-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
 
 
-def check_named_project_model(port, token, binary, cbpf_source, original, before, app_env, cwd):
+def check_named_project_model(port, token, binary, cbpf_source, original, before, app_env, cwd, catalog=False):
     """Actual workbench target switch and stale Apply refusal, independently measured."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -662,26 +663,62 @@ def check_named_project_model(port, token, binary, cbpf_source, original, before
         return reference_call(port, token, "engine.execute", request)
     with tempfile.TemporaryDirectory(prefix="cbpf-named-target-", dir=cwd) as directory:
         root = Path(directory)
-        helper = root / "helpers" / "helper.py"
-        helper.parent.mkdir()
-        helper.write_text("from cbpf import Box\n", encoding="utf-8")
-        first = root / "center.py"
-        second = root / "edge.py"
-        descriptor = root / "proj.yml"
-        source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
-        original_import = "from cbpf import Box, Parameter, half, midpoint, num"
-        assert source.count(original_import) == 1
-        first.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"), encoding="utf-8")
-        second.write_text("from helper import Box\nmodel = Box(12, 14, 16)\n", encoding="utf-8")
-        descriptor.write_text("schema: 2\nimport_paths: [helpers]\ntargets:\n  - {name: Center, entry: center.py}\n  - {name: Edge, entry: edge.py}\n", encoding="utf-8")
-        saved = {path:path.read_bytes() for path in (helper, first, second, descriptor)}
+        if catalog:
+            fixture = Path(__file__).resolve().parents[2] / "fixtures" / "hub75_project"
+            manifest = json.loads((fixture / "manifest.json").read_text(encoding="utf-8"))
+            assert manifest["catalog_revision"] == "14284b573cf9a4ce51a5efc4de27da65e9d2ea36"
+            for relative, expected_blob in manifest["blobs"].items():
+                data = (fixture / relative).read_bytes()
+                blob = hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+                assert blob == expected_blob, relative
+                if relative.startswith("cbpf/"):
+                    path = root / relative.removeprefix("cbpf/")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            first = root / "center/variants/plain.py"
+            second = root / "edge/model.py"
+            descriptor = root / "proj.yml"
+            descriptor.write_text("schema: 2\nimport_paths: ['.']\ntargets:\n  - {name: Center, entry: center/variants/plain.py}\n  - {name: Edge, entry: edge/model.py}\n", encoding="utf-8")
+            saved = {path:path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            center = yaml.safe_load((fixture / "verify/center/variants/plain.expected.yml").read_text(encoding="utf-8"))
+            edge = yaml.safe_load((fixture / "verify/edge/model.expected.yml").read_text(encoding="utf-8"))
+            edits = center["edits"][0]
+            expectations = [center["bodies"][0], edits["bodies"][0], edge["bodies"][0]]
+            expected = [(item["volume_mm3"], item["minimum"], item["maximum"]) for item in expectations]
+            parameter_expectations = [center["parameters"],
+                {name:{**value,"value":edits["changes"].get(name,value["value"])} for name,value in center["parameters"].items()},
+                edge["parameters"]]
+            changes = edits["changes"]
+            volume_tolerance, bounds_tolerance = center["tolerance_mm3"],center["tolerance_mm"]
+            assert (volume_tolerance,bounds_tolerance)==(edge["tolerance_mm3"],edge["tolerance_mm"])
+            prefix = "hub75-target"
+        else:
+            helper = root / "helpers" / "helper.py"
+            helper.parent.mkdir()
+            helper.write_text("from cbpf import Box\n", encoding="utf-8")
+            first = root / "center.py"
+            second = root / "edge.py"
+            descriptor = root / "proj.yml"
+            source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
+            original_import = "from cbpf import Box, Parameter, half, midpoint, num"
+            assert source.count(original_import) == 1
+            first.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"), encoding="utf-8")
+            second.write_text("from helper import Box\nmodel = Box(12, 14, 16)\n", encoding="utf-8")
+            descriptor.write_text("schema: 2\nimport_paths: [helpers]\ntargets:\n  - {name: Center, entry: center.py}\n  - {name: Edge, entry: edge.py}\n", encoding="utf-8")
+            saved = {path:path.read_bytes() for path in (helper, first, second, descriptor)}
+            expected = [(56980,[-37,-38.5,-5],[37,38.5,5]),(70520,[-41,-43,-5],[41,43,5]),(2688,[-6,-7,-8],[6,7,8])]
+            changes = {"width_mm":90,"wall_mm":4}
+            volume_tolerance = bounds_tolerance = .001
+            prefix = "named-target"
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, None)
-        args = [str(binary), "--gui-model-smoke", str(first)]
-        with (EVIDENCE / "named-target-out.txt").open("wb") as out, (EVIDENCE / "named-target-error.txt").open("wb") as err:
-            measured("Actual named target Run and Apply", args, stdout=out, stderr=err, timeout=60,
-                     env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
-        observed = json.loads((EVIDENCE / "named-target-out.txt").read_text(encoding="utf-8"))
+        args = [str(binary), "--gui-model-smoke", str(descriptor if catalog else first)]
+        result = measured_control_check("Actual HUB75 target Run and Apply" if catalog else "Actual named target Run and Apply",
+                     prefix, token, args, timeout=60, env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+        observed = json.loads(result.stdout)
+        (EVIDENCE / f"{prefix}-out.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
+        (EVIDENCE / f"{prefix}-error.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
+        assert observed["catalog_model"] is catalog
         assert all(observed[key] is True for key in ("stale_apply_refused", "dirty_source_preserved", "separate_history"))
         assert observed["source_tabs"] == 3 and observed["dirty_tabs"] == 2 and observed["active_target"] == "Edge"
         docs = [observed[key] for key in ("first", "applied", "second")]
@@ -690,29 +727,39 @@ def check_named_project_model(port, token, binary, cbpf_source, original, before
         after = execute("document.list", {})
         assert {row["document_id"] for row in after["documents"]} == identifiers | set(previous)
         assert after["active_document_id"] == docs[-1]["document_id"]
-        expected = [(56980,[-37,-38.5,-5],[37,38.5,5]),(70520,[-41,-43,-5],[41,43,5]),(2688,[-6,-7,-8],[6,7,8])]
         for doc, (volume, low, high) in zip(docs, expected, strict=True):
             identifier = doc["document_id"]
             independent = execute("inspect.measure", {}, identifier)
             assert independent == doc["measurement"] and independent["body_count"] == 1
             body = independent["bodies"][0]
-            assert body["closed"] is True and abs(body["volume_mm3"]-volume) <= .001
-            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],low,strict=True))
-            assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],high,strict=True))
+            assert body["closed"] is True and abs(body["volume_mm3"]-volume) <= volume_tolerance
+            assert all(abs(a-b)<=bounds_tolerance for a,b in zip(body["bbox"]["min"],low,strict=True))
+            assert all(abs(a-b)<=bounds_tolerance for a,b in zip(body["bbox"]["max"],high,strict=True))
             revision_before = execute("document.revision", {}, identifier)
             table = execute("parameters.list", {"filter":"all"}, identifier)
             revision = execute("document.revision", {}, identifier)
             assert revision_before == revision and doc["parameter_observation"] == {**revision,"table":table}
             assert next(row for row in after["documents"] if row["document_id"]==identifier)["path"] is None
             doc["independent_measurement"] = independent
-        for doc, (width, wall, inner) in zip(docs[:2], ((80,3,74),(90,4,82)), strict=True):
-            table = doc["parameter_observation"]["table"]
-            assert {r["name"]:r["value"] for r in table["parameters"] if r["source"]=="user"} == {
-                "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
-            assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
+        if catalog:
+            for doc, params in zip(docs, parameter_expectations, strict=True):
+                table = doc["parameter_observation"]["table"]
+                rows = {r["name"]:r for r in table["parameters"] if r["source"]=="user"}
+                assert set(rows)==set(params)
+                assert all(rows[name]["unit"]==expected["unit"] and
+                    abs(rows[name]["value"]-expected["value"])<=bounds_tolerance for name,expected in params.items())
+                assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
+            observed["catalog_revision"] = manifest["catalog_revision"]
+            observed["catalog_blobs_verified"] = True
+        else:
+            for doc, (width, wall, inner) in zip(docs[:2], ((80,3,74),(90,4,82)), strict=True):
+                table = doc["parameter_observation"]["table"]
+                assert {r["name"]:r["value"] for r in table["parameters"] if r["source"]=="user"} == {
+                    "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
+                assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
         assert docs[0]["applied_parameters"] is None and docs[2]["applied_parameters"] is None
         assert docs[1]["applied_parameters"]["source_document"] == docs[0]["document_id"]
-        assert docs[1]["applied_parameters"]["changes"] == {"width_mm":90,"wall_mm":4}
+        assert docs[1]["applied_parameters"]["changes"] == changes
         fingerprints = [doc["project_import_fingerprint"] for doc in docs]
         assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in fingerprints)
         assert fingerprints[0]==fingerprints[1] and fingerprints[0]!=fingerprints[2]
@@ -723,7 +770,7 @@ def check_named_project_model(port, token, binary, cbpf_source, original, before
         assert all(path.read_bytes()==data for path,data in saved.items())
         observed.update(previous_documents_preserved=True, source_files_unchanged=True, parameter_observation_verified=True,
                         distinct_target_fingerprints=True, exact_inventory_verified=True)
-        (EVIDENCE / "named-target-check.json").write_text(json.dumps(observed,indent=2)+"\n", encoding="utf-8")
+        (EVIDENCE / f"{prefix}-check.json").write_text(json.dumps(observed,indent=2)+"\n", encoding="utf-8")
 
 
 def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
@@ -941,6 +988,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         check_project_parameter_model(port, token, gui_binary, token_file, cbpf_source,
                                                       original, before, app_env, root)
                         check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root)
+                        check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root, catalog=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                 finally:

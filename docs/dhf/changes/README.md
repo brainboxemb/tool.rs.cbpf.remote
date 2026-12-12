@@ -165,6 +165,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I082 | [Project target Run and Apply](0082-target-run.md) |
 
+| I084 | [HUB75 project workflow](0084-hub75-project-workflow.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -86,6 +86,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "CAD-018":
+        return "I084"
     if identifier == "CAD-017":
         return "I082"
     if identifier == "UI-020":
@@ -261,15 +263,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     named_docs = [named.get(key, {}) for key in ("first", "applied", "second")]
     named_ids = [doc.get("document_id") for doc in named_docs]
     named_digests = [doc.get("project_import_fingerprint", "") for doc in named_docs]
-    def named_geometry(doc, volume, low, high):
+    def named_geometry(doc, volume, low, high, volume_tolerance=.001, bounds_tolerance=.001):
         geometry = doc.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
         return (doc.get("measurement")==geometry and geometry.get("body_count")==1 and len(bodies)==1
                 and bodies[0].get("closed") is True
-                and isinstance(bodies[0].get("volume_mm3"),(int,float))
-                and abs(bodies[0]["volume_mm3"]-volume)<=.001
-                and all(abs(a-b)<=.001 for a,b in zip(bodies[0].get("bbox",{}).get("min",[]),low))
-                and all(abs(a-b)<=.001 for a,b in zip(bodies[0].get("bbox",{}).get("max",[]),high))
+                and near(bodies[0].get("volume_mm3"),volume,volume_tolerance)
+                and all(near(a,b,bounds_tolerance) for a,b in zip(bodies[0].get("bbox",{}).get("min",[]),low))
+                and all(near(a,b,bounds_tolerance) for a,b in zip(bodies[0].get("bbox",{}).get("max",[]),high))
                 and len(bodies[0].get("bbox",{}).get("min",[]))==3
                 and len(bodies[0].get("bbox",{}).get("max",[]))==3)
     case("CAD-017", "Actual named project Center Run and Apply, then Edge Run; three independently measured distinct CAD documents, shared helpers, stale Apply refused and previous editor/CAD state preserved.",
@@ -285,6 +286,25 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and named_docs[0].get("applied_parameters") is None and named_docs[2].get("applied_parameters") is None
          and (named_docs[1].get("applied_parameters") or {}).get("source_document")==named_ids[0],
          "named-target-check.json", "control")
+
+    hub75 = read("hub75-target-check.json")
+    hub75_docs = [hub75.get(key,{}) for key in ("first","applied","second")]
+    hub75_ids = [doc.get("document_id") for doc in hub75_docs]
+    hub75_digests = [doc.get("project_import_fingerprint","") for doc in hub75_docs]
+    case("CAD-018", "Actual published HUB75 Center Plain Medium, Center Small Apply and Edge Medium; independent catalog bounds, volumes and eight parameters; unchanged shared files and earlier CAD documents.",
+         hub75, hub75.get("catalog_revision")=="14284b573cf9a4ce51a5efc4de27da65e9d2ea36" and len(set(hub75_ids))==3 and all(hub75_ids)
+         and all(hub75.get(k) is True for k in ("catalog_model","catalog_blobs_verified","stale_apply_refused",
+             "dirty_source_preserved","separate_history","previous_documents_preserved","source_files_unchanged",
+             "parameter_observation_verified","distinct_target_fingerprints","exact_inventory_verified"))
+         and hub75.get("source_tabs")==3 and hub75.get("dirty_tabs")==2 and hub75.get("active_target")=="Edge"
+         and all(re.fullmatch(r"[0-9a-f]{64}",digest) for digest in hub75_digests)
+         and hub75_digests[0]==hub75_digests[1]!=hub75_digests[2]
+         and all(named_geometry(doc,*expected,.05,.0001) for doc,expected in zip(hub75_docs,
+             ((17837.386443570107,[-40,-3,-40],[40,6,40]),(6694.433405670594,[-30,-2,-30],[30,4.4,30]),
+              (11788.368618484608,[-40,-3,-40],[40,6,3.855]))))
+         and hub75_docs[0].get("applied_parameters") is None and hub75_docs[2].get("applied_parameters") is None
+         and (hub75_docs[1].get("applied_parameters") or {}).get("source_document")==hub75_ids[0],
+         "hub75-target-check.json", "control")
 
     primitives = read("primitive-check.json")
     for identifier, name, volume, low, high in (
