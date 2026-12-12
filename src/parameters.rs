@@ -43,11 +43,22 @@ fn literal_matches(expression: &str, unit: &str, value: f64) -> bool {
 
 impl Snapshot {
     pub fn from_observation(document: &str, before: &Value, table: Value, after: &Value) -> Result<Self, String> {
-        if document.is_empty() || before["document_id"] != document || after["document_id"] != document
-            || before["revision"].as_u64().is_none() || before["revision"] != after["revision"] {
-            return Err("CAD document or revision changed during parameter read".into());
+        const PREFIX: &str = "CAD document or revision changed during parameter read";
+        if document.is_empty() {
+            return Err(format!("{PREFIX}: missing target document"));
         }
-        let revision = before["revision"].as_u64().unwrap();
+        let before_matches = before["document_id"].as_str() == Some(document);
+        let after_matches = after["document_id"].as_str() == Some(document);
+        if !before_matches || !after_matches {
+            return Err(format!("{PREFIX}: target mismatch (before matches: {before_matches}, after matches: {after_matches})"));
+        }
+        let revision = before["revision"].as_u64()
+            .ok_or_else(|| format!("{PREFIX}: invalid revision before read"))?;
+        let after_revision = after["revision"].as_u64()
+            .ok_or_else(|| format!("{PREFIX}: invalid revision after read"))?;
+        if revision != after_revision {
+            return Err(format!("{PREFIX}: revision before {revision}, after {after_revision}"));
+        }
         let items = table["parameters"].as_array().ok_or("Missing parameter rows")?;
         if table["count"].as_u64() != Some(items.len() as u64) || !table["cycles"].is_array() {
             return Err("Invalid parameter table metadata".into());
@@ -147,6 +158,28 @@ mod tests {
         draft.revert();
         assert!(!draft.dirty());
     }
+    #[test]
+    fn mismatch_diagnostic_identifies_failed_observation_without_raw_ids() {
+        let wrong = json!({"document_id":"untrusted-id","revision":8});
+        let invalid = json!({"document_id":"generated","revision":"not numeric"});
+        let changed = json!({"document_id":"generated","revision":9});
+        for (target, before, after, reason) in [
+            ("", revision(), revision(), "missing target document"),
+            ("generated", wrong.clone(), revision(), "before matches: false, after matches: true"),
+            ("generated", revision(), wrong.clone(), "before matches: true, after matches: false"),
+            ("generated", wrong.clone(), wrong, "before matches: false, after matches: false"),
+            ("generated", invalid.clone(), revision(), "invalid revision before read"),
+            ("generated", revision(), invalid, "invalid revision after read"),
+            ("generated", revision(), changed, "revision before 8, after 9"),
+        ] {
+            let error = Snapshot::from_observation(target,&before,table(),&after).unwrap_err();
+            assert!(error.starts_with("CAD document or revision changed during parameter read"));
+            assert!(error.contains(reason), "{error}");
+            assert!(!error.contains("untrusted-id"));
+            assert!(!error.contains("not numeric"));
+        }
+    }
+
     #[test]
     fn stale_wrong_and_malformed_observations_are_refused() {
         for after in [json!({"document_id":"other","revision":8}),json!({"document_id":"generated","revision":9}),json!({})] {

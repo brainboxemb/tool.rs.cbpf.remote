@@ -49,6 +49,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let run_model = argument.as_deref() == Some("--gui-assistant-model-smoke");
         return run_gui(gui::Mode::AssistantSmoke { python, root, run_model });
     }
+    if argument.as_deref() == Some("--gui-mcp-smoke") {
+        if std::env::args().nth(2).is_some(){return Err("Unexpected MCP smoke argument".into());}
+        return run_gui(gui::Mode::McpSmoke);
+    }
     if argument.as_deref() == Some("--gui-project-smoke") {
         let mut args = std::env::args().skip(2);
         let root = PathBuf::from(args.next().ok_or("Missing project fixture folder")?);

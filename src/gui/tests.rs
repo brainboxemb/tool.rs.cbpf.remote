@@ -52,7 +52,7 @@ fn shared_workbench_dispatch_reports_actual_submission_and_refuses_busy_or_inval
     view.editor.set_text("from cbpf import Box\nmodel = Box(1,2,3)".into());
     let args=json!({});
     assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
-        json!({"state":"disconnected","pending_action_id":null}));
+        json!({"state":"disconnected","pending_action_id":null,"observation":null}));
     for name in ["model.run","parameters.apply","connection.check","connection.disconnect","engine.execute"] {
         assert!(view.dispatch_workbench(&mut client,name,&args).is_err(),"{name}");
         assert!(!client.pending());
@@ -69,13 +69,13 @@ fn shared_workbench_dispatch_reports_actual_submission_and_refuses_busy_or_inval
     let id=reply["action_id"].as_u64().unwrap();
     assert_eq!(reply["status"],"submitted");
     assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
-        json!({"state":"connecting","pending_action_id":id}));
+        json!({"state":"connecting","pending_action_id":id,"observation":null}));
     assert!(view.dispatch_workbench(&mut client,"connection.connect",&args).is_err());
     let event=client.wait(Duration::from_secs(5)).unwrap();
     assert_eq!(event.id,id);
     view.apply(event);
     assert_eq!(view.dispatch_workbench(&mut client,"connection.status",&args).unwrap(),
-        json!({"state":"failed","pending_action_id":null}));
+        json!({"state":"failed","pending_action_id":null,"observation":null}));
     assert!(view.message.contains("regular file"));
     let disconnect=view.dispatch_workbench(&mut client,"connection.disconnect",&args).unwrap();
     let event=client.wait(Duration::from_secs(5)).unwrap();
