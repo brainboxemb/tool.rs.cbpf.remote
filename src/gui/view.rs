@@ -36,7 +36,7 @@ pub(super) struct View {
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
-    recent: super::recent::Recent,
+    pub(super) recent: super::recent::Recent,
     recent_folder_pending: bool,
     recent_project_pending: bool,
     #[cfg(not(windows))]
@@ -70,7 +70,7 @@ impl View {
     fn recent_record(&mut self,kind:super::recent::Kind,path:&Path){
         if let Err(error)=self.recent.record(kind,path){self.dock.record("Open Recent",&error,true);}
     }
-    fn recent_open(&mut self,item:super::recent::Item,ctx:&egui::Context){
+    pub(super) fn recent_open(&mut self,item:super::recent::Item,ctx:&egui::Context){
         use super::recent::Kind;
         match item.kind{
             Kind::File=>match item.path.to_str(){
@@ -93,7 +93,12 @@ impl View {
                 for item in items{
                     ui.horizontal(|ui|{
                         let path=item.path.display().to_string();
-                        if ui.button(&path).on_hover_text(&path).clicked(){selected=Some(item.clone());ui.close();}
+                        let label=if path.chars().count()>90{
+                            let end=path.chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+                            format!("{}…{end}",path.chars().take(24).collect::<String>())
+                        }else{path.clone()};
+                        let kind=match item.kind{super::recent::Kind::Project=>"Project",super::recent::Kind::Folder=>"Folder",super::recent::Kind::File=>"File"};
+                        if ui.button(format!("{kind}: {label}")).on_hover_text(path).clicked(){selected=Some(item.clone());ui.close();}
                         if ui.small_button("×").on_hover_text("Remove from recent items").clicked(){remove=Some(item.clone());}
                     });
                 }
