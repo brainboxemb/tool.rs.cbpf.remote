@@ -195,6 +195,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I103 | [Single and named targets in one form](0103-target-form.md) |
 
+| I102 | [Explicit project switch decisions](0102-project-switch.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
