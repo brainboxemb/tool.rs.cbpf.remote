@@ -195,6 +195,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I103 | [Single and named targets in one form](0103-target-form.md) |
 
+| I102 | [Explicit project switch decisions](0102-project-switch.md) |
+
 | I104 | [Independent GUI verification ownership](0104-gui-ci-ownership.md) |
 
 ## Evidence

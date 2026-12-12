@@ -36,6 +36,27 @@ impl ProjectPane {
     }
     pub(super) fn commit_target(&mut self,index:usize){self.selected_target=index;}
 
+    /// Identity of a target in the saved descriptor; used to retain the user's
+    /// requested entry across an explicit draft save and target reorder.
+    pub(super) fn saved_target_source(&self, index: usize) -> Result<PathBuf, String> {
+        self.project.as_ref().ok_or("No project open")?.target_entry(index)
+    }
+
+    pub(super) fn saved_target_index(&self, source: &Path) -> Option<usize> {
+        self.project.as_ref()?.target_index(source)
+    }
+
+    pub(super) fn association_needs_decision(&self, descriptor: &Path, source: &Path) -> bool {
+        self.dirty() && match self.project.as_ref().filter(|project| project.path == descriptor) {
+            Some(project) => project.target_index(source).is_some_and(|index| index != self.selected_target),
+            None => true,
+        }
+    }
+
+    pub(super) fn revert(&mut self) {
+        if !self.busy() { self.form = self.project.as_ref().map(|project| project.settings.clone()); }
+    }
+
     fn start(&mut self, open_entry: bool, ctx: &egui::Context,
              task: impl FnOnce() -> Result<Project, String> + Send + 'static) -> Result<(), String> {
         if self.busy() { return Err("Project action already pending".into()); }
@@ -221,7 +242,7 @@ impl ProjectPane {
             });
         });
         self.visible = visible;
-        if revert { self.form = self.project.as_ref().map(|project| project.settings.clone()); }
+        if revert { self.revert(); }
         if save { self.save(&ctx)?; }
         Ok(browse)
     }
@@ -248,7 +269,7 @@ fn remove_target(form: &mut Settings, index: usize, saved_schema: u32) {
     }
 }
 
-fn display_path(path: &Path) -> String {
+pub(super) fn display_path(path: &Path) -> String {
     let path = path.to_string_lossy();
     if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
