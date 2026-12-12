@@ -132,6 +132,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
 
+| I059 | [Correlated cancellation](0059-request-cancellation.md) |
+
+| I059b | [Interrupt cancelled WASM evaluation](0059b-wasm-cancellation.md) |
+
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
 | I066 | [Shared workbench commands](0066-workbench-commands.md) |
@@ -165,6 +169,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I081 | [Open Recent](0081-open-recent.md) |
 
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
+
+| I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
 ## Evidence
 
