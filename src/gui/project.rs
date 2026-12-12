@@ -60,14 +60,20 @@ impl ProjectPane {
     /// Associate an explicitly opened Python source without opening another tab
     /// or displaying the settings form. Return true when a load was started.
     pub(super) fn associate_source(&mut self, path: PathBuf, source: PathBuf, ctx: &egui::Context) -> Result<bool, String> {
-        if self.dirty() {
-            if let Some(project) = self.project.as_ref().filter(|project| project.path == path) {
-                if project.target_index(&source).is_none_or(|index| index == self.selected_target) {
-                    return Ok(false);
-                }
+        if self.busy() { return Err("Project action already pending".into()); }
+        if let Some(project) = self.project.as_ref().filter(|project| project.path == path) {
+            // The loaded project and unsaved form remain the owners. Opening a
+            // helper or the already-selected entry must not reload the form.
+            if let Some(index) = project.target_index(&source).filter(|index| *index != self.selected_target) {
+                if self.dirty() { self.visible = true; }
+                if self.target_path(index)? != source { return Err("Project target identity changed".into()); }
+                self.commit_target(index);
             }
+            return Ok(false);
+        }
+        if self.dirty() {
             self.visible = true;
-            return Err("Save or revert the existing project settings before changing project or target".into());
+            return Err("Save or revert the existing project settings before changing project".into());
         }
         let visible = self.visible;
         self.start(false, ctx, move || Project::load(&path))?;
