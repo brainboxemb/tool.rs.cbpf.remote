@@ -1,13 +1,16 @@
 //! Actual CBPF guest validation and bounded execution. No WASI or agent launch.
 //! Each evaluation owns a fresh instance. Only the trusted build supplies WASM.
 use serde_json::Value;
-use std::{sync::mpsc,time::{Duration,Instant},thread};
+mod input;
+use std::{sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}},time::{Duration,Instant},thread};
 use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimits,StoreLimitsBuilder,Trap};
 
 #[cfg(feature="wasm-execution")]
 mod execution;
 #[cfg(feature="wasm-execution")]
 pub use execution::{Execution,ExecutionResult,ExecutionReport};
+#[cfg(feature="embedded-wasm")]
+mod embedded;
 #[cfg(feature="wasm-execution-probe")]
 mod probe;
 #[cfg(feature="wasm-execution-probe")]
@@ -17,6 +20,8 @@ enum EvaluationMode {
     Validate,
     #[cfg(feature="wasm-execution")]
     Execute(std::sync::Arc<std::sync::Mutex<execution::State>>),
+    #[cfg(feature="wasm-execution")]
+    ValidateExecutionGuest(std::sync::Arc<std::sync::Mutex<execution::State>>),
 }
 
 struct StoreState {
@@ -39,6 +44,7 @@ pub struct ValidationFailure{
 }
 impl ValidationFailure{
     fn boundary(message:impl ToString)->Self{Self{message:message.to_string(),progress:0,resource:None,model_error:false}}
+    fn cancelled(progress:u32)->Self{Self{message:"Model evaluation cancelled".into(),progress,resource:Some("Cancelled"),model_error:false}}
 }
 #[derive(Debug)]
 pub struct Validation{
@@ -46,6 +52,29 @@ pub struct Validation{
     pub memory_bytes:usize,
     pub fuel_used:u64,
     pub elapsed:Duration,
+}
+
+fn cancelled(flag:Option<&AtomicBool>)->bool{
+    flag.is_some_and(|flag|flag.load(Ordering::Acquire))
+}
+
+// One watchdog per fresh store. Joining it before returning prevents a late
+// epoch increment from interrupting the next evaluation on this engine.
+fn watch_evaluation(engine:Engine,wait:mpsc::Receiver<()>,timeout:Duration,flag:Option<Arc<AtomicBool>>){
+    let deadline=Instant::now()+timeout;
+    loop{
+        if cancelled(flag.as_deref()){
+            engine.increment_epoch();
+            return;
+        }
+        let remaining=deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero(){engine.increment_epoch();return;}
+        let interval=if flag.is_some(){remaining.min(Duration::from_millis(10))}else{remaining};
+        match wait.recv_timeout(interval){
+            Ok(())|Err(mpsc::RecvTimeoutError::Disconnected)=>return,
+            Err(mpsc::RecvTimeoutError::Timeout)=>{},
+        }
+    }
 }
 
 pub struct Validator{engine:Engine,module:Module}
@@ -83,33 +112,37 @@ impl Validator{
     }
 
     pub fn validate(&mut self,source:&str)->Result<Validation,ValidationFailure>{
-        self.evaluate(source,FUEL,DEADLINE,EvaluationMode::Validate)
+        self.validate_named("<model>",source)
+    }
+
+    pub fn validate_named(&mut self,filename:&str,source:&str)->Result<Validation,ValidationFailure>{
+        self.evaluate(filename,source,FUEL,DEADLINE,EvaluationMode::Validate)
     }
 
     /// Actual CBPF model loading only. No raw IR or CAD access is returned.
     pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
-        use crate::ModelValidation;
-        match self.validate(source){
-            Ok(_)=>ModelValidation::Valid,
-            Err(error) if error.model_error=>ModelValidation::Invalid(error.message),
-            Err(error)=>ModelValidation::Unavailable(error.message),
-        }.bounded()
+        project_model_validation(self.validate(source))
     }
 
-    fn evaluate(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
+    fn evaluate(&mut self,filename:&str,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
+        self.evaluate_with_cancel(filename,source,fuel,timeout,mode,None)
+    }
+
+    fn evaluate_with_cancel(&mut self,filename:&str,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode,
+                            flag:Option<Arc<AtomicBool>>)->Result<Validation,ValidationFailure>{
         let started=Instant::now();
-        if source.is_empty()||source.len()>crate::MODEL_SOURCE_LIMIT||source.contains('\0'){
-            return Err(ValidationFailure::boundary("Invalid source size or encoding"));
-        }
+        if cancelled(flag.as_deref()){return Err(ValidationFailure::cancelled(0));}
+        let input=input::encode(filename,source).map_err(ValidationFailure::boundary)?;
         let limits=StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(10000)
             .instances(1).tables(1).memories(1).trap_on_grow_failure(true).build();
         #[cfg(feature="wasm-execution")]
-        let execution=match mode{
-            EvaluationMode::Validate=>None,
-            EvaluationMode::Execute(state)=>Some(state),
+        let (execution,execute)=match mode{
+            EvaluationMode::Validate=>(None,false),
+            EvaluationMode::Execute(state)=>(Some(state),true),
+            EvaluationMode::ValidateExecutionGuest(state)=>(Some(state),false),
         };
         #[cfg(feature="wasm-execution")]
-        let execute=execution.is_some();
+        let link_command=execution.is_some();
         #[cfg(not(feature="wasm-execution"))]
         let execute={let _=mode; false};
         let mut store=Store::new(&self.engine,StoreState{
@@ -123,14 +156,14 @@ impl Validator{
         store.epoch_deadline_trap();
         let (done,wait)=mpsc::channel();
         let engine=self.engine.clone();
-        let watchdog=thread::Builder::new().name("wasm-validation-deadline".into()).spawn(move||{
-            if matches!(wait.recv_timeout(timeout),Err(mpsc::RecvTimeoutError::Timeout)){engine.increment_epoch();}
-        }).map_err(ValidationFailure::boundary)?;
+        let watchdog=thread::Builder::new().name("wasm-evaluation-watchdog".into())
+            .spawn(move||watch_evaluation(engine,wait,timeout,flag))
+            .map_err(ValidationFailure::boundary)?;
         let result=(||{
             // Ordinary validation always instantiates with no imports.
-            // Only explicit execution links the caller-owned handler.
+            // Validation of the execution guest links only a deny-only state.
             #[cfg(feature="wasm-execution")]
-            let imports:Vec<wasmtime::Extern>=if execute{
+            let imports:Vec<wasmtime::Extern>=if link_command{
                 vec![wasmtime::Func::wrap(&mut store,execution::dispatch).into()]
             }else{vec![]};
             #[cfg(not(feature="wasm-execution"))]
@@ -138,9 +171,9 @@ impl Validator{
             let instance=Instance::new(&mut store,&self.module,&imports).map_err(ValidationFailure::boundary)?;
             let memory=instance.get_memory(&mut store,"memory").ok_or_else(||ValidationFailure::boundary("Guest memory missing"))?;
             let reserve=instance.get_typed_func::<u32,u32>(&mut store,"reserve_source").map_err(ValidationFailure::boundary)?;
-            let ptr=reserve.call(&mut store,source.len() as u32).map_err(ValidationFailure::boundary)? as usize;
+            let ptr=reserve.call(&mut store,input.len() as u32).map_err(ValidationFailure::boundary)? as usize;
             if ptr==0{return Err(ValidationFailure::boundary("Source reservation refused"));}
-            memory.write(&mut store,ptr,source.as_bytes()).map_err(ValidationFailure::boundary)?;
+            memory.write(&mut store,ptr,&input).map_err(ValidationFailure::boundary)?;
             if reserve.call(&mut store,1).map_err(ValidationFailure::boundary)?!=0{
                 return Err(ValidationFailure::boundary("Repeated reservation accepted"));
             }
@@ -195,11 +228,58 @@ impl Validator{
     }
 }
 
+fn project_model_validation(result:Result<Validation,ValidationFailure>)->crate::ModelValidation{
+    use crate::ModelValidation;
+    match result{
+        Ok(_)=>ModelValidation::Valid,
+        Err(error) if error.model_error=>ModelValidation::Invalid(error.message),
+        Err(error)=>ModelValidation::Unavailable(error.message),
+    }.bounded()
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;
     use serde_json::json;
     use std::path::PathBuf;
+
+    #[test]
+    #[ignore="Requires the actual zero-import CBPF guest"]
+    fn cancellation_interrupts_actual_model_and_recovers(){
+        let guest=std::fs::read(std::env::var_os("CBPF_WASM_GUEST").unwrap()).unwrap();
+        let mut validator=Validator::new(&guest).unwrap();
+        let source="from cbpf import Cylinder\nmodel = Cylinder(d=40,h=5)";
+        let first=validator.validate(source).unwrap();
+        let delay=first.elapsed.saturating_mul(4).max(Duration::from_secs(2))
+            .min(Duration::from_secs(5));
+        let flag=Arc::new(AtomicBool::new(false));
+        let signal=flag.clone();
+        let cancel=thread::spawn(move||{
+            thread::sleep(delay);
+            signal.store(true,Ordering::Release);
+        });
+        let started=Instant::now();
+        let result=validator.evaluate_with_cancel("<model>","from cbpf import Cylinder\nwhile True: pass",
+            1_000_000_000_000,DEADLINE,EvaluationMode::Validate,Some(flag));
+        cancel.join().unwrap();
+        let elapsed=started.elapsed();
+        let error=result.unwrap_err();
+        assert_eq!(error.progress,2,"{}",error.message);
+        // Inspect the actual Wasmtime trap, before the public execution API
+        // projects the cancellation into its distinct result.
+        assert_eq!(error.resource,Some("Interrupt"),"{}",error.message);
+        assert!(elapsed<DEADLINE,"{elapsed:?}");
+        let recovery=validator.validate(source).unwrap();
+        assert_eq!(recovery.ir,first.ir);
+        let evidence=json!({"resource":"Interrupt","progress":error.progress,
+            "cancel_after_ms":delay.as_secs_f64()*1000.0,
+            "elapsed_ms":elapsed.as_secs_f64()*1000.0,
+            "recovery_ms":recovery.elapsed.as_secs_f64()*1000.0});
+        println!("WASM_CANCEL_EVIDENCE {evidence}");
+        if let Some(path)=std::env::var_os("CBPF_TEST_EVIDENCE"){
+            std::fs::write(PathBuf::from(path).join("wasm-cancellation.json"),evidence.to_string()).unwrap();
+        }
+    }
 
     #[test]
     #[ignore="Requires the actual zero-import CBPF guest"]
@@ -213,7 +293,7 @@ mod tests{
         let started=Instant::now();
         // Keep fuel well above the ordinary limit so the epoch watchdog, not
         // fuel exhaustion, must end this actual Python loop after CBPF import.
-        let error=validator.evaluate("from cbpf import Cylinder\nwhile True: pass",
+        let error=validator.evaluate("<model>","from cbpf import Cylinder\nwhile True: pass",
             1_000_000_000_000,timeout,EvaluationMode::Validate).unwrap_err();
         let elapsed=started.elapsed();
         assert_eq!(error.progress,2,"{}",error.message);

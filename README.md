@@ -15,3 +15,7 @@ The application opens the CBPF Remote editor and connects directly to a running 
 CI selects tasks and platforms before starting runners. Ordinary development uses Linux and Rust TCP stub tests; real desktop and Windows checks are selected when required. See the build instructions for the shared local and hosted entrypoint.
 
 See [development instructions](AGENTS.md), [plan](docs/plan.md), [build instructions](docs/build.md) and [design history](docs/dhf/README.md).
+
+## License
+
+Remote-owned source is licensed under the [MIT License](LICENSE). Retained upstream notices are in [LICENSES](LICENSES/); dependencies and bundled resources retain their own licenses. Public binary distribution requires the applicable third-party notices.

@@ -784,7 +784,8 @@ def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path
                       original: str, before: dict, original_geometry: dict) -> None:
     """Independent SolidCraft observations for the engine-only test."""
     wasm = real_cad_fixture(cbpf_source, port, token_file)
-    for model in (*wasm["models"].values(), *wasm["generic"]["models"].values()):
+    for model in (*wasm["models"].values(), *wasm["generic"]["models"].values(),
+                  *wasm["document_local"].values()):
         actual = reference_call(port, token, "engine.execute", {
             "command": "inspect.measure", "params": {}, "document": model["document_id"]})
         if actual != model["measurement"]:
@@ -803,6 +804,20 @@ def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path
         "command": "inspect.measure", "params": {}, "document": original}) == original_geometry
     wasm["independent_reference_verified"] = True
     wasm["generic"]["independent_reference_verified"] = True
+    for model in wasm["document_local"].values():
+        for key, command in (("configuration", "config.table"),
+                             ("sheet_rules", "sheet.rules"), ("materials", "material.list")):
+            state = reference_call(port, token, "engine.execute", {
+                "command": command, "params": {}, "document": model["document_id"]})
+            assert state == model["state"][key]
+    wasm["document_local_reference_verified"] = True
+    cancelled = wasm["generic"]["cancellation"]
+    for prefix in ("partial", "recovery"):
+        actual = reference_call(port, token, "engine.execute", {
+            "command": "inspect.measure", "params": {},
+            "document": cancelled[f"{prefix}_document_id"]})
+        assert actual == cancelled[f"{prefix}_measurement"]
+    cancelled["independent_reference_verified"] = True
     (EVIDENCE / "wasm-real-cad.json").write_text(
         json.dumps(wasm, indent=2) + "\n", encoding="utf-8")
 

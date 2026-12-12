@@ -10,7 +10,7 @@ mod tests;
 
 use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_linked_model_with_imports};
-use document::{NewDocument, command};
+use document::{NewDocument, command, scoped_callback};
 use serde_json::{Value, json};
 use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -84,7 +84,7 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
             }
             let document = &target.as_ref().unwrap().id;
             let clock = Instant::now();
-            let response = command(client, name, params.clone(), Some(document), callback_deadline, stop, true)?;
+            let response = scoped_callback(client, name, params.clone(), document, callback_deadline, stop)?;
             native_duration += clock.elapsed();
             native_calls += 1;
             Ok(response)
