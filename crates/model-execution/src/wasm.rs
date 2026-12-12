@@ -1,6 +1,7 @@
 //! Actual CBPF guest validation and bounded execution. No WASI or agent launch.
 //! Each evaluation owns a fresh instance. Only the trusted build supplies WASM.
 use serde_json::Value;
+mod input;
 use std::{sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}},time::{Duration,Instant},thread};
 use wasmtime::{Config,Engine,Instance,Module,Store,StoreLimits,StoreLimitsBuilder,Trap};
 
@@ -109,7 +110,11 @@ impl Validator{
     }
 
     pub fn validate(&mut self,source:&str)->Result<Validation,ValidationFailure>{
-        self.evaluate(source,FUEL,DEADLINE,EvaluationMode::Validate)
+        self.validate_named("<model>",source)
+    }
+
+    pub fn validate_named(&mut self,filename:&str,source:&str)->Result<Validation,ValidationFailure>{
+        self.evaluate(filename,source,FUEL,DEADLINE,EvaluationMode::Validate)
     }
 
     /// Actual CBPF model loading only. No raw IR or CAD access is returned.
@@ -117,17 +122,15 @@ impl Validator{
         project_model_validation(self.validate(source))
     }
 
-    fn evaluate(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
-        self.evaluate_with_cancel(source,fuel,timeout,mode,None)
+    fn evaluate(&mut self,filename:&str,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode)->Result<Validation,ValidationFailure>{
+        self.evaluate_with_cancel(filename,source,fuel,timeout,mode,None)
     }
 
-    fn evaluate_with_cancel(&mut self,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode,
+    fn evaluate_with_cancel(&mut self,filename:&str,source:&str,fuel:u64,timeout:Duration,mode:EvaluationMode,
                             flag:Option<Arc<AtomicBool>>)->Result<Validation,ValidationFailure>{
         let started=Instant::now();
         if cancelled(flag.as_deref()){return Err(ValidationFailure::cancelled(0));}
-        if source.is_empty()||source.len()>crate::MODEL_SOURCE_LIMIT||source.contains('\0'){
-            return Err(ValidationFailure::boundary("Invalid source size or encoding"));
-        }
+        let input=input::encode(filename,source).map_err(ValidationFailure::boundary)?;
         let limits=StoreLimitsBuilder::new().memory_size(MEMORY).table_elements(10000)
             .instances(1).tables(1).memories(1).trap_on_grow_failure(true).build();
         #[cfg(feature="wasm-execution")]
@@ -166,9 +169,9 @@ impl Validator{
             let instance=Instance::new(&mut store,&self.module,&imports).map_err(ValidationFailure::boundary)?;
             let memory=instance.get_memory(&mut store,"memory").ok_or_else(||ValidationFailure::boundary("Guest memory missing"))?;
             let reserve=instance.get_typed_func::<u32,u32>(&mut store,"reserve_source").map_err(ValidationFailure::boundary)?;
-            let ptr=reserve.call(&mut store,source.len() as u32).map_err(ValidationFailure::boundary)? as usize;
+            let ptr=reserve.call(&mut store,input.len() as u32).map_err(ValidationFailure::boundary)? as usize;
             if ptr==0{return Err(ValidationFailure::boundary("Source reservation refused"));}
-            memory.write(&mut store,ptr,source.as_bytes()).map_err(ValidationFailure::boundary)?;
+            memory.write(&mut store,ptr,&input).map_err(ValidationFailure::boundary)?;
             if reserve.call(&mut store,1).map_err(ValidationFailure::boundary)?!=0{
                 return Err(ValidationFailure::boundary("Repeated reservation accepted"));
             }
@@ -254,7 +257,7 @@ mod tests{
             signal.store(true,Ordering::Release);
         });
         let started=Instant::now();
-        let result=validator.evaluate_with_cancel("from cbpf import Cylinder\nwhile True: pass",
+        let result=validator.evaluate_with_cancel("<model>","from cbpf import Cylinder\nwhile True: pass",
             1_000_000_000_000,DEADLINE,EvaluationMode::Validate,Some(flag));
         cancel.join().unwrap();
         let elapsed=started.elapsed();
@@ -288,7 +291,7 @@ mod tests{
         let started=Instant::now();
         // Keep fuel well above the ordinary limit so the epoch watchdog, not
         // fuel exhaustion, must end this actual Python loop after CBPF import.
-        let error=validator.evaluate("from cbpf import Cylinder\nwhile True: pass",
+        let error=validator.evaluate("<model>","from cbpf import Cylinder\nwhile True: pass",
             1_000_000_000_000,timeout,EvaluationMode::Validate).unwrap_err();
         let elapsed=started.elapsed();
         assert_eq!(error.progress,2,"{}",error.message);
