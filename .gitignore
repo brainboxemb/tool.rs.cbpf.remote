@@ -1,0 +1,6 @@
+/target/
+/build-evidence/
+/build-preview/
+__pycache__/
+*.egg-info/
+/modules/*/build/

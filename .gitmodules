@@ -1,0 +1,4 @@
+[submodule "cbpf-source"]
+	path = vendor/cbpf
+	url = https://github.com/brainboxemb/lib.py.cad.cbpf.git
+	shallow = true

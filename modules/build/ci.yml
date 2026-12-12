@@ -1,0 +1,8 @@
+schema: 1
+id: build
+kind: python
+impact: full
+tasks: [build, performance]
+watch:
+  - containers/build/**
+  - .github/workflows/build-environment.yml

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "image": "ghcr.io/brainboxemb/cbpf-remote-build@sha256:574d3ecd7d67fa54a259c54084b0231450ed06f802b7468244a6cabb17bf0b88",
+  "inputs": {
+    "Cargo.lock": "7215f75f125681ddfb6ae6e1d2fa297813fab688",
+    "Cargo.toml": "51bc928423ec47d371747e80171a080db459e11d",
+    "containers/build/Dockerfile": "54d83caf2047ed28170a4a514e208b2db03f39bd",
+    "containers/build/Dockerfile.dockerignore": "fad48cf6ea1f7759aee572eb253f9e2ed50f9bde",
+    "crates/control/Cargo.toml": "4037a0dfd25f7117eaa0d5ade9071b2f9edb3195",
+    "crates/model-execution/Cargo.toml": "a69c6c83853c148ca336932a3541fa9f63cc82f9",
+    "crates/model-execution/build.rs": "04788f97608ba39f67d3f3a5483ee7ee6b69ffa3",
+    "crates/model-guest/Cargo.toml": "e7aef8244b6377120ecbf6734ffcbba41115285e",
+    "crates/model-guest/build.rs": "5c990df7678e5ea7f75b4f5a491fc6d8595287d2",
+    "rust-toolchain.toml": "0b8307a21c93e4335499c49321071e6c9353150e"
+  }
+}

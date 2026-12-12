@@ -1,0 +1,49 @@
+[package]
+name = "cbpf-remote-model-execution"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+wasmtime = { version = "=48.0.10", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"], optional = true }
+getrandom = { version = "=0.4.3", optional = true }
+serde_json = "=1.0.154"
+rustpython-vm = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler", "host_env", "importlib", "encodings", "stdio"] }
+rustpython-stdlib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true, features = ["compiler"] }
+rustpython-pylib = { git = "https://github.com/RustPython/RustPython.git", rev = "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b", version = "=0.6.1", default-features = false, optional = true }
+malachite-bigint = { version = "=0.12.0", optional = true }
+rustpython-ruff_python_ast = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_python_parser = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_python_trivia = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_source_file = { version = "=0.16.10", default-features = false, optional = true }
+rustpython-ruff_text_size = { version = "=0.16.10", default-features = false, optional = true }
+
+# RustPython host_env's Windows certificate store requires this upstream feature.
+# Enable it only when linking the RustPython interpreter.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", optional = true, features = ["Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+# Live CAD integration test only; the execution library does not own transport.
+cbpf-remote-control = { path = "../control" }
+
+[features]
+wasm-validation = ["dep:wasmtime", "dep:getrandom"]
+wasm-execution = ["wasm-validation"]
+embedded-wasm = ["wasm-execution"]
+wasm-execution-probe = ["wasm-execution"]
+wasm-cad-fixture = ["wasm-execution-probe"]
+embedded-python = ["rustpython-pylib/freeze-stdlib", "dep:windows-sys", "dep:rustpython-vm", "dep:rustpython-stdlib", "dep:rustpython-pylib", "dep:malachite-bigint", "dep:rustpython-ruff_python_ast", "dep:rustpython-ruff_python_parser", "dep:rustpython-ruff_python_trivia", "dep:rustpython-ruff_source_file", "dep:rustpython-ruff_text_size"]
+
+[[test]]
+name = "wasm_validation"
+required-features = ["wasm-validation"]
+
+[[test]]
+name = "wasm_execution_probe"
+required-features = ["wasm-execution-probe"]
+
+[[test]]
+name = "wasm_cad"
+required-features = ["wasm-cad-fixture"]

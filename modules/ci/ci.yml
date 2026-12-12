@@ -1,0 +1,15 @@
+schema: 1
+id: ci
+kind: python
+impact: full
+tasks: []
+watch:
+  - ci.yml
+  - build.yml
+  - .github/workflows/ci.yml
+  - Cargo.toml
+  - Cargo.lock
+  - rust-toolchain
+  - rust-toolchain.toml
+  - .cargo/**
+  - build.rs
