@@ -218,6 +218,8 @@ Write a report after every work session. A report records results, not intended 
 | [I059b-01](I059b-01.md) | Guest cancellation and actual partial-stage checks merged, permanent DEV passed |
 | [I085-01](I085-01.md) | Prepared image refreshed, focused and permanent Linux passed |
 
+| [I045e-01](I045e-01.md) | Shared guest validation/output, toolbar, compiled module reuse and scoped callback follow-up |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
