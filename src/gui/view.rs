@@ -5,7 +5,7 @@ use super::commands::WorkbenchCommand;
 use serde_json::{Value,json};
 use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
-use crate::model_run::ModelResult;
+use crate::model_run::{ModelInput, ModelResult, ModelSource};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -207,12 +207,7 @@ impl View {
     pub(super) fn run_model(&mut self, client: &mut Client) {
         if client.state() != State::Connected { return; }
         if self.parameter_draft.dirty() { self.dock.select(Tab::Parameters); return; }
-        if let Err(error) = self.project_run_ready() {
-            self.message = error;
-            self.dock.record("Run", &self.message, true);
-            return;
-        }
-        match self.editor.capture_run() {
+        match self.capture_model_run() {
             Ok((input, source)) => {
                 match client.submit(Command::RunModel(input)) {
                     Ok(id) => {
@@ -237,14 +232,16 @@ impl View {
     pub(super) fn apply_parameters(&mut self, client: &mut Client) -> bool {
         if client.state() != State::Connected || client.pending() || self.modal_open() { return false; }
         let prepared = (|| {
-            self.project_run_ready()?;
             if !self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source)) {
                 return Err("Source changed since Run".to_owned());
             }
             let snapshot = self.model_result.as_ref().and_then(|r| r.parameters.as_ref().ok())
                 .ok_or("No confirmed parameter snapshot")?;
             let edit = self.parameter_draft.prepare(snapshot)?;
-            let (input, _) = self.editor.capture_run()?;
+            let (mut input, _) = self.capture_model_run()?;
+            let fingerprint = self.model_result.as_ref()
+                .and_then(|result| result.execution.value["project_import_fingerprint"].as_str());
+            input.bind_project_fingerprint(fingerprint)?;
             Ok::<_, String>((input, edit))
         })();
         let result = prepared.and_then(|(input, edit)| client.submit(Command::ApplyParameters(input, edit))
@@ -486,18 +483,29 @@ impl View {
         crate::project::associated(source, self.explorer.root())
     }
 
-    pub(super) fn project_run_ready(&self) -> Result<(), String> {
-        let Some(path) = self.project_descriptor()? else { return Ok(()); };
+    pub(super) fn project_run_ready(&self) -> Result<Option<crate::project::Project>, String> {
+        let Some(path) = self.project_descriptor()? else { return Ok(None); };
         if self.project.path() == Some(path.as_path()) && self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
-        if !project.settings.import_paths.is_empty() {
-            return Err("Project import execution is not yet supported; no model was run".into());
-        }
         let source = self.editor.identity().ok_or("Project entry has no saved source identity")?;
         if project.entry()?.as_path() != source { return Err("Select the project entry script before Run".into()); }
-        Ok(())
+        Ok(Some(project))
+    }
+
+    pub(super) fn capture_model_run(&self) -> Result<(ModelInput, RunSource), String> {
+        let project = self.project_run_ready()?;
+        let (mut input, source) = self.editor.capture_run()?;
+        if let Some(project) = project {
+            let mut imports = project.execution_imports(self.explorer.root())?;
+            self.editor.capture_project_buffers(&mut imports)?;
+            let ModelSource::Text { filename, text } = input.source else {
+                return Err("Expected an editor source snapshot".into());
+            };
+            input.source = ModelSource::Project { filename, text, imports };
+        }
+        Ok((input, source))
     }
 
     fn workspace_feedback(&mut self, action: &str, result: Result<(), String>) {

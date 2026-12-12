@@ -145,6 +145,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
 
+| I073 | [Project imports in the ordinary Remote](0073-project-imports.md) |
+
 | I074 | [Verify SolidCraft 0.61 desktop](0074-solidcraft-061.md) |
 
 | I075 | [Remote MCP live desktop verification](0075-mcp-live-desktop.md) |

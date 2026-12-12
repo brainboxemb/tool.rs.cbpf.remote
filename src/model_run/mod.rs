@@ -3,12 +3,12 @@
 mod document;
 mod input;
 mod operations;
-pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
+pub use input::{ModelInput, ModelSource, ProjectImports, read_source_file, validate_source};
 #[cfg(test)]
 mod tests;
 
 use cbpf_remote_control::Connection;
-use cbpf_remote_model_execution::{RunResult, run_linked_model};
+use cbpf_remote_model_execution::{RunResult, run_linked_model_with_imports};
 use document::{NewDocument, command};
 use serde_json::{Value, json};
 use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
@@ -51,14 +51,14 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
         Ok((edit, observed))
     }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
-    let (filename, source) = input.source.read()?;
+    let (filename, source, imports) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
     let mut creation_attempted = false;
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
-    let execution = run_linked_model(
-        &executable, &filename, &source,
+    let execution = run_linked_model_with_imports(
+        &executable, &filename, &source, imports.as_ref(),
         deadline.saturating_duration_since(Instant::now()),
         |name, params, left| {
             if stop.load(Ordering::Acquire) {

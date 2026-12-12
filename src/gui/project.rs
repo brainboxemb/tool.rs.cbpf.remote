@@ -93,7 +93,7 @@ impl ProjectPane {
             if busy { ui.spinner(); }
             if let Some(project) = &self.project {
                 ui.label(project.path.display().to_string());
-                ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
+                ui.small("Relative paths use the directory containing proj.yml. Standard Run uses local Python helpers within the selected Explorer folder.");
                 if let Some(form) = &mut self.form {
                     ui.add_enabled_ui(enabled && !busy, |ui| {
                         ui.horizontal(|ui| { ui.label("Entry"); ui.text_edit_singleline(&mut form.entry); });

@@ -76,14 +76,15 @@ def main():
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
-                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "mcp-connection-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
+                 "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "project-model-check.json", "project-flange-models.json", "mcp-connection-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
+                 "gui-project-parameter-check.json", "gui-project-parameter-out.txt", "gui-project-parameter-error.txt",
                  "desktop-error.log", "portable-manifest.json", "primitive-check.json",
                  "primitive-centered_box-observations.json", "primitive-absolute_sphere-observations.json",
                  "primitive-cylinder_z-observations.json", "primitive-large_box-observations.json",
                  "primitive-cut-observations.json", "primitive-join-observations.json", "primitive-intersect-observations.json",
                  "linked-booleans.json", "linked-representative-models.json", "representative-models.json",
-                 "linked-imports.json", "linked-callbacks.json", "linked-recovery.json",
+                 "linked-imports.json", "linked-project-imports.json", "linked-callbacks.json", "linked-recovery.json",
                  "wasm-identity.json", "wasm-validation.json", "wasm-epoch.json",
                  "wasm-execution-identity.json", "wasm-execution-probe.json", "wasm-real-cad.json", "solidcraft-scope.json",
                  "test-binary.json", "rust-test-output.txt", "TEST-REPORT.html", "TEST-RESULTS.json", "workbench-check.json", "final-binary.json", "project-check.json"):

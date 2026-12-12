@@ -66,7 +66,7 @@ def observed_summary(identifier, observed):
         return "; ".join(errors) if errors else "All 40 observed style roles match the qualified dark and light palettes."
     if identifier == "UI-005":
         return (f"Source tabs: {observed.get('source_tabs')}; dirty: {observed.get('dirty_tabs')}; "
-                f"project saved: {observed.get('project_saved')}; unsupported Run refused: {observed.get('project_run_refused')}; "
+                f"project saved: {observed.get('project_saved')}; project input verified: {observed.get('project_input_verified')}; non-entry Run refused: {observed.get('non_entry_refused')}; "
                 f"refresh verified: {observed.get('refresh_verified')}; inventory preserved after failed scan: {observed.get('failed_scan_preserved')}; source files unchanged: {observed.get('source_files_unchanged')}.")
     if identifier == "UI-003":
         return f"GUI copy/cut/paste: {observed.get('clipboard_round_trip')}; independent Windows clipboard: {observed.get('clipboard_external_verified')}."
@@ -104,6 +104,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier in ("PY-011", "CAD-014", "CAD-015", "CAD-016"):
+        return "I073"
     if identifier == "CAD-013":
         return "I070"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
@@ -175,6 +177,12 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          imports, all(imports.get(k) is True for k in ("cbpf_frozen", "stdlib_frozen", "ir_equal")),
          "linked-imports.json", "test")
 
+    project_imports = read("linked-project-imports.json")
+    case("PY-011", "Actual CBPF project import: ordered glob, open buffer, exact digest; changed, restricted, missing and out-of-workspace imports refused before CAD.",
+         project_imports, all(project_imports.get(k) is True for k in ("actual_cbpf","ordered_import","buffer_used","changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"))
+         and re.fullmatch(r"[0-9a-f]{64}", project_imports.get("fingerprint", "")) is not None,
+         "linked-project-imports.json", "test")
+
     callbacks = read("linked-callbacks.json")
     for identifier, name in (("PY-002", "absolute_box"), ("PY-003", "absolute_sphere"),
                              ("PY-004", "cylinder_z"), ("PY-005", "large_box")):
@@ -217,6 +225,31 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          all(model.get(k) is True for k in ("no_system_python_path", "previous_documents_preserved",
              "source_file_unchanged", "invalid_source_refused", "missing_model_refused", "new_tab_active")),
          "model-check.json", "control")
+
+    project_model = read("project-model-check.json")
+    case("CAD-014", "Run proj.yml and its local helper through the actual ordinary executable; closed 24000 mm³ box, stable parameters and preserved original sources/documents.",
+         project_model, geometry_matches(project_model, 24000, [-30,-20,20], [30,20,30], .001, .001)
+         and all(project_model.get(k) is True for k in ("parameter_observation_verified","source_file_unchanged","previous_documents_preserved","new_tab_active"))
+         and re.fullmatch(r"[0-9a-f]{64}", project_model.get("design", {}).get("project_import_fingerprint", "")) is not None,
+         "project-model-check.json", "control")
+
+    project_apply = read("gui-project-parameter-check.json")
+    project_documents = [*project_apply.get("parameter_documents", []),project_apply.get("rerun_document") or {}]
+    project_fingerprints = [doc.get("project_import_fingerprint", "") for doc in project_documents]
+    case("CAD-015", "Actual project GUI Run, two parameter Applies and a new Run; four distinct documents, independently measured 56980/70520/68000/56980 mm³, identical project snapshot, read-only MCP observations and unchanged source/helper files.",
+         project_apply, geometry_matches(project_apply, 56980, [-37,-38.5,-5], [37,38.5,5], .001, .001, calls=6)
+         and all(project_apply.get(k) is True for k in ("project_snapshot_verified","project_helper_files_unchanged",
+             "parameter_apply_verified","parameter_observation_verified","run_history_verified",
+             "rerun_verified","rerun_history_verified","mcp_observations_verified",
+             "previous_documents_preserved","source_file_unchanged","new_tab_active","background_source_preserved"))
+         and len(project_documents) == 4 and len({doc.get("document_id") for doc in project_documents}) == 4
+         and all(len(bodies) == 1 and isinstance(bodies[0].get("volume_mm3"), (int, float))
+                 and abs(bodies[0]["volume_mm3"] - volume) <= .001
+                 for bodies, volume in zip((doc.get("independent_measurement", {}).get("bodies", [])
+                                           for doc in project_documents), (56980,70520,68000,56980), strict=True))
+         and len(set(project_fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", project_fingerprints[0]) is not None
+         and project_fingerprints[0] == project_apply.get("design", {}).get("project_import_fingerprint"),
+         "gui-project-parameter-check.json", "control")
 
     primitives = read("primitive-check.json")
     for identifier, name, volume, low, high in (
@@ -273,15 +306,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
          "representative-models.json", "control")
 
-    flange = models.get("bolted_flange", {})
-    flange_calls = flange.get("native_calls", 0)
     expected_flange = {"flange_diameter_mm": (100, "mm"), "flange_thickness_mm": (10, "mm"),
                        "hub_diameter_mm": (44, "mm"), "hub_height_mm": (16, "mm"),
                        "bore_diameter_mm": (24, "mm"), "bolt_diameter_mm": (9, "mm"),
                        "bolt_circle_mm": (70, "mm"), "bolt_count": (6, "")}
-    flange_rows = flange.get("parameter_table", {}).get("parameters", [])
-    case("CAD-013", "Exact catalog Bolted Flange source: nominal volume and bounds; eight named parameters and units independently confirmed; stable generated-document revision; source and earlier documents preserved.",
-         flange, type(flange_calls) is int and flange_calls > 0
+    def flange_matches(flange):
+        flange_calls = flange.get("native_calls", 0)
+        flange_rows = flange.get("parameter_table", {}).get("parameters", [])
+        return (type(flange_calls) is int and flange_calls > 0
          and geometry_matches(flange, 87289.15187999241, [-50,-50,0], [50,50,26], .01, .0001, calls=flange_calls)
          and all(flange.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active", "parameter_observation_verified"))
          and flange.get("catalog_source_blob") == "5135ff31abeada8a62fb86d3c5486809e00d2055"
@@ -291,8 +323,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and flange.get("parameter_observation") == {**flange.get("independent_revision_after", {}), "table": flange.get("independent_parameter_table")}
          and len(flange_rows) == len(expected_flange)
          and {row.get("name"): (row.get("value"), row.get("unit")) for row in flange_rows} == expected_flange
-         and all(row.get("error", "missing") is None for row in flange_rows),
-         "representative-models.json", "control")
+         and all(row.get("error", "missing") is None for row in flange_rows))
+
+    flange = models.get("bolted_flange", {})
+    case("CAD-013", "Exact catalog Bolted Flange source: nominal volume and bounds; eight named parameters and units independently confirmed; stable generated-document revision; source and earlier documents preserved.",
+         flange, flange_matches(flange), "representative-models.json", "control")
+    project_flange = read("project-flange-models.json").get("bolted_flange", {})
+    case("CAD-016", "Exact catalog Bolted Flange through Remote proj.yml: same geometry, eight confirmed parameters, stable revision, unchanged descriptor and source, distinct preserved CAD documents.",
+         project_flange, flange_matches(project_flange)
+         and project_flange.get("project_descriptor_unchanged") is True
+         and re.fullmatch(r"[0-9a-f]{64}", project_flange.get("design", {}).get("project_import_fingerprint", "")) is not None,
+         "project-flange-models.json", "control")
 
     mcp = read("mcp-connection-check.json")
     mcp_observation = mcp.get("observation", {})
@@ -494,9 +535,9 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
          palette, not differences(palette), "workbench-check.json", "gui")
     project = read("project-check.json")
-    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution, refreshes the inventory and preserves it on failed scan.",
+    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, captures project import settings and unsaved entry source, refuses Run from a non-entry tab, refreshes the inventory and preserves it on failed scan.",
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
-         all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
+         all(project.get(key) is True for key in ("project_saved","project_input_verified","non_entry_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
@@ -516,7 +557,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     required_tests = {"linked_frozen_imports_and_model_ir",
                       "linked_box_sphere_cylinder_and_large_source",
                       "linked_refusal_timeout_and_recovery",
-                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks"}
+                      "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                      "linked_project_imports_use_cbpf_and_refuse_changed_snapshot"}
     passed_tests = {row["name"] for row in individual if row["status"] == "PASS"}
     report = {"schema":1, "environment":plan, "executable":manifest, "cases":rows,
               "individual_rust_tests":individual, "tasks":tasks,

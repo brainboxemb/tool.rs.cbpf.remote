@@ -104,7 +104,18 @@ fn model_args() -> Result<(connection::Config, model_run::ModelInput), Box<dyn s
     let mut args = std::env::args().skip(2);
     let port: u16 = args.next().ok_or("Missing control port")?.parse()?;
     let token_file = args.next().ok_or("Missing token file")?.into();
-    Ok((connection::Config { port, token_file }, model_source_arg(args)?))
+    let mut input = model_source_arg(args)?;
+    if let model_run::ModelSource::File(path) = &input.source {
+        if path.file_name().and_then(|name| name.to_str()) == Some(project::FILE_NAME) {
+            let project = project::Project::load(path)?;
+            let entry = project.entry()?;
+            let imports = project.execution_imports(None)?;
+            let text = model_run::read_source_file(&entry)?;
+            let filename = entry.to_str().ok_or("Project entry path must be UTF-8")?.to_owned();
+            input.source = model_run::ModelSource::Project { filename, text, imports };
+        }
+    }
+    Ok((connection::Config { port, token_file }, input))
 }
 
 fn model_source_arg(mut args: impl Iterator<Item = String>) -> Result<model_run::ModelInput, Box<dyn std::error::Error>> {
