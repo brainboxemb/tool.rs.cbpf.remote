@@ -320,8 +320,21 @@ impl Smoke {
                                 || view.project.dirty() || view.project.visible {
                                 return Err("Ordinary source open did not associate a clean project without showing settings".into());
                             }
-                            view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
-                            self.phase = 3;
+                            view.explorer_action(ExplorerAction::OpenSource(root.join("proj.yml")), ctx);
+                            if view.editor.identity()!=Some(root.join("proj.yml").as_path())
+                                || view.editor.is_model() || view.editor.capture_run().is_ok() {
+                                return Err("Opening proj.yml did not produce a non-model editor tab".into());
+                            }
+                            if view.project.path()!=Some(root.join("proj.yml").as_path()) || view.project.busy() {
+                                return Err("Opening YAML unexpectedly switched projects".into());
+                            }
+                            self.phase = 20;
+                        }
+                        20 => {
+                            if self.capture.take(ctx,"yaml-editor-light")? {
+                                view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
+                                self.phase = 3;
+                            }
                         }
                         3 if !view.project.busy() && !view.explorer.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
                             if view.project.visible || view.project.dirty() || view.editor.identity()!=Some(root.join("model.py").as_path()) {
