@@ -68,6 +68,14 @@ def check_shared_guest_validation(evidence: dict) -> None:
         raise ValueError("Missing or invalid shared guest validation evidence")
 
 
+def check_embedded_guest(evidence: dict, size: int) -> None:
+    row = evidence.get("embedded_guest", {})
+    if (not isinstance(row, dict) or row.get("exact_bytes") is not True
+            or row.get("validated_and_ran") is not True or type(row.get("bytes")) is not int
+            or row["bytes"] != size):
+        raise ValueError("Missing or invalid embedded guest evidence")
+
+
 def execution_probe(source: Path, revision: str, env: dict) -> None:
     """Build the same guest with one explicit test-only command capability."""
     for name in ("wasm-execution-identity.json", "wasm-execution-probe.json"):
@@ -83,9 +91,9 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
                 "sha256": digest, "features": ["execution-test"],
                 "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip()}
     (EVIDENCE / "wasm-execution-identity.json").write_text(json.dumps(identity, indent=2)+"\n", encoding="utf-8")
-    env = dict(env, CBPF_WASM_EXECUTION_GUEST=str(guest))
+    env = dict(env, CBPF_WASM_EXECUTION_GUEST=str(guest), CBPF_EMBEDDED_WASM_GUEST=str(guest))
     cargo_command("Wasmtime CBPF command probe", ["cargo", "test", "--locked", "-p",
-                  "cbpf-remote-model-execution", "--features", "wasm-execution-probe",
+                  "cbpf-remote-model-execution", "--features", "wasm-execution-probe,embedded-wasm",
                   "--test", "wasm_execution_probe", "--", "--include-ignored", "--nocapture"],
                   "wasm-execution-probe", env=env)
     evidence = json.loads((EVIDENCE / "wasm-execution-probe.json").read_text(encoding="utf-8"))
@@ -95,6 +103,7 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if any(evidence.get(key) is not True for key in ("pre_cancelled_no_callback", "callback_cancelled", "cancel_recovery")):
         raise ValueError("Missing callback cancellation evidence")
     check_shared_guest_validation(evidence)
+    check_embedded_guest(evidence, identity["bytes"])
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -122,6 +131,7 @@ def verified_execution_guest(source: Path) -> Path:
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Current execution guest identity or probe evidence mismatch")
     check_shared_guest_validation(evidence)
+    check_embedded_guest(evidence, identity["bytes"])
     return guest
 
 

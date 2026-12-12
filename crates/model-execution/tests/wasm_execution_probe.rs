@@ -3,6 +3,11 @@ use cbpf_remote_model_execution::wasm::{Execution,ExecutionProbe,Validator};
 use serde_json::{Value,json};
 use std::path::PathBuf;
 
+#[cfg(feature="embedded-wasm")]
+#[path="../build.rs"]
+#[allow(dead_code)]
+mod embedded_build_input;
+
 fn same_json(actual:&Value,expected:&Value)->bool{
     match (actual,expected){
         (Value::Number(a),Value::Number(b))=>a==b||a.as_f64().zip(b.as_f64())
@@ -146,6 +151,12 @@ EmbeddedConnector.call = duplicate
     // Cancellation is an independent host decision, not a Python exception
     // or permission to undo the callback's effects.
     use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+    #[cfg(feature="embedded-wasm")]
+    let mut execution={
+        assert!(Execution::embedded_guest_bytes()==guest.as_slice(),"Embedded guest differs from the verified input");
+        Execution::embedded().unwrap()
+    };
+    #[cfg(not(feature="embedded-wasm"))]
     let mut execution=Execution::new(&guest).unwrap();
     let ir=execution.validate_ir(&source).unwrap();
     let expected_ir:Value=serde_json::from_slice(&std::fs::read(example.join("expected-ir.yml")).unwrap()).unwrap();
@@ -181,6 +192,7 @@ EmbeddedConnector.call = duplicate
     let generic=generic_models(&root,&guest);
     let evidence=json!({
         "generic_models":generic,
+        "embedded_guest":{"exact_bytes":cfg!(feature="embedded-wasm"),"validated_and_ran":cfg!(feature="embedded-wasm"),"bytes":guest.len()},
         "shared_guest_validation":{"expected_ir":true,"valid":true,"invalid":true,
             "caught_callback_refused":true,"recovery":true,"cad_executed":false,
             "valid_ms":ir.elapsed.as_secs_f64()*1000.0},

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from cbpf_remote_verification.wasm import (check_cad_cancellation, check_cancellation_evidence,
-                                          check_document_local_evidence, check_shared_guest_validation, prepare_real_cad_fixture,
+                                          check_document_local_evidence, check_shared_guest_validation, check_embedded_guest, prepare_real_cad_fixture,
                                           real_cad_fixture, verified_execution_guest)
 
 
@@ -93,6 +93,19 @@ class SharedGuestValidationTests(unittest.TestCase):
             check_shared_guest_validation({})
 
 
+class EmbeddedGuestTests(unittest.TestCase):
+    def test_requires_exact_embedded_bytes_and_execution(self):
+        row = {"exact_bytes": True, "validated_and_ran": True, "bytes": 100}
+        check_embedded_guest({"embedded_guest": row}, 100)
+        for key, value in (("exact_bytes", False), ("validated_and_ran", False), ("bytes", 99),
+                           ("bytes", True)):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, "embedded guest evidence"):
+                    check_embedded_guest({"embedded_guest": {**row, key: value}}, 100)
+        with self.assertRaisesRegex(ValueError, "embedded guest evidence"):
+            check_embedded_guest({}, 100)
+
+
 class WasmFixtureTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -110,7 +123,9 @@ class WasmFixtureTests(unittest.TestCase):
                          "bytes": self.guest.stat().st_size}
         self.probe = {"imports": ["remote.command"], "synthetic": True,
                       "guest_bytes": self.guest.stat().st_size,
-                      "shared_guest_validation": shared_guest_validation()}
+                      "shared_guest_validation": shared_guest_validation(),
+                      "embedded_guest": {"exact_bytes": True, "validated_and_ran": True,
+                                         "bytes": self.guest.stat().st_size}}
         for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
