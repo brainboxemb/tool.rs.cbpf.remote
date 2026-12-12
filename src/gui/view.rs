@@ -483,6 +483,12 @@ impl View {
 
     fn project_descriptor(&self) -> Result<Option<PathBuf>, String> {
         let Some(source) = self.editor.identity() else { return Ok(None); };
+        // A loaded named project remains the owner even before its Explorer scan completes.
+        if !self.project.targets().is_empty(){
+            if let Some(path)=self.project.path().filter(|path|path.parent().is_some_and(|root|source.starts_with(root))){
+                return Ok(Some(path.to_owned()));
+            }
+        }
         crate::project::associated(source, self.explorer.root())
     }
 
@@ -498,19 +504,22 @@ impl View {
     fn draw_project_target(&mut self,ui:&mut egui::Ui,enabled:bool){
         if self.project.targets().is_empty(){return;}
         let Some(root)=self.project.path().and_then(Path::parent)else{return;};
-        if !self.editor.identity().is_some_and(|path|path.starts_with(root)){return;}
+        let in_project=self.editor.identity().is_some_and(|path|path.starts_with(root));
         let current=self.project.selected_target();
-        let mut selected=current;
+        let mut selected=None;
         ui.add_enabled_ui(enabled&&!self.project.dirty(),|ui|{
             egui::ComboBox::from_id_salt("project-target")
-                .selected_text(format!("Target: {}",self.project.targets()[current].name))
+                .selected_text(format!("{}: {}",if in_project{"Target"}else{"Project target"},self.project.targets()[current].name))
                 .show_ui(ui,|ui|{
                     for (index,target) in self.project.targets().iter().enumerate(){
-                        ui.selectable_value(&mut selected,index,&target.name).on_hover_text(&target.entry);
+                        if ui.selectable_label(index==current,&target.name).on_hover_text(&target.entry).clicked(){
+                            selected=Some(index);
+                            ui.close();
+                        }
                     }
-                });
+                }).response.on_hover_text("Select a model entry; no model is run. Named target execution is not yet available.");
         });
-        if selected!=current{
+        if let Some(selected)=selected{
             if let Err(error)=self.select_project_target(selected){self.dock.record("Project target",&error,true);}
         }
     }
@@ -1121,5 +1130,52 @@ mod close_tests {
         assert_eq!(view.editor.text(), "dirty active");
         assert!(view.editor.dirty());
         assert_eq!(view.editor.tab_count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod project_target_tests{
+    use super::*;
+    #[test]
+    fn selection_retains_unsaved_entry_and_helper_and_refuses_run_until_integration(){
+        let dir=tempfile::tempdir().unwrap();
+        let root=dir.path().canonicalize().unwrap();
+        for folder in ["center","edge"]{
+            std::fs::create_dir(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("model.py"),"# saved model").unwrap();
+        }
+        std::fs::write(root.join("helper.py"),"# saved helper").unwrap();
+        let descriptor=root.join("proj.yml");
+        std::fs::write(&descriptor,"schema: 2\nimport_paths: ['.']\ntargets:\n  - {name: Center, entry: center/model.py}\n  - {name: Edge, entry: edge/model.py}\n").unwrap();
+        let ctx=egui::Context::default();
+        let mut view=View::default();
+        view.workspace_path(WorkspaceDialog::Project,descriptor.clone(),&ctx);
+        let start=std::time::Instant::now();
+        while view.project.busy()||view.explorer.busy(){
+            view.poll_workspace(&ctx);
+            assert!(start.elapsed()<std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(view.project.selected_target(),0);
+        assert_eq!(view.editor.identity(),Some(root.join("center/model.py").as_path()));
+        view.editor.set_text("# unsaved center".into());
+        view.use_path(false,root.join("helper.py").to_str().unwrap());
+        view.editor.set_text("# unsaved helper".into());
+        assert_eq!(view.project_descriptor().unwrap(),Some(descriptor.clone()));
+        assert!(view.project_run_ready().unwrap_err().contains("Named project target"));
+        view.select_project_target(1).unwrap();
+        assert_eq!(view.editor.identity(),Some(root.join("edge/model.py").as_path()));
+        assert_eq!(view.project.selected_target(),1);
+        view.select_project_target(0).unwrap();
+        assert_eq!(view.editor.text(),"# unsaved center");
+        assert!(view.editor.contains_dirty_source("# unsaved helper"));
+        assert_eq!(view.editor.dirty_count(),2);
+        assert!(view.select_project_target(99).is_err());
+        assert_eq!(view.project.selected_target(),0);
+        view.project.set_folder(None,&root).unwrap();
+        assert!(view.select_project_target(1).is_err());
+        assert_eq!(view.editor.text(),"# unsaved center");
+        assert_eq!(std::fs::read_to_string(root.join("center/model.py")).unwrap(),"# saved model");
+        assert_eq!(std::fs::read_to_string(root.join("helper.py")).unwrap(),"# saved helper");
     }
 }
