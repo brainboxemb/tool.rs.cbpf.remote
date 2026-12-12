@@ -66,7 +66,7 @@ class ReportTests(unittest.TestCase):
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
             write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
-            project_imports = dict.fromkeys(("actual_cbpf","ordered_import","buffer_used","changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"), True)
+            project_imports = dict.fromkeys(("actual_cbpf","ordered_import","buffer_used","changed_refused","target_changed_refused","descriptor_changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"), True)
             project_imports["fingerprint"] = digest
             write("linked-project-imports.json", project_imports)
             project_model = model(24000, [-30,-20,20], [30,20,30])

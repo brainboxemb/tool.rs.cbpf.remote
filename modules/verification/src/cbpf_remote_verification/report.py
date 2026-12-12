@@ -184,8 +184,8 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          "linked-imports.json", "test")
 
     project_imports = read("linked-project-imports.json")
-    case("PY-011", "Actual CBPF project import: ordered glob, open buffer, exact digest; changed, restricted, missing and out-of-workspace imports refused before CAD.",
-         project_imports, all(project_imports.get(k) is True for k in ("actual_cbpf","ordered_import","buffer_used","changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"))
+    case("PY-011", "Actual CBPF project import: ordered glob, open buffer, exact digest; changed target, descriptor, helper, restricted, missing and out-of-workspace imports refused before CAD.",
+         project_imports, all(project_imports.get(k) is True for k in ("actual_cbpf","ordered_import","buffer_used","changed_refused","target_changed_refused","descriptor_changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"))
          and re.fullmatch(r"[0-9a-f]{64}", project_imports.get("fingerprint", "")) is not None,
          "linked-project-imports.json", "test")
 
