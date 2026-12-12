@@ -199,6 +199,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I077-01](I077-01.md) | SolidCraft 0.61 merged; S139 initial source and API candidate (retrospective) |
 
+| [I077-02](I077-02.md) | S139 and parameter diagnostics merged; actual project and Run again evidence |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
