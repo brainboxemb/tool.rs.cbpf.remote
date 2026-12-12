@@ -123,7 +123,7 @@ class ReportTests(unittest.TestCase):
             representative["bolted_flange"] = flange
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
-            parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
+            parameter_gui = model(56980, [-37,-38.5,-5],[37,38.5,5])
             parameter_gui.update(native_calls=6,parameter_observation_verified=True,
                 parameter_draft_verified=True,parameter_rows_rendered=5,parameter_themes_rendered=3)
             parameter_gui["parameter_apply_verified"] = True
@@ -131,6 +131,14 @@ class ReportTests(unittest.TestCase):
                 for index,volume in enumerate((56980,70520,68000))]
             parameter_gui["run_history_verified"] = True
             parameter_gui["run_history_documents"] = copy.deepcopy(parameter_gui["parameter_documents"])
+            rerun_observation = {"document_id":"rerun","revision":4,"table":{"parameters":[
+                {"name":name,"value":value,"source":"user"} for name,value in
+                (("width_mm",80),("wall_mm",3),("inner_mm",74),("height_mm",10),("scale_ratio",2))]}}
+            rerun = dict(model(56980,[-37,-38.5,-5],[37,38.5,5]),document_id="rerun",
+                         applied_parameters=None,parameter_observation=rerun_observation)
+            parameter_gui.update(document_id="rerun",parameter_observation=rerun_observation,
+                                 rerun_document=rerun,rerun_verified=True,rerun_history_verified=True,
+                                 background_source_preserved=True)
             write("gui-parameter-check.json", parameter_gui)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
@@ -170,7 +178,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 42)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 43)
+            rerun["document_id"] = "0"
+            write("gui-parameter-check.json", parameter_gui)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-018"), "FAIL")
+            rerun["document_id"] = "rerun"
+            write("gui-parameter-check.json", parameter_gui)
             flange["independent_revision_after"] = {"document_id": "flange", "revision": 43}
             write("representative-models.json", representative)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-013"), "FAIL")

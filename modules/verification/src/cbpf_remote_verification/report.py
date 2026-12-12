@@ -82,6 +82,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-018":
+        return "I078"
     if identifier == "UI-017":
         return "I041"
     if identifier == "UI-016":
@@ -301,7 +303,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and parameter_gui.get("parameter_draft_verified") is True
          and parameter_gui.get("parameter_rows_rendered") == 5 and parameter_gui.get("parameter_themes_rendered") == 3
          and all(parameter_gui.get(k) is True for k in ("source_file_unchanged","previous_documents_preserved","new_tab_active"))
-         and geometry_matches(parameter_gui,68000,[-40,-42.5,-5],[40,42.5,5],.001,.001,calls=6)
+         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
          and all(models.get(name,{}).get("parameter_observation_verified") is True for name in ("parameter_box","flex_bench_dog")),
          "gui-parameter-check.json / representative-models.json", "control")
     parameter_docs = parameter_gui.get("parameter_documents", [])
@@ -324,6 +326,22 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                  for history, doc in zip(history_docs, parameter_docs))
          and parameter_gui.get("previous_documents_preserved") is True
          and parameter_gui.get("source_file_unchanged") is True,
+         "gui-parameter-check.json", "control")
+    rerun = parameter_gui.get("rerun_document") or {}
+    rerun_rows = (rerun.get("parameter_observation") or {}).get("table", {}).get("parameters", [])
+    case("UI-018", "Run again after two Applies uses the restored unsaved source, not Apply overrides; a fourth independently verified CAD document, all earlier history and geometry preserved.",
+         parameter_gui, parameter_gui.get("rerun_verified") is True
+         and parameter_gui.get("rerun_history_verified") is True
+         and len(parameter_docs) == 3 and bool(rerun.get("document_id"))
+         and rerun.get("document_id") == parameter_gui.get("document_id")
+         and rerun.get("document_id") not in {doc.get("document_id") for doc in parameter_docs}
+         and rerun.get("applied_parameters", "missing") is None
+         and rerun.get("measurement") == rerun.get("independent_measurement") == parameter_gui.get("independent_measurement")
+         and rerun.get("parameter_observation") == parameter_gui.get("parameter_observation")
+         and {row.get("name"):row.get("value") for row in rerun_rows if row.get("source") == "user"} ==
+             {"width_mm":80,"wall_mm":3,"inner_mm":74,"height_mm":10,"scale_ratio":2}
+         and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
+         and all(parameter_gui.get(k) is True for k in ("previous_documents_preserved","source_file_unchanged","background_source_preserved")),
          "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""

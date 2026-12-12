@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/195-i074-solidcraft-061
+branch: issue/209-i078-run-again
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]
