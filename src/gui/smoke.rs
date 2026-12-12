@@ -504,12 +504,16 @@ impl Smoke {
                 }
             }
             Kind::NamedModel => {
-                let root=self.project_root.as_ref().unwrap();
+                if self.named_failure_reported {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                let descriptor=self.project_root.as_ref().unwrap().join("proj.yml");
                 let result:Result<(),String>=(||{
                     if client.state()==State::Failed{return Err(view.message.clone());}
                     match self.phase{
                         0=>{
-                            view.workspace_path(WorkspaceDialog::Project,root.join("proj.yml"),ctx);
+                            view.workspace_path(WorkspaceDialog::Project,descriptor,ctx);
                             self.phase=1;
                         }
                         1 if !view.project.busy()&&!view.explorer.busy()=>{
