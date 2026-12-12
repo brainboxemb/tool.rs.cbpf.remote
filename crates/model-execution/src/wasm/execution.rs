@@ -1,6 +1,6 @@
 //! Bounded guest command transport. The trusted caller owns CAD authorization.
 // No knowledge of model shape, command order, document identity or CAD schemas.
-use super::{DEADLINE,EvaluationMode,FUEL,StoreState,ValidationFailure,Validator,cancelled};
+use super::{DEADLINE,EvaluationMode,FUEL,StoreState,Validation,ValidationFailure,Validator,cancelled,project_model_validation};
 use crate::parse_bounded_json;
 use serde_json::Value;
 use std::panic::{catch_unwind,AssertUnwindSafe};
@@ -53,6 +53,21 @@ impl Execution{
         Ok(Self(Validator::compile(guest,true)?))
     }
 
+    /// Trusted reference validation; no CAD handler can be supplied.
+    pub fn validate_ir(&mut self,source:&str)->Result<Validation,ValidationFailure>{
+        let state=Arc::new(Mutex::new(State::new(|_,_,_|Err("CAD access is forbidden during validation".into()),None)));
+        let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
+        let state=state.lock().expect("callback state");
+        if state.attempts!=0||state.denial.is_some(){
+            return Err(ValidationFailure::boundary("CAD access is forbidden during validation"));
+        }
+        result
+    }
+
+    pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
+        project_model_validation(self.validate_ir(source))
+    }
+
     /// The trusted handler must authorize every command and bound native I/O
     /// to the remaining deadline. The epoch cannot interrupt a blocking handler.
     /// No command sequence or CAD policy is encoded here.
@@ -70,10 +85,7 @@ impl Execution{
 
     fn run_with_cancel(&mut self,source:&str,flag:Option<Arc<AtomicBool>>,
         handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
-        let state=Arc::new(Mutex::new(State{
-            handler:Box::new(handler),cancellation:flag.clone(),deadline:Instant::now()+DEADLINE,
-            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0,
-        }));
+        let state=Arc::new(Mutex::new(State::new(handler,flag.clone())));
         let result=self.0.evaluate_with_cancel(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()),flag.clone());
         let state=state.lock().expect("callback state");
         let result=if cancelled(flag.as_deref()){
@@ -132,6 +144,12 @@ fn decode_request(bytes:&[u8])->Result<(String,Value),String>{
 }
 
 impl State{
+    fn new(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static,
+           cancellation:Option<Arc<AtomicBool>>)->Self{
+        Self{handler:Box::new(handler),cancellation,deadline:Instant::now()+DEADLINE,
+            attempts:0,accepted:0,denial:None,request_bytes:0,reply_bytes:0}
+    }
+
     fn begin_attempt(&mut self)->Result<(),String>{
         self.attempts=self.attempts.saturating_add(1);
         if self.denial.is_some(){return Err("Previous callback refused".into());}
@@ -205,8 +223,7 @@ mod tests{
     use serde_json::json;
 
     fn state(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->State{
-        State{handler:Box::new(handler),cancellation:None,deadline:Instant::now()+DEADLINE,attempts:0,accepted:0,
-            denial:None,request_bytes:0,reply_bytes:0}
+        State::new(handler,None)
     }
 
     #[test]

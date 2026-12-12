@@ -147,6 +147,13 @@ EmbeddedConnector.call = duplicate
     // or permission to undo the callback's effects.
     use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
     let mut execution=Execution::new(&guest).unwrap();
+    let ir=execution.validate_ir(&source).unwrap();
+    let expected_ir:Value=serde_json::from_slice(&std::fs::read(example.join("expected-ir.yml")).unwrap()).unwrap();
+    assert!(same_json(&ir.ir,&expected_ir),"{:?} != {:?}",ir.ir,expected_ir);
+    use cbpf_remote_model_execution::ModelValidation;
+    assert!(matches!(execution.validate_model(&source),ModelValidation::Valid));
+    assert!(matches!(execution.validate_model("model = ("),ModelValidation::Invalid(_)));
+    assert!(matches!(execution.validate_model(&premature),ModelValidation::Unavailable(message) if message.contains("CAD access is forbidden")));
     let pre=execution.run_cancellable(&source,Arc::new(AtomicBool::new(true)),
         |_,_,_|panic!("Pre-cancelled source reached CAD"));
     assert_eq!((pre.attempts,pre.accepted),(0,0));
@@ -174,6 +181,9 @@ EmbeddedConnector.call = duplicate
     let generic=generic_models(&root,&guest);
     let evidence=json!({
         "generic_models":generic,
+        "shared_guest_validation":{"expected_ir":true,"valid":true,"invalid":true,
+            "caught_callback_refused":true,"recovery":true,"cad_executed":false,
+            "valid_ms":ir.elapsed.as_secs_f64()*1000.0},
         "pre_cancelled_no_callback":true,"callback_cancelled":true,"cancel_recovery":true,
         "guest_bytes":guest.len(),"imports":["remote.command"],"synthetic":true,
         "request":first.observed,"response":response,"result":result.value,

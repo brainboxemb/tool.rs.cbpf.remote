@@ -91,11 +91,15 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I040 | [Shared hosted Linux package setup](0040-linux-gui-setup.md) |
 
+| I042 | [Retained result request bound](0042-result-request-bound.md) |
+
 | I043 | [Mandatory sandbox and document interface](0043-sandbox-document-interface.md) |
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
 | I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
+
+| I045d | [Validate with the execution guest](0045d-execution-guest-validation.md) |
 
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |

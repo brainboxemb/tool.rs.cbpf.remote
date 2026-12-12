@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from cbpf_remote_verification.wasm import (check_cad_cancellation, check_cancellation_evidence,
-                                          check_document_local_evidence, prepare_real_cad_fixture,
+                                          check_document_local_evidence, check_shared_guest_validation, prepare_real_cad_fixture,
                                           real_cad_fixture, verified_execution_guest)
 
 
@@ -74,6 +74,25 @@ class DocumentLocalEvidenceTests(unittest.TestCase):
             check_document_local_evidence({})
 
 
+def shared_guest_validation():
+    return {"expected_ir": True, "valid": True, "invalid": True,
+            "caught_callback_refused": True, "recovery": True,
+            "cad_executed": False, "valid_ms": 1000}
+
+
+class SharedGuestValidationTests(unittest.TestCase):
+    def test_requires_expected_ir_no_cad_and_recovery(self):
+        check_shared_guest_validation({"shared_guest_validation": shared_guest_validation()})
+        for key, value in (("expected_ir", False), ("caught_callback_refused", False),
+                           ("recovery", False), ("cad_executed", True), ("valid_ms", False)):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, "shared guest validation evidence"):
+                    check_shared_guest_validation({"shared_guest_validation":
+                        {**shared_guest_validation(), key: value}})
+        with self.assertRaisesRegex(ValueError, "shared guest validation evidence"):
+            check_shared_guest_validation({})
+
+
 class WasmFixtureTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -90,7 +109,8 @@ class WasmFixtureTests(unittest.TestCase):
                          "cbpf_revision": self.revision, "features": ["execution-test"],
                          "bytes": self.guest.stat().st_size}
         self.probe = {"imports": ["remote.command"], "synthetic": True,
-                      "guest_bytes": self.guest.stat().st_size}
+                      "guest_bytes": self.guest.stat().st_size,
+                      "shared_guest_validation": shared_guest_validation()}
         for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
