@@ -1907,3 +1907,109 @@ mod project_switch_tests {
         assert!(!view.project.dirty());
     }
 }
+
+#[cfg(test)]
+mod yaml_editor_tests {
+    use super::*;
+    use super::super::recent::{Item, Kind};
+    use std::fs;
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.project.busy() || view.explorer.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn yaml_open_save_and_project_activation_are_separate() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let descriptor = root.join("proj.yml");
+        let model = root.join("model.py");
+        let other = root.join("model.yml");
+        let original = "# comment\nschema: 1\nentry: model.py\n";
+        fs::write(&descriptor, original).unwrap();
+        fs::write(&model, "# model").unwrap();
+        fs::write(&other, "title: Bracket\n").unwrap();
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.explorer_action(ExplorerAction::OpenSource(descriptor.clone()), &ctx);
+        assert!(view.project.path().is_none());
+        assert_eq!(view.editor.identity(), Some(descriptor.as_path()));
+        assert!(!view.editor.is_model());
+        assert!(view.editor.capture_run().is_err());
+        assert!(view.project_run_ready().is_err());
+        view.explorer_action(ExplorerAction::OpenSource(other.clone()), &ctx);
+        assert_eq!(view.editor.text(), "title: Bracket\n");
+        view.editor.set_text("title: New name\n".into());
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&other).unwrap(), "title: New name\n");
+        assert!(!view.editor.dirty());
+        view.recent_open(Item { kind: Kind::File, path: descriptor.clone() }, &ctx);
+        assert_eq!(view.editor.text(), original);
+        assert!(view.project.path().is_none());
+        view.explorer_action(ExplorerAction::OpenProject(descriptor.clone()), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(descriptor.as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(view.editor.is_model());
+        view.editor.set_text("# unsaved model".into());
+
+        // Valid raw YAML reloads the graphical settings without switching tabs.
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        let edited = "# keep this comment\nschema: 1\nentry: model.py\nimport_paths: ['.']\n";
+        view.editor.set_text(edited.into());
+        assert!(view.editor.dirty_file(&descriptor));
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), edited);
+        assert_eq!(view.project.saved_source().unwrap().1, edited);
+        assert!(!view.editor.dirty());
+        assert!(!view.project.dirty());
+        assert_eq!(view.editor.identity(), Some(descriptor.as_path()));
+
+        // An invalid descriptor can be repaired in the same editor.
+        view.editor.set_text("schema: 999\n".into());
+        view.save(&ctx);
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), "schema: 999\n");
+        assert!(view.project.target_path(0).is_err());
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert!(view.project_run_ready().is_err());
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
+        view.editor.set_text(original.into());
+        view.save(&ctx);
+        assert_eq!(view.project.saved_source().unwrap().1, original);
+        assert!(view.project.target_path(0).is_ok());
+
+        // Two editors may keep their drafts, but cannot overwrite each other.
+        view.project.set_folder(None, &root).unwrap();
+        view.editor.set_text(format!("{original}# raw draft\n"));
+        view.save(&ctx);
+        assert!(view.editor.dirty());
+        assert!(view.project.dirty());
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), original);
+        view.workspace_path(WorkspaceDialog::Project, descriptor.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        assert!(view.project_switch_pending());
+        assert!(view.project_switch_error.contains("YAML editor draft"));
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        view.editor.discard();
+        view.project.save(&ctx).unwrap();
+        settle(&mut view, &ctx);
+        assert_eq!(view.editor.text(), fs::read_to_string(&descriptor).unwrap());
+        assert!(!view.editor.dirty());
+        assert!(view.editor.contains_dirty_source("# unsaved model"));
+
+        // An external writer must not be overwritten by a stale YAML tab.
+        view.editor.set_text("# stale draft\n".into());
+        fs::write(&descriptor, original).unwrap();
+        view.save(&ctx);
+        assert!(view.editor.notice.contains("changed on disk"));
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), original);
+        assert!(view.editor.dirty());
+    }
+}
