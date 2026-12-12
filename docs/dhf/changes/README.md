@@ -165,6 +165,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I082 | [Project target Run and Apply](0082-target-run.md) |
 
+| I083 | [Catalog project example](0083-catalog-target-example.md) |
+
 | I084 | [HUB75 project workflow](0084-hub75-project-workflow.md) |
 
 ## Evidence
