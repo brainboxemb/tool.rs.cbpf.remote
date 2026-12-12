@@ -205,6 +205,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I080-01](I080-01.md) | Open Recent merged; named targets and combined checks; execution gate remains open |
 
+| [I082-01](I082-01.md) | Named target selection merged; actual two-target Run/Apply passed, catalog checks and admission pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
