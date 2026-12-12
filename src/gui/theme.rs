@@ -37,6 +37,11 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     ctx.request_repaint();
 }
 
+// Secondary chrome keeps egui focus and hover behavior.
+pub(super) fn secondary_button<'a>(text: impl egui::IntoAtoms<'a>) -> egui::Button<'a> {
+    egui::Button::new(text).frame_when_inactive(false)
+}
+
 pub fn run_colors(dark: bool) -> (Color32, Color32) {
     let p = palette(dark);
     (p.run, p.on_run)
