@@ -37,6 +37,8 @@ Choose **File > Open Folder…**. On Windows this opens the folder picker; on Li
 
 Scanning happens outside the GUI frame. It is bounded to 4,096 examined entries and 24 directory levels. Symlinks, directory junctions and common generated directories are excluded. Incomplete scans are indicated; a failed refresh reports a problem and retains the previous inventory.
 
+Use **File > Open Recent** to reopen a previously opened folder, project or Python file. Successful opens move to the top of their group. Use × to remove an item or **Clear Recently Opened** to clear the local history. Reopening does not run a model or save source edits.
+
 ## 4. Project settings
 
 A project describes one entry script and an ordered list of relative import paths:

@@ -78,7 +78,9 @@ impl Smoke {
                 Kind::Connection
             }
             Mode::ProjectSmoke { root } => {
-                project_root = Some(root.canonicalize().map_err(|error| error.to_string())?);
+                let root=root.canonicalize().map_err(|error| error.to_string())?;
+                view.recent=super::recent::Recent::at(root.join("recent-smoke.json")).0;
+                project_root = Some(root);
                 view.editor.set_text("# unsaved first tab".into());
                 Kind::Project
             }
@@ -348,9 +350,47 @@ impl Smoke {
                                 || !view.dock.problem_text().contains("Explorer scan") {
                                 return Err("Failed scan did not preserve the inventory and report a problem".into());
                             }
+                            use super::recent::{Kind,Item};
+                            let workspace=view.recent.workspace();
+                            let files=view.recent.files();
+                            if workspace!=[Item{kind:Kind::Project,path:root.join("proj.yml")},Item{kind:Kind::Folder,path:root.clone()}]
+                                ||files!=[Item{kind:Kind::File,path:root.join("helpers/helper.py")},Item{kind:Kind::File,path:root.join("model.py")}]
+                                {return Err("Recent history order differs from successful opens".into());}
+                            view.recent_open(files[1].clone(),ctx);
+                            if view.editor.text()!="# unsaved model edit"{return Err("Recent file lost unsaved source".into());}
+                            view.recent_open(Item{kind:Kind::Folder,path:root.clone()},ctx);
+                            self.phase=9;
+                        }
+                        9 if !view.explorer.busy()=>{
+                            use super::recent::{Kind,Item};
+                            if view.recent.workspace().first().map(|item|item.kind)!=Some(Kind::Folder){
+                                return Err("Recent folder did not move to top".into());
+                            }
+                            view.recent_open(Item{kind:Kind::Project,path:root.join("proj.yml")},ctx);
+                            self.phase=10;
+                        }
+                        10 if !view.project.busy()&&!view.explorer.busy()=>{
+                            use super::recent::{Recent,Kind};
+                            if view.recent.workspace().first().map(|item|item.kind)!=Some(Kind::Project)
+                                ||view.editor.text()!="# unsaved model edit"||view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
+                                return Err("Recent project did not preserve the editor".into());
+                            }
+                            let (reopened,warning)=Recent::at(root.join("recent-smoke.json"));
+                            if warning.is_some()||reopened.workspace()!=view.recent.workspace()||reopened.files()!=view.recent.files(){
+                                return Err("Recent history could not be loaded again".into());
+                            }
+                            view.recent.clear()?;
+                            let (empty,warning)=Recent::at(root.join("recent-smoke.json"));
+                            if warning.is_some()||!empty.workspace().is_empty()||!empty.files().is_empty()
+                                ||client.pending()||client.state()!=State::Disconnected
+                                ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                                return Err("Recent clear or no-CAD verification failed".into());
+                            }
                             println!("{}", json!({"source_tabs":view.editor.tab_count(),
                                 "dirty_tabs":view.editor.dirty_count(),"project_saved":true,
-                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
+                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true,
+                                "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
+                                "recent_clear_verified":true,"recent_no_cad":true}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

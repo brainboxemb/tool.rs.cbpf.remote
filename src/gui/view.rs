@@ -36,6 +36,9 @@ pub(super) struct View {
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
+    pub(super) recent: super::recent::Recent,
+    recent_folder_pending: bool,
+    recent_project_pending: bool,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -59,6 +62,54 @@ pub(super) struct View {
 }
 
 impl View {
+    pub(super) fn load_recent(&mut self){
+        let (history,warning)=super::recent::Recent::local();
+        self.recent=history;
+        if let Some(warning)=warning{self.dock.record("Open Recent",&warning,true);}
+    }
+    fn recent_record(&mut self,kind:super::recent::Kind,path:&Path){
+        if let Err(error)=self.recent.record(kind,path){self.dock.record("Open Recent",&error,true);}
+    }
+    pub(super) fn recent_open(&mut self,item:super::recent::Item,ctx:&egui::Context){
+        use super::recent::Kind;
+        match item.kind{
+            Kind::File=>match item.path.to_str(){
+                Some(path)=>self.use_path(false,path),
+                None=>self.dock.record("Open Recent","Non-UTF-8 source path",true),
+            },
+            Kind::Folder=>self.workspace_path(WorkspaceDialog::Folder,item.path,ctx),
+            Kind::Project=>self.workspace_path(WorkspaceDialog::Project,item.path,ctx),
+        }
+    }
+    fn recent_menu(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
+        let mut selected=None;
+        let mut remove=None;
+        let mut clear=false;
+        ui.menu_button("Open Recent",|ui|{
+            if self.recent.workspace().is_empty()&&self.recent.files().is_empty(){ui.label("No recent items");}
+            for (heading,items) in [("Projects and folders",self.recent.workspace()),("Files",self.recent.files())]{
+                if items.is_empty(){continue;}
+                ui.strong(heading);
+                for item in items{
+                    ui.horizontal(|ui|{
+                        let path=item.path.display().to_string();
+                        let label=if path.chars().count()>90{
+                            let end=path.chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect::<String>();
+                            format!("{}…{end}",path.chars().take(24).collect::<String>())
+                        }else{path.clone()};
+                        let kind=match item.kind{super::recent::Kind::Project=>"Project",super::recent::Kind::Folder=>"Folder",super::recent::Kind::File=>"File"};
+                        if ui.button(format!("{kind}: {label}")).on_hover_text(path).clicked(){selected=Some(item.clone());ui.close();}
+                        if ui.small_button("×").on_hover_text("Remove from recent items").clicked(){remove=Some(item.clone());}
+                    });
+                }
+                ui.separator();
+            }
+            clear=ui.button("Clear Recently Opened").clicked();
+        });
+        if let Some(item)=selected{self.recent_open(item,ctx);}
+        let result=if clear{self.recent.clear()}else if let Some(item)=remove{self.recent.remove(&item)}else{Ok(())};
+        if let Err(error)=result{self.dock.record("Open Recent",&error,true);}
+    }
     /// Dispatch the same workbench action for the UI and executable checks.
     /// No external caller is authorized by this internal method.
     pub(super) fn dispatch_workbench(&mut self, client:&mut Client, name:&str, args:&Value)
@@ -356,6 +407,11 @@ impl View {
     fn use_path(&mut self, save: bool, path: &str) {
         self.editor.notice = if save { self.editor.save_path(path) }
             else { self.editor.open_path(path) }.err().unwrap_or_default();
+        if !save && self.editor.notice.is_empty(){
+            if let Some(path)=self.editor.identity().map(Path::to_owned){
+                self.recent_record(super::recent::Kind::File,&path);
+            }
+        }
         self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
@@ -509,8 +565,16 @@ impl View {
 
     pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
         let result = match dialog {
-            WorkspaceDialog::Folder => self.explorer.start(path, ctx),
-            WorkspaceDialog::Project => self.project.open(path, true, ctx),
+            WorkspaceDialog::Folder => {
+                let result=self.explorer.start(path,ctx);
+                if result.is_ok(){self.recent_folder_pending=true;}
+                result
+            },
+            WorkspaceDialog::Project => {
+                let result=self.project.open(path,true,ctx);
+                if result.is_ok(){self.recent_project_pending=true;}
+                result
+            },
             WorkspaceDialog::ImportFolder(index) => self.project.set_folder(index, &path),
         };
         if let Err(error) = result { self.dock.record("Workspace", &error, true); }
@@ -552,11 +616,24 @@ impl View {
     }
 
     fn poll_workspace(&mut self, ctx: &egui::Context) {
-        if let Some(result) = self.explorer.poll() { self.workspace_feedback("Explorer scan", result); }
+        if let Some(result) = self.explorer.poll() {
+            if std::mem::take(&mut self.recent_folder_pending)&&result.is_ok(){
+                if let Some(path)=self.explorer.root().map(Path::to_owned){
+                    self.recent_record(super::recent::Kind::Folder,&path);
+                }
+            }
+            self.workspace_feedback("Explorer scan", result);
+        }
         if let Some(result) = self.project.poll() {
+            let recent=std::mem::take(&mut self.recent_project_pending);
             match result {
                 Ok(entry) => {
                     self.dock.record("Project", "Descriptor loaded or saved", false);
+                    if recent{
+                        if let Some(path)=self.project.path().map(Path::to_owned){
+                            self.recent_record(super::recent::Kind::Project,&path);
+                        }
+                    }
                     if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
                         if !self.explorer.busy() {
                             let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
@@ -593,6 +670,7 @@ impl View {
             }
             ExplorerAction::OpenProject(path) => {
                 let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, false, ctx));
+                if result.is_ok(){self.recent_project_pending=true;}
                 if let Err(error) = result { self.dock.record("Open project", &error, true); }
             }
         }
@@ -703,6 +781,7 @@ impl View {
                         if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
                         if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
                         if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
+                        self.recent_menu(ui,&ctx);
                         if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
                         if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
                         if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
@@ -1088,5 +1167,76 @@ mod close_tests {
         assert_eq!(view.editor.text(), "dirty active");
         assert!(view.editor.dirty());
         assert_eq!(view.editor.tab_count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+    use super::super::recent::{Recent,Kind,Item};
+    fn settle(view:&mut View,ctx:&egui::Context){
+        let start=std::time::Instant::now();
+        while view.explorer.busy()||view.project.busy(){
+            view.poll_workspace(ctx);
+            assert!(start.elapsed()<std::time::Duration::from_secs(5),"Workspace operation did not complete");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn recent_reopens_ordinary_items_without_losing_dirty_work(){
+        let dir=tempfile::tempdir().unwrap();
+        let root=dir.path().canonicalize().unwrap();
+        let first=root.join("first");
+        let second=root.join("second");
+        for folder in [&first,&second]{
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("model.py"),"# saved").unwrap();
+            std::fs::write(folder.join("proj.yml"),"schema: 1\nentry: model.py\n").unwrap();
+        }
+        let history=root.join("recent.json");
+        let ctx=egui::Context::default();
+        let mut view=View::default();
+        view.recent=Recent::at(history.clone()).0;
+        view.workspace_path(WorkspaceDialog::Folder,first.clone(),&ctx);
+        settle(&mut view,&ctx);
+        view.workspace_path(WorkspaceDialog::Project,first.join("proj.yml"),&ctx);
+        settle(&mut view,&ctx);
+        let source=first.join("model.py");
+        assert_eq!(view.editor.identity(),Some(source.as_path()));
+        view.editor.set_text("# unsaved first model".into());
+        view.workspace_path(WorkspaceDialog::Project,second.join("proj.yml"),&ctx);
+        settle(&mut view,&ctx);
+        assert!(view.editor.contains_dirty_source("# unsaved first model"));
+        assert_eq!(view.recent.workspace()[0].path,second.join("proj.yml"));
+        let item=Item{kind:Kind::File,path:source.clone()};
+        view.recent_open(item.clone(),&ctx);
+        assert_eq!(view.editor.text(),"# unsaved first model");
+        assert_eq!(view.recent.files()[0],item);
+        view.recent_open(Item{kind:Kind::Folder,path:first.clone()},&ctx);
+        settle(&mut view,&ctx);
+        assert_eq!(view.explorer.root(),Some(first.as_path()));
+        assert_eq!(view.recent.workspace()[0].kind,Kind::Folder);
+        view.recent_open(Item{kind:Kind::Project,path:first.join("proj.yml")},&ctx);
+        settle(&mut view,&ctx);
+        assert_eq!(view.editor.text(),"# unsaved first model");
+        assert_eq!(view.recent.workspace()[0].kind,Kind::Project);
+        view.project.set_folder(None,&first).unwrap();
+        assert!(view.project.dirty());
+        let before=view.recent.workspace().to_vec();
+        view.recent_open(Item{kind:Kind::Project,path:second.join("proj.yml")},&ctx);
+        settle(&mut view,&ctx);
+        assert!(view.project.dirty());
+        assert_eq!(view.project.path(),Some(first.join("proj.yml").as_path()));
+        assert_eq!(view.recent.workspace(),before);
+        let files=view.recent.files().to_vec();
+        view.recent_open(Item{kind:Kind::File,path:root.join("missing.py")},&ctx);
+        assert!(!view.editor.notice.is_empty());
+        assert_eq!(view.recent.files(),files);
+        assert_eq!(std::fs::read_to_string(source).unwrap(),"# saved");
+        let (reopened,warning)=Recent::at(history);
+        assert!(warning.is_none());
+        assert_eq!(reopened.files(),view.recent.files());
+        assert_eq!(reopened.workspace(),view.recent.workspace());
     }
 }

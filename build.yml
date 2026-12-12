@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/211-i079-mcp-results
+branch: issue/214-i081-open-recent
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test, gui]
 platforms: [linux, windows]

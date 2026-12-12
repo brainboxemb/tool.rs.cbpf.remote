@@ -86,6 +86,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-019":
+        return "I081"
     if identifier == "UI-018":
         return "I078"
     if identifier == "UI-017":
@@ -498,6 +500,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
          all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
+         "project-check.json", "gui")
+    case("UI-019", "Open Recent tracks successful ordinary file, folder and project opens, reopens without losing dirty source, reloads and clears its isolated history, with no CAD traffic.",
+         project, all(project.get(key) is True for key in ("recent_order_verified","recent_reopen_verified",
+             "recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified","source_files_unchanged"))
+         and project.get("source_tabs")==3 and project.get("dirty_tabs")==2,
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
