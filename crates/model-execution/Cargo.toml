@@ -3,6 +3,7 @@ name = "cbpf-remote-model-execution"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 [dependencies]
 wasmtime = { version = "=48.0.10", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"], optional = true }
