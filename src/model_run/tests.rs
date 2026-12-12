@@ -223,8 +223,38 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
     });
     let mut client = Connection::connect(port,TOKEN.into()).unwrap();
     let input = ModelInput { source:ModelSource::Text { filename:"model.py".into(),text:"model = None".into() } };
+    let mut client=Some(client);
     let error = apply_parameters(&mut client,input,edit,&AtomicBool::new(false)).unwrap_err();
     assert!(error.contains("Run again") && error.contains("No CAD document was created."));
-    client.close();
+    client.as_mut().unwrap().close();
+    worker.join().unwrap();
+}
+
+#[test]
+fn cad_run_owns_one_connection_and_stage(){
+    let (port,worker)=server(|mut stream|{
+        request(&mut stream,"document.list",None,inventory(false));
+        request(&mut stream,"file.new",None,json!({"document_id":"new-tab"}));
+        request(&mut stream,"inspect.measure",Some("new-tab"),json!({"body_count":0,"bodies":[]}));
+        scoped_request(&mut stream,"parameters.add",json!({"name":"w","expression":60}),json!({"name":"w"}));
+        scoped_request(&mut stream,"sketch.create",json!({"name":"Plate"}),json!({"name":"Plate"}));
+        request(&mut stream,"inspect.measure",Some("new-tab"),json!({"body_count":0,"bodies":[]}));
+    });
+    let client=Connection::connect(port,TOKEN.into()).unwrap();
+    let mut run=CadRun::new(client);
+    let deadline=Instant::now()+Duration::from_secs(5);
+    let stop=AtomicBool::new(false);
+    let left=Duration::from_secs(3);
+    assert!(run.dispatch("assembly.propagate",&json!({}),left,deadline,&stop).is_err());
+    assert!(run.dispatch("solid.box",&json!({}),left,deadline,&AtomicBool::new(true)).is_err());
+    assert!(!run.creation_attempted&&run.target.is_none());
+    assert_eq!(run.dispatch("parameters.add",&json!({"name":"w","expression":60}),left,deadline,&stop).unwrap(),json!({"name":"w"}));
+    assert_eq!(run.dispatch("sketch.create",&json!({"name":"Plate"}),left,deadline,&stop).unwrap(),json!({"name":"Plate"}));
+    assert!(run.dispatch("component.links",&json!({}),left,deadline,&stop).is_err());
+    let CadRun{mut client,target,creation_attempted,native_calls,..}=run;
+    assert!(creation_attempted);
+    assert_eq!(native_calls,2);
+    assert_eq!(target.unwrap().id,"new-tab");
+    assert_eq!(command(&mut client,"inspect.measure",json!({}),Some("new-tab"),deadline,&stop,false).unwrap()["body_count"],0);
     worker.join().unwrap();
 }

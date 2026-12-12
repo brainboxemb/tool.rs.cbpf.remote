@@ -1,5 +1,6 @@
 //! Trusted model-run coordination. No hardcoded model dimensions or translations.
 
+mod cad_run;
 mod document;
 mod input;
 mod operations;
@@ -9,10 +10,13 @@ mod tests;
 
 use cbpf_remote_control::Connection;
 use cbpf_remote_model_execution::{RunResult, run_linked_model};
-use document::{NewDocument, command, scoped_callback};
+use cad_run::CadRun;
+use document::{NewDocument, command};
+#[cfg(test)]
+use document::scoped_callback;
 use serde_json::{Value, json};
 use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 const MODEL_BUDGET: Duration = Duration::from_secs(30);
@@ -28,21 +32,23 @@ pub struct ModelResult {
     pub elapsed: Duration,
 }
 
+#[cfg(test)]
 use operations::validate_callback;
 
 pub fn execute(
-    client: &mut Connection, input: ModelInput, stop: &AtomicBool,
+    client: &mut Option<Connection>, input: ModelInput, stop: &AtomicBool,
 ) -> Result<ModelResult, String> {
     execute_with(client, input, stop, None)
 }
 
-pub fn apply_parameters(client: &mut Connection, input: ModelInput, edit: EditRequest,
+pub fn apply_parameters(client: &mut Option<Connection>, input: ModelInput, edit: EditRequest,
                         stop: &AtomicBool) -> Result<ModelResult, String> {
     execute_with(client, input, stop, Some(edit))
 }
 
-fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
+fn execute_with(client_slot: &mut Option<Connection>, input: ModelInput, stop: &AtomicBool,
                 edit: Option<EditRequest>) -> Result<ModelResult, String> {
+    let client=client_slot.as_mut().ok_or("Connection is not open")?;
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
     let original = edit.map(|edit| -> Result<_, String> {
@@ -52,32 +58,17 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
     }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source) = input.source.read()?;
-    let mut target: Option<NewDocument> = None;
-    let mut creation_attempted = false;
-    let mut native_calls = 0;
-    let mut native_duration = Duration::ZERO;
-
-    let execution = run_linked_model(
-        &executable, &filename, &source,
+    let mut cad=CadRun::new(client_slot.take().ok_or("Connection is not open")?);
+    let result=run_linked_model(
+        &executable,&filename,&source,
         deadline.saturating_duration_since(Instant::now()),
-        |name, params, left| {
-            if stop.load(Ordering::Acquire) {
-                return Err("Worker stopping".into());
-            }
-            validate_callback(name, params)?;
-            let callback_deadline = deadline.min(Instant::now() + left);
-            if target.is_none() {
-                creation_attempted = true;
-                target = Some(NewDocument::create(client, callback_deadline, stop)?);
-            }
-            let document = &target.as_ref().unwrap().id;
-            let clock = Instant::now();
-            let response = scoped_callback(client, name, params.clone(), document, callback_deadline, stop)?;
-            native_duration += clock.elapsed();
-            native_calls += 1;
-            Ok(response)
-        },
-    ).map_err(|error| {
+        |name,params,left|cad.dispatch(name,params,left,deadline,stop),
+    );
+    // Recover the same connection on success or ordinary evaluator refusal.
+    let CadRun{client,target,creation_attempted,native_calls,native_duration}=cad;
+    *client_slot=Some(client);
+    let client=client_slot.as_mut().expect("Restored owned CAD connection");
+    let execution=result.map_err(|error| {
         format_run_failure(&format!("{:?}", error.kind), &error.diagnostic,
             target.as_ref().map(|target| target.id.as_str()), creation_attempted)
     })?;

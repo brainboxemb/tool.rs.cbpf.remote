@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/239-i087-model-callback-scope
+branch: issue/245-i090-cad-callback-owner
 modules: all
 tasks: [build, test, gui, control]
 platforms: [linux, windows]

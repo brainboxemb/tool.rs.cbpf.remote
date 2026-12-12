@@ -382,19 +382,13 @@ fn run(requests: Receiver<Request>, events: mpsc::Sender<Event>, stop: &AtomicBo
                 },
                 None => Outcome::Failed("Connection is not open".into()),
             },
-            Command::RunModel(input) => match connection.as_mut() {
-                Some(client) => match model_run::execute(client, input, stop) {
-                    Ok(result) => Outcome::ModelExecuted(result),
-                    Err(error) => Outcome::Failed(error),
-                },
-                None => Outcome::Failed("Connection is not open".into()),
+            Command::RunModel(input) => match model_run::execute(&mut connection, input, stop) {
+                Ok(result) => Outcome::ModelExecuted(result),
+                Err(error) => Outcome::Failed(error),
             },
-            Command::ApplyParameters(input, edit) => match connection.as_mut() {
-                Some(client) => match model_run::apply_parameters(client, input, edit, stop) {
-                    Ok(result) => Outcome::ModelExecuted(result),
-                    Err(error) => Outcome::Failed(error),
-                },
-                None => Outcome::Failed("Connection is not open".into()),
+            Command::ApplyParameters(input, edit) => match model_run::apply_parameters(&mut connection, input, edit, stop) {
+                Ok(result) => Outcome::ModelExecuted(result),
+                Err(error) => Outcome::Failed(error),
             },
             Command::Disconnect => {
                 connection.take();
