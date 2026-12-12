@@ -145,6 +145,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
 
+| I074 | [Verify SolidCraft 0.61 desktop](0074-solidcraft-061.md) |
+
 | I076 | [Parameter read mismatch diagnostics](0076-parameter-read-diagnostic.md) |
 
 ## Evidence

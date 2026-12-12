@@ -195,6 +195,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I073-01](I073-01.md) | Ordinary workflow recovery; discovery and Communication merged; project tests passed |
 
+| [I075-01](I075-01.md) | MCP and flange integrated; current desktop and repeated project Apply verification |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
