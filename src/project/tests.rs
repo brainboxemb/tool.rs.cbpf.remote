@@ -56,6 +56,8 @@ fn create_and_relative_folder_are_portable_and_no_clobber() {
     let project = Project::create(&entry).unwrap();
     assert_eq!(project.path, model.join(FILE_NAME));
     assert_eq!(project.entry().unwrap(), entry);
+    assert_eq!(project.target_index(&entry), Some(0));
+    assert_eq!(project.target_index(&model.join("helper.py")), None);
     assert!(Project::create(&entry).is_err());
     assert_eq!(project.relative_folder(&helpers).unwrap(), "../../components/a/cbpf");
     assert_eq!(project.relative_folder(&model).unwrap(), ".");
@@ -113,6 +115,10 @@ fn named_targets_order_roundtrip_and_reject_invalid_entries(){
     let mut project=Project::load(&descriptor).unwrap();
     assert_eq!(project.entry().unwrap(),root.join("center/model.py"));
     assert_eq!(project.target_entry(1).unwrap(),root.join("edge/model.py"));
+    assert_eq!(project.target_index(&root.join("center/model.py")), Some(0));
+    assert_eq!(project.target_index(&root.join("edge/model.py")), Some(1));
+    assert_eq!(project.target_index(&root.join("helper.py")), None);
+    assert_eq!(project.target_index(&root.join("other/model.py")), None);
     let mut edited=settings.clone();
     edited.targets.swap(0,1);
     project.save_settings(&edited).unwrap();
@@ -182,6 +188,7 @@ fn actual_catalog_descriptors_match_published_targets_and_workspace_paths() {
         for (index, entry) in expected.iter().enumerate() {
             let resolved = project.target_entry(index).unwrap();
             assert_eq!(resolved, folder.join(entry).canonicalize().unwrap(), "{path}");
+            assert_eq!(project.target_index(&resolved), Some(index), "{path}: exact target identity");
             assert!(resolved.starts_with(folder), "{path}");
         }
         assert!(project.target_entry(expected.len()).is_err(), "{path}");
