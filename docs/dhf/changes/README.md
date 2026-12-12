@@ -179,6 +179,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I087 | [Explicit model callback scope](0087-model-callback-scope.md) |
 
+| I090 | [Shared CAD callback owner](0090-shared-cad-run-owner.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
