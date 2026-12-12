@@ -25,8 +25,20 @@ fn request(stream: &mut BufReader<TcpStream>, name: &str, target: Option<&str>, 
     let message: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(message["params"]["command"], name);
     assert_eq!(message["params"]["document"].as_str(), target);
+    for key in ["allow_paths","design_folders","allow_open_design","owner"] {
+        assert!(message["params"].get(key).is_none(),"Host lifecycle envelope changed: {key}");
+    }
     if message["id"] == 1 { assert_eq!(message["token"], TOKEN); }
     writeln!(stream.get_mut(), "{}", json!({"id": message["id"], "ok": true, "result": result})).unwrap();
+}
+
+fn scoped_request(stream:&mut BufReader<TcpStream>,name:&str,args:Value,result:Value){
+    let mut line=String::new();
+    stream.read_line(&mut line).unwrap();
+    let message:Value=serde_json::from_str(&line).unwrap();
+    assert_eq!(message["params"],json!({"command":name,"params":args,"document":"new-tab",
+        "allow_paths":[],"design_folders":[],"allow_open_design":false}));
+    writeln!(stream.get_mut(),"{}",json!({"id":message["id"],"ok":true,"result":result})).unwrap();
 }
 
 fn inventory(new: bool) -> Value {
@@ -79,12 +91,13 @@ fn lost_native_write_reports_uncertainty_without_retry() {
         stream.read_line(&mut line).unwrap();
         let message: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(message["params"]["command"], "solid.box");
-        assert_eq!(message["params"]["document"], "new-tab");
+        assert_eq!(message["params"],json!({"command":"solid.box","params":{"length":4},"document":"new-tab",
+            "allow_paths":[],"design_folders":[],"allow_open_design":false}));
         // Close before the reply; the operation may already have occurred.
     });
     let mut client = Connection::connect(port, TOKEN.into()).unwrap();
-    let error = command(&mut client, "solid.box", json!({"length":4}), Some("new-tab"),
-        Instant::now() + Duration::from_secs(5), &AtomicBool::new(false), true).unwrap_err();
+    let error = scoped_callback(&mut client, "solid.box", json!({"length":4}), "new-tab",
+        Instant::now() + Duration::from_secs(5), &AtomicBool::new(false)).unwrap_err();
     assert!(error.contains("PossiblySent") && error.contains("write outcome uncertain"));
     worker.join().unwrap();
 }
@@ -106,10 +119,17 @@ fn callback_scope_is_independent_of_model_operation() {
     for name in ["file.new", "file.save", "document.activate", "document.close",
         "plugin.run", "engine.commands", "ui.palette", "view.next_tab", "settings.profile.apply",
         "component.insert_design", "component.save_part", "parameters.export", "sheet.export_dxf",
-        "sketch.insert_svg", "solid..box", ""] {
+        "sketch.insert_svg", "sketch.insert_dxf", "sketch.insert_future", "solid..box", "",
+        "assembly.propagate", "canvas.insert", "component.links", "component.relink",
+        "component.replace_with_link", "component.update_links", "inspect.where_used",
+        "motion.export", "motion.export_animation", "parameters.import", "parts.insert",
+        "pointcloud.insert", "pointcloud.reload", "render.export", "sheet.export_bend_table",
+        "sketch.export_dxf", "sketch.export_svg", "timeline.export_script"] {
         assert!(validate_callback(name, &json!({})).is_err(), "{name}");
     }
-    for args in [json!({"document":"original"}), json!({"document_id":"original"}), json!([])] {
+    for args in [json!({"document":"original"}), json!({"document_id":"original"}), json!([]),
+        json!({"allow_paths":[]}), json!({"design_folders":[]}), json!({"allow_open_design":false}),
+        json!({"owner":"guest"})] {
         assert!(validate_callback("solid.box", &args).is_err());
     }
 }
@@ -120,8 +140,8 @@ fn non_body_callback_replies_are_forwarded_unchanged() {
         request(&mut stream, "document.list", None, inventory(false));
         request(&mut stream, "file.new", None, json!({"document_id":"new-tab"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
-        request(&mut stream, "parameters.add", Some("new-tab"), json!({"name":"width","value":60}));
-        request(&mut stream, "sketch.create", Some("new-tab"), json!({"name":"Plate"}));
+        scoped_request(&mut stream, "parameters.add", json!({"name":"width","expression":60,"unit":"mm"}), json!({"name":"width","value":60}));
+        scoped_request(&mut stream, "sketch.create", json!({"name":"Plate","plane":"XY"}), json!({"name":"Plate"}));
         request(&mut stream, "inspect.measure", Some("new-tab"), json!({"body_count":0,"bodies":[]}));
         request(&mut stream, "document.activate", None, json!({}));
         request(&mut stream, "document.list", None, inventory(true));
@@ -135,9 +155,28 @@ fn non_body_callback_replies_are_forwarded_unchanged() {
         ("sketch.create", json!({"name":"Plate","plane":"XY"}), json!({"name":"Plate"})),
     ] {
         validate_callback(name, &args).unwrap();
-        assert_eq!(command(&mut client, name, args, Some(&target.id), deadline, &stop, true).unwrap(), reply);
+        assert_eq!(scoped_callback(&mut client, name, args, &target.id, deadline, &stop).unwrap(), reply);
     }
     assert_eq!(target.finish(&mut client, deadline, &stop).unwrap()["body_count"], 0);
+    worker.join().unwrap();
+}
+
+#[test]
+fn refused_scoped_callback_never_sends(){
+    let (port,worker)=server(|mut stream|{
+        let mut line=String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0);
+    });
+    let mut client=Connection::connect(port,TOKEN.into()).unwrap();
+    let deadline=Instant::now()+Duration::from_secs(5);
+    let running=AtomicBool::new(false);
+    for (name,args) in [("assembly.propagate",json!({})),("solid.box",json!({"allow_paths":[]})),
+                        ("solid.box",json!({"owner":"guest"}))]{
+        assert!(scoped_callback(&mut client,name,args,"new-tab",deadline,&running).is_err());
+    }
+    assert!(scoped_callback(&mut client,"solid.box",json!({}),"new-tab",deadline,&AtomicBool::new(true)).is_err());
+    assert!(scoped_callback(&mut client,"solid.box",json!({}),"new-tab",Instant::now(),&running).is_err());
+    client.close();
     worker.join().unwrap();
 }
 
