@@ -423,6 +423,7 @@ impl View {
         self.use_path(save, path);
         if save || !self.editor.notice.is_empty() { return; }
         let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
+        if source.extension().and_then(|ext| ext.to_str()) != Some("py") { return; }
         match self.project_descriptor() {
             Ok(Some(descriptor)) => match self.project.associate_source(descriptor, source, ctx) {
                 Ok(true) => self.source_project_pending = true,
@@ -710,13 +711,13 @@ impl View {
                         }
                     }
                     if !associated {
-                    if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
-                        if !self.explorer.busy() {
-                            let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
-                            let result = self.explorer.start(root, ctx);
-                            if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
+                        if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
+                            if !self.explorer.busy() {
+                                let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
+                                let result = self.explorer.start(root, ctx);
+                                if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
+                            }
                         }
-                    }
                     }
                     if !self.close_prompt && !self.close_approved {
                         if let Some(path) = entry {
@@ -1108,7 +1109,7 @@ impl View {
             egui::Window::new(if save { "Save model as" } else { "Open model" })
                 .id(egui::Id::new("model-path-dialog")).open(&mut open).collapsible(false)
                 .show(&ctx, |ui| {
-                    ui.label("Enter the full Python filename");
+                    ui.label(if save { "Enter the full Python filename" } else { "Enter a Python filename or proj.yml" });
                     ui.text_edit_singleline(&mut path);
                     accepted = ui.add_enabled(!self.close_prompt && !client.pending() && !path.trim().is_empty(),
                         egui::Button::new(if save { "Save" } else { "Open" })).clicked();
@@ -1381,5 +1382,145 @@ mod recent_tests {
         assert!(warning.is_none());
         assert_eq!(reopened.files(),view.recent.files());
         assert_eq!(reopened.workspace(),view.recent.workspace());
+    }
+}
+
+#[cfg(test)]
+mod source_project_association_tests {
+    use super::*;
+    use super::super::recent::{Item, Kind};
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.explorer.busy() || view.project.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn write_project(root: &Path, descriptor: &str, entries: &[&str]) {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("proj.yml"), descriptor).unwrap();
+        for entry in entries {
+            let path = root.join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "# saved").unwrap();
+        }
+    }
+
+    #[test]
+    fn ordinary_open_routes_project_and_selects_exact_target_without_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let single = root.join("single");
+        let multi = root.join("multi");
+        let single_yaml = "schema: 1\nentry: model.py\n";
+        let multi_yaml = "schema: 2\ntargets:\n  - {name: Center, entry: center/model.py}\n  - {name: Edge, entry: edge/model.py}\n";
+        write_project(&single, single_yaml, &["model.py"]);
+        write_project(&multi, multi_yaml, &["center/model.py", "edge/model.py", "helper.py"]);
+        let standalone = root.join("standalone.py");
+        std::fs::write(&standalone, "# saved standalone").unwrap();
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+
+        view.open_user_path(false, standalone.to_str().unwrap(), &ctx);
+        assert!(view.project.path().is_none());
+        assert!(!view.project.busy());
+        view.editor.set_text("# unsaved standalone".into());
+
+        let model = single.join("model.py");
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(single.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
+        assert!(view.explorer.root().is_none());
+
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        let edge = multi.join("edge/model.py");
+        view.explorer_action(ExplorerAction::OpenSource(edge.clone()), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(multi.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(edge.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
+        view.editor.set_text("# unsaved edge".into());
+
+        let helper = multi.join("helper.py");
+        view.explorer_action(ExplorerAction::OpenSource(helper.clone()), &ctx);
+        assert!(!view.project.busy());
+        assert_eq!(view.editor.identity(), Some(helper.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        view.editor.set_text("# unsaved helper".into());
+
+        let center = multi.join("center/model.py");
+        view.recent_open(Item { kind: Kind::File, path: center.clone() }, &ctx);
+        assert!(!view.project.busy());
+        assert_eq!(view.project.selected_target(), 0);
+        view.recent_open(Item { kind: Kind::File, path: edge.clone() }, &ctx);
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.editor.text(), "# unsaved edge");
+
+        // A genuine unsaved project draft blocks switching target or project,
+        // but does not lose the source tab or silently rewrite YAML.
+        view.project.set_folder(None, &multi).unwrap();
+        view.open_user_path(false, center.to_str().unwrap(), &ctx);
+        assert_eq!(view.editor.identity(), Some(center.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        assert!(view.project.dirty());
+        assert!(view.dock.problem_text().contains("Save or revert"));
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert_eq!(view.project.path(), Some(multi.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(view.project.dirty());
+        assert!(view.project_run_ready().is_err());
+        assert!(view.editor.contains_dirty_source("# unsaved standalone"));
+        assert!(view.editor.contains_dirty_source("# unsaved edge"));
+        assert!(view.editor.contains_dirty_source("# unsaved helper"));
+        assert_eq!(std::fs::read_to_string(single.join("proj.yml")).unwrap(), single_yaml);
+        assert_eq!(std::fs::read_to_string(multi.join("proj.yml")).unwrap(), multi_yaml);
+
+        // A direct descriptor open follows the project action, not the editor.
+        let mut fresh = View::default();
+        fresh.open_user_path(false, single.join("proj.yml").to_str().unwrap(), &ctx);
+        settle(&mut fresh, &ctx);
+        assert_eq!(fresh.editor.identity(), Some(model.as_path()));
+        assert_eq!(fresh.editor.tab_count(), 1);
+        assert_eq!(fresh.project.path(), Some(single.join("proj.yml").as_path()));
+        assert!(!fresh.project.dirty());
+    }
+
+    #[test]
+    fn nearest_nested_project_and_bad_or_missing_descriptor_never_silently_run_standalone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let outer = root.join("outer");
+        let inner = outer.join("inner");
+        write_project(&outer, "schema: 1\nentry: model.py\n", &["model.py"]);
+        write_project(&inner, "schema: 1\nentry: model.py\n", &["model.py"]);
+        let bad = outer.join("bad");
+        write_project(&bad, "schema: 999\nentry: model.py\n", &["model.py"]);
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.open_user_path(false, outer.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(outer.join("proj.yml").as_path()));
+        // The loaded project root is the search boundary even without Explorer.
+        view.open_user_path(false, inner.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(inner.join("proj.yml").as_path()));
+        view.open_user_path(false, bad.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(inner.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(bad.join("model.py").as_path()));
+        assert!(view.project_run_ready().is_err());
+        view.open_user_path(false, inner.join("model.py").to_str().unwrap(), &ctx);
+        std::fs::remove_file(inner.join("proj.yml")).unwrap();
+        assert!(view.project_run_ready().is_err());
     }
 }
