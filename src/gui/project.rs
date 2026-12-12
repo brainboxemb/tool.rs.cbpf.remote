@@ -115,13 +115,13 @@ impl ProjectPane {
             egui::ScrollArea::vertical().id_salt("project-settings-scroll").show(ui, |ui| {
             if busy { ui.spinner(); }
             if let Some(project) = &self.project {
-                let path = project.path.display().to_string();
-                ui.label(path.strip_prefix(r"\\?\").unwrap_or(&path));
+                ui.add(egui::Label::new(display_path(&project.path)).wrap());
                 ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
                 if let Some(form) = &mut self.form {
                     ui.add_enabled_ui(enabled && !busy, |ui| {
                         if form.schema==1{
-                            ui.horizontal(|ui| { ui.label("Entry"); ui.text_edit_singleline(&mut form.entry); });
+                            ui.label("Entry");
+                            ui.add(egui::TextEdit::singleline(&mut form.entry).desired_width(ui.available_width()));
                             if ui.button("Use named targets").clicked(){
                                 form.schema=2;
                                 form.targets=vec![crate::project::Target{name:"Default".into(),entry:std::mem::take(&mut form.entry)}];
@@ -134,12 +134,16 @@ impl ProjectPane {
                             egui::ScrollArea::vertical().id_salt("project-targets").max_height(180.0).show(ui,|ui|{
                                 for (index,target) in form.targets.iter_mut().enumerate(){
                                     ui.push_id(("target",index),|ui|{
-                                        ui.horizontal(|ui|{
-                                            ui.add(egui::TextEdit::singleline(&mut target.name).desired_width(100.0));
-                                            ui.add(egui::TextEdit::singleline(&mut target.entry).desired_width(180.0));
+                                        ui.vertical(|ui|{
+                                            ui.label("Name");
+                                            ui.add(egui::TextEdit::singleline(&mut target.name).desired_width(ui.available_width()));
+                                            ui.label("Entry");
+                                            ui.add(egui::TextEdit::singleline(&mut target.entry).desired_width(ui.available_width()));
+                                            ui.horizontal_wrapped(|ui| {
                                             if ui.add_enabled(index>0,egui::Button::new("Up")).clicked(){swap=Some((index,index-1));}
                                             if ui.add_enabled(index+1<count,egui::Button::new("Down")).clicked(){swap=Some((index,index+1));}
                                             if ui.add_enabled(count>1,egui::Button::new("Remove")).clicked(){remove=Some(index);}
+                                            });
                                         });
                                     });
                                 }
@@ -158,19 +162,21 @@ impl ProjectPane {
                         egui::ScrollArea::vertical().id_salt("project-imports").max_height(240.0).show(ui, |ui| {
                             for (index, path) in form.import_paths.iter_mut().enumerate() {
                                 ui.push_id(index, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.add(egui::TextEdit::singleline(path).desired_width(210.0));
+                                    ui.vertical(|ui| {
+                                        ui.add(egui::TextEdit::singleline(path).desired_width(ui.available_width()));
+                                        ui.horizontal_wrapped(|ui| {
                                         if ui.button("Browse…").clicked() { browse = Some(Some(index)); }
                                         if ui.add_enabled(index > 0, egui::Button::new("Up")).clicked() { swap = Some((index, index - 1)); }
                                         if ui.add_enabled(index + 1 < count, egui::Button::new("Down")).clicked() { swap = Some((index, index + 1)); }
                                         if ui.button("Remove").clicked() { remove = Some(index); }
+                                        });
                                     });
                                 });
                             }
                         });
                         if let Some(index) = remove { form.import_paths.remove(index); }
                         else if let Some((a,b)) = swap { form.import_paths.swap(a,b); }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(form.import_paths.len() < 128, egui::Button::new("Add path")).clicked() {
                                 form.import_paths.push(".".into());
                             }
@@ -181,7 +187,7 @@ impl ProjectPane {
                     });
                 }
                 if dirty { ui.small("Saving rewrites proj.yml in standard YAML format; comments are not retained."); }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     save = ui.add_enabled(enabled && !busy && dirty, egui::Button::new("Save")).clicked();
                     revert = ui.add_enabled(enabled && !busy && dirty, egui::Button::new("Revert")).clicked();
                     if dirty { ui.label("Unsaved project settings"); }
@@ -193,5 +199,63 @@ impl ProjectPane {
         if revert { self.form = self.project.as_ref().map(|project| project.settings.clone()); }
         if save { self.save(&ctx)?; }
         Ok(browse)
+    }
+}
+
+fn display_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_open_and_idle_render_do_not_edit_settings() {
+        for schema in ["schema: 1\nentry: model.py\n", "schema: 2\ntargets:\n  - {name: Default, entry: model.py}\n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let descriptor = dir.path().join("proj.yml");
+            std::fs::write(dir.path().join("model.py"), "# model").unwrap();
+            std::fs::write(&descriptor, schema).unwrap();
+            let ctx = egui::Context::default();
+            let mut pane = ProjectPane::default();
+            pane.open(descriptor.clone(), true, &ctx).unwrap();
+            let start = std::time::Instant::now();
+            let entry = loop {
+                if let Some(result) = pane.poll() { break result.unwrap().unwrap(); }
+                assert!(start.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(entry, dir.path().join("model.py").canonicalize().unwrap());
+            assert!(!pane.visible);
+            assert!(!pane.dirty());
+            for dark in [false, true] {
+                crate::gui::theme::apply(&ctx, dark);
+                pane.visible = true;
+                for _ in 0..3 {
+                    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                        assert!(pane.draw(ui, true).unwrap().is_none());
+                    });
+                    assert!(!pane.dirty());
+                }
+            }
+            assert_eq!(std::fs::read_to_string(&descriptor).unwrap(), schema);
+            pane.set_folder(None, dir.path()).unwrap();
+            assert!(pane.dirty());
+            assert!(pane.open(descriptor.clone(), true, &ctx).is_err());
+            assert_eq!(std::fs::read_to_string(&descriptor).unwrap(), schema);
+        }
+    }
+
+    #[test]
+    fn display_paths_preserve_drive_and_unc_roots() {
+        assert_eq!(display_path(Path::new(r"\\?\C:\CAD\proj.yml")), r"C:\CAD\proj.yml");
+        assert_eq!(display_path(Path::new(r"\\?\UNC\server\share\proj.yml")), r"\\server\share\proj.yml");
+        assert_eq!(display_path(Path::new("/cad/proj.yml")), "/cad/proj.yml");
     }
 }
