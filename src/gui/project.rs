@@ -12,6 +12,7 @@ pub(super) struct ProjectPane {
     form: Option<Settings>,
     pending: Option<Receiver<Result<Project, String>>>,
     open_entry: bool,
+    select_source: Option<PathBuf>,
     selected_target: usize,
 }
 
@@ -46,6 +47,7 @@ impl ProjectPane {
         }).map_err(|error| error.to_string())?;
         self.pending = Some(receive);
         self.open_entry = open_entry;
+        self.select_source = None;
         self.visible = true;
         Ok(())
     }
@@ -53,6 +55,25 @@ impl ProjectPane {
     pub(super) fn open(&mut self, path: PathBuf, open_entry: bool, ctx: &egui::Context) -> Result<(), String> {
         if self.dirty() { self.visible = true; return Err("Save or revert the existing project settings first".into()); }
         self.start(open_entry, ctx, move || Project::load(&path))
+    }
+
+    /// Associate an explicitly opened Python source without opening another tab
+    /// or displaying the settings form. Return true when a load was started.
+    pub(super) fn associate_source(&mut self, path: PathBuf, source: PathBuf, ctx: &egui::Context) -> Result<bool, String> {
+        if self.dirty() {
+            if let Some(project) = self.project.as_ref().filter(|project| project.path == path) {
+                if project.target_index(&source).is_none_or(|index| index == self.selected_target) {
+                    return Ok(false);
+                }
+            }
+            self.visible = true;
+            return Err("Save or revert the existing project settings before changing project or target".into());
+        }
+        let visible = self.visible;
+        self.start(false, ctx, move || Project::load(&path))?;
+        self.visible = visible;
+        self.select_source = Some(source);
+        Ok(true)
     }
 
     pub(super) fn create(&mut self, source: PathBuf, ctx: &egui::Context) -> Result<(), String> {
@@ -68,10 +89,13 @@ impl ProjectPane {
             Err(TryRecvError::Disconnected) => Err("Project operation stopped".into()),
         };
         self.pending = None;
+        let source = self.select_source.take();
         Some(result.and_then(|project| {
             let previous=self.project.as_ref().filter(|p|p.path==project.path)
                 .and_then(|p|p.settings.targets.get(self.selected_target));
-            let selected=previous.and_then(|target|project.settings.targets.iter().position(|t|t==target)).unwrap_or(0);
+            let selected = source.as_deref().and_then(|path| project.target_index(path))
+                .or_else(|| previous.and_then(|target|project.settings.targets.iter().position(|t|t==target)))
+                .unwrap_or(0);
             let entry = if self.open_entry { Some(project.target_entry(selected)?) } else { None };
             self.selected_target=selected;
             self.form = Some(project.settings.clone());
