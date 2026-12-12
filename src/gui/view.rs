@@ -46,6 +46,7 @@ pub(super) struct View {
     pub(super) recent: super::recent::Recent,
     recent_folder_pending: bool,
     recent_project_pending: bool,
+    source_project_pending: bool,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -81,7 +82,7 @@ impl View {
         use super::recent::Kind;
         match item.kind{
             Kind::File=>match item.path.to_str(){
-                Some(path)=>self.use_path(false,path),
+                Some(path)=>self.open_user_path(false,path,ctx),
                 None=>self.dock.record("Open Recent","Non-UTF-8 source path",true),
             },
             Kind::Folder=>self.workspace_path(WorkspaceDialog::Folder,item.path,ctx),
@@ -396,18 +397,40 @@ impl View {
         }
     }
 
-    fn file_action(&mut self, save: bool) {
+    fn file_action(&mut self, save: bool, ctx: &egui::Context) {
         #[cfg(windows)]
         {
             match super::windows::choose_model(save, self.editor.path()) {
-                Ok(Some(path)) => self.use_path(save, &path),
+                Ok(Some(path)) => self.open_user_path(save, &path, ctx),
                 Ok(None) => {},
                 Err(error) => { self.editor.notice = error; self.dock.record("File dialog", &self.editor.notice, true); },
             }
         }
         #[cfg(not(windows))]
         {
+            let _ = ctx;
             self.path_prompt = Some((save, self.editor.path().to_owned()));
+        }
+    }
+
+    /// Ordinary user Open routes descriptors to the project owner and associates
+    /// Python files without running them. Internal entry opens use use_path.
+    fn open_user_path(&mut self, save: bool, path: &str, ctx: &egui::Context) {
+        if !save && Path::new(path).file_name().and_then(|name| name.to_str()) == Some(crate::project::FILE_NAME) {
+            self.workspace_path(WorkspaceDialog::Project, PathBuf::from(path), ctx);
+            return;
+        }
+        self.use_path(save, path);
+        if save || !self.editor.notice.is_empty() { return; }
+        let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
+        match self.project_descriptor() {
+            Ok(Some(descriptor)) => match self.project.associate_source(descriptor, source, ctx) {
+                Ok(true) => self.source_project_pending = true,
+                Ok(false) => {},
+                Err(error) => self.dock.record("Associate project", &error, true),
+            },
+            Ok(None) => {},
+            Err(error) => self.dock.record("Associate project", &error, true),
         }
     }
 
@@ -422,9 +445,9 @@ impl View {
         self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
-    fn save(&mut self) {
+    fn save(&mut self, ctx: &egui::Context) {
         if self.editor.path().is_empty() {
-            self.file_action(true);
+            self.file_action(true, ctx);
         } else {
             self.editor.notice = self.editor.save().err().unwrap_or_default();
             self.file_feedback("Save");
@@ -546,13 +569,13 @@ impl View {
 
     fn project_descriptor(&self) -> Result<Option<PathBuf>, String> {
         let Some(source) = self.editor.identity() else { return Ok(None); };
-        // A loaded named project remains the owner even before its Explorer scan completes.
-        if !self.project.targets().is_empty(){
-            if let Some(path)=self.project.path().filter(|path|path.parent().is_some_and(|root|source.starts_with(root))){
-                return Ok(Some(path.to_owned()));
-            }
-        }
-        crate::project::associated(source, self.explorer.root())
+        // Prefer the nearest descriptor, including a nested project, over a
+        // loaded ancestor. Keep the loaded descriptor as a fail-closed fallback
+        // if it disappeared from disk.
+        let loaded = self.project.path().filter(|path| path.parent().is_some_and(|root| source.starts_with(root)));
+        let boundary = self.explorer.root().filter(|root| source.starts_with(root))
+            .or_else(|| loaded.and_then(Path::parent));
+        Ok(crate::project::associated(source, boundary)?.or_else(|| loaded.map(Path::to_owned)))
     }
 
     pub(super) fn select_project_target(&mut self,index:usize)->Result<(),String>{
@@ -592,7 +615,7 @@ impl View {
 
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
-        if self.project.path() == Some(path.as_path()) && self.project.dirty() {
+        if self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
@@ -677,6 +700,7 @@ impl View {
         }
         if let Some(result) = self.project.poll() {
             let recent=std::mem::take(&mut self.recent_project_pending);
+            let associated=std::mem::take(&mut self.source_project_pending);
             match result {
                 Ok(entry) => {
                     self.dock.record("Project", "Descriptor loaded or saved", false);
@@ -685,12 +709,14 @@ impl View {
                             self.recent_record(super::recent::Kind::Project,&path);
                         }
                     }
+                    if !associated {
                     if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
                         if !self.explorer.busy() {
                             let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
                             let result = self.explorer.start(root, ctx);
                             if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
                         }
+                    }
                     }
                     if !self.close_prompt && !self.close_approved {
                         if let Some(path) = entry {
@@ -715,7 +741,7 @@ impl View {
             }
             ExplorerAction::OpenSource(path) => {
                 match self.explorer.source_path(&path).and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 source path".into())) {
-                    Ok(path) => self.use_path(false, &path),
+                    Ok(path) => self.open_user_path(false, &path, ctx),
                     Err(error) => self.dock.record("Open source", &error, true),
                 }
             }
@@ -814,9 +840,9 @@ impl View {
 
         if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false, &ctx); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true, &ctx); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(&ctx); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
 
@@ -829,13 +855,13 @@ impl View {
                 ui.menu_button("File", |ui| {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
                         if ui.add(egui::Button::new("New").shortcut_text("Ctrl+N")).clicked() { ui.close(); self.new_file(); }
-                        if ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O")).clicked() { ui.close(); self.file_action(false); }
+                        if ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O")).clicked() { ui.close(); self.file_action(false, &ctx); }
                         if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
                         if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
                         self.recent_menu(ui,&ctx);
                         if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
-                        if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(); }
-                        if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.file_action(true); }
+                        if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(&ctx); }
+                        if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.file_action(true, &ctx); }
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
                             self.editor.discard(); self.editor.notice.clear(); ui.close();
                         }
@@ -890,8 +916,8 @@ impl View {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.add_enabled_ui(self.can_edit(client), |ui| {
                     if ui.add(theme::secondary_button("New")).on_hover_text("New source (Ctrl+N)").clicked() { self.new_file(); }
-                    if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked() { self.file_action(false); }
-                    if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked() { self.save(); }
+                    if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked() { self.file_action(false, &ctx); }
+                    if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked() { self.save(&ctx); }
                 });
                 ui.separator();
                 let state = client.state();
@@ -1091,7 +1117,7 @@ impl View {
                 if save && PathBuf::from(&path).exists() && path != self.editor.path() {
                     self.editor.notice = "Choose a new filename; use Save for the current file".into();
                     self.file_feedback("Save As");
-                } else { self.use_path(save, &path); }
+                } else { self.open_user_path(save, &path, &ctx); }
             } else if open { self.path_prompt = Some((save, path)); }
         }
         #[cfg(any(target_os="linux",windows))]
