@@ -17,6 +17,41 @@ fn connection_actions(state: State) -> (bool, bool) {
      matches!(state, State::Connected | State::Failed))
 }
 
+// Draw icons with ordinary egui strokes: no font glyph or image dependency.
+fn activity_icon(ui: &mut egui::Ui, name: &str, kind: u8, selected: bool, enabled: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 38.0),
+        if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, egui::CornerRadius::same(3), ui.visuals().selection.bg_fill);
+    } else if enabled && (response.hovered() || response.has_focus()) {
+        painter.rect_filled(rect, egui::CornerRadius::same(3), ui.visuals().widgets.hovered.bg_fill);
+    }
+    let ink = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+    let stroke = egui::Stroke::new(1.5, ink);
+    let point = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
+    let line = |points: &[(f32, f32)]| {
+        painter.add(egui::Shape::line(points.iter().map(|&(x,y)| point(x,y)).collect(), stroke));
+    };
+    match kind {
+        0 => {
+            line(&[(-10.0,-6.0),(-10.0,-9.0),(-3.0,-9.0),(0.0,-6.0),(10.0,-6.0),(10.0,8.0),(-10.0,8.0),(-10.0,-6.0),(10.0,-6.0)]);
+        }
+        1 => {
+            line(&[(-9.0,-5.0),(0.0,-10.0),(9.0,-5.0),(9.0,5.0),(0.0,10.0),(-9.0,5.0),(-9.0,-5.0),(0.0,0.0),(9.0,-5.0)]);
+            line(&[(0.0,0.0),(0.0,10.0)]);
+        }
+        _ => {
+            for (y, x) in [(-7.0,-4.0),(0.0,4.0),(7.0,-2.0)] {
+                painter.line_segment([point(-10.0,y),point(10.0,y)],stroke);
+                painter.circle_filled(point(x,y),2.8,ink);
+            }
+        }
+    }
+    response.on_hover_text(name)
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
@@ -657,6 +692,11 @@ impl View {
         if let Err(error) = result { self.dock.record("Create project", &error, true); }
     }
 
+    fn toggle_explorer(&mut self) {
+        self.explorer.visible = !self.explorer.visible || self.project.visible;
+        self.project.visible = false;
+    }
+
     fn open_project_settings(&mut self, ctx: &egui::Context) {
         self.explorer.visible = false;
         self.project.visible = true;
@@ -863,7 +903,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     #[cfg(any(target_os="linux",windows))]
                     if ui.button("Assistant…").clicked() { self.assistant.open(); ui.close(); }
-                    if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; if self.explorer.visible { self.project.visible = false; } ui.close(); }
+                    if ui.button("Toggle Explorer").clicked() { self.toggle_explorer(); ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
@@ -944,16 +984,15 @@ impl View {
         let active = self.editor.identity().map(Path::to_owned);
         let can_edit = self.can_edit(client);
         egui::Panel::left("activity-bar").resizable(false).exact_size(48.0).show(root, |ui| {
-            if ui.selectable_label(self.explorer.visible && !self.project.visible, "Files").on_hover_text("Explorer").clicked() {
-                self.explorer.visible = !self.explorer.visible || self.project.visible;
-                self.project.visible = false;
+            if activity_icon(ui, "Explorer", 0, self.explorer.visible && !self.project.visible, true).clicked() {
+                self.toggle_explorer();
             }
-            if ui.selectable_label(self.project.visible, "Proj").on_hover_text("Project settings").clicked() {
+            if activity_icon(ui, "Project", 1, self.project.visible, true).clicked() {
                 if self.project.visible { self.project.visible = false; }
                 else { self.open_project_settings(&ctx); }
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                if ui.add_enabled(!self.modal_open(), egui::Button::new("Setup")).on_hover_text("Connection settings").clicked() {
+                if activity_icon(ui, "Connection settings", 2, self.settings_open, !self.modal_open()).clicked() {
                     self.settings_open = true;
                 }
             });
