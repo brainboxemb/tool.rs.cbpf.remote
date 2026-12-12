@@ -155,6 +155,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I078 | [Run again after repeated Apply](0078-run-again.md) |
 
+| I080 | [Named project targets](0080-project-targets.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

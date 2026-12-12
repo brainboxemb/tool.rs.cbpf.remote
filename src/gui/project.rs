@@ -12,6 +12,7 @@ pub(super) struct ProjectPane {
     form: Option<Settings>,
     pending: Option<Receiver<Result<Project, String>>>,
     open_entry: bool,
+    selected_target: usize,
 }
 
 impl ProjectPane {
@@ -20,6 +21,16 @@ impl ProjectPane {
     }
     pub(super) fn busy(&self) -> bool { self.pending.is_some() }
     pub(super) fn path(&self) -> Option<&Path> { self.project.as_ref().map(|project| project.path.as_path()) }
+
+    pub(super) fn targets(&self)->&[crate::project::Target]{
+        self.project.as_ref().map(|p|p.settings.targets.as_slice()).unwrap_or_default()
+    }
+    pub(super) fn selected_target(&self)->usize{self.selected_target}
+    pub(super) fn target_path(&self,index:usize)->Result<PathBuf,String>{
+        if self.busy()||self.dirty(){return Err("Save or revert project settings first".into());}
+        self.project.as_ref().ok_or("No project open")?.target_entry(index)
+    }
+    pub(super) fn commit_target(&mut self,index:usize){self.selected_target=index;}
 
     fn start(&mut self, open_entry: bool, ctx: &egui::Context,
              task: impl FnOnce() -> Result<Project, String> + Send + 'static) -> Result<(), String> {
@@ -55,7 +66,11 @@ impl ProjectPane {
         };
         self.pending = None;
         Some(result.and_then(|project| {
-            let entry = if self.open_entry { Some(project.entry()?) } else { None };
+            let previous=self.project.as_ref().filter(|p|p.path==project.path)
+                .and_then(|p|p.settings.targets.get(self.selected_target));
+            let selected=previous.and_then(|target|project.settings.targets.iter().position(|t|t==target)).unwrap_or(0);
+            let entry = if self.open_entry { Some(project.target_entry(selected)?) } else { None };
+            self.selected_target=selected;
             self.form = Some(project.settings.clone());
             self.project = Some(project);
             Ok(entry)
@@ -96,7 +111,36 @@ impl ProjectPane {
                 ui.small("Relative paths use the directory containing proj.yml. Project import execution is not yet supported.");
                 if let Some(form) = &mut self.form {
                     ui.add_enabled_ui(enabled && !busy, |ui| {
-                        ui.horizontal(|ui| { ui.label("Entry"); ui.text_edit_singleline(&mut form.entry); });
+                        if form.schema==1{
+                            ui.horizontal(|ui| { ui.label("Entry"); ui.text_edit_singleline(&mut form.entry); });
+                            if ui.button("Use named targets").clicked(){
+                                form.schema=2;
+                                form.targets=vec![crate::project::Target{name:"Default".into(),entry:std::mem::take(&mut form.entry)}];
+                            }
+                        }else{
+                            ui.strong("Targets");
+                            let mut remove=None;
+                            let mut swap=None;
+                            let count=form.targets.len();
+                            egui::ScrollArea::vertical().id_salt("project-targets").max_height(180.0).show(ui,|ui|{
+                                for (index,target) in form.targets.iter_mut().enumerate(){
+                                    ui.push_id(("target",index),|ui|{
+                                        ui.horizontal(|ui|{
+                                            ui.add(egui::TextEdit::singleline(&mut target.name).desired_width(100.0));
+                                            ui.add(egui::TextEdit::singleline(&mut target.entry).desired_width(180.0));
+                                            if ui.add_enabled(index>0,egui::Button::new("↑")).clicked(){swap=Some((index,index-1));}
+                                            if ui.add_enabled(index+1<count,egui::Button::new("↓")).clicked(){swap=Some((index,index+1));}
+                                            if ui.add_enabled(count>1,egui::Button::new("Remove")).clicked(){remove=Some(index);}
+                                        });
+                                    });
+                                }
+                            });
+                            if let Some(index)=remove{form.targets.remove(index);}
+                            else if let Some((a,b))=swap{form.targets.swap(a,b);}
+                            if ui.add_enabled(count<128,egui::Button::new("Add target")).clicked(){
+                                form.targets.push(crate::project::Target{name:String::new(),entry:String::new()});
+                            }
+                        }
                         ui.separator();
                         ui.strong("Import paths");
                         let mut remove = None;

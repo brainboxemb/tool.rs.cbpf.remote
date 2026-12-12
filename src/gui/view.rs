@@ -486,12 +486,44 @@ impl View {
         crate::project::associated(source, self.explorer.root())
     }
 
+    fn select_project_target(&mut self,index:usize)->Result<(),String>{
+        let path=self.project.target_path(index)?;
+        let path=path.to_str().ok_or("Non-UTF-8 target path")?;
+        self.use_path(false,path);
+        if !self.editor.notice.is_empty(){return Err(self.editor.notice.clone());}
+        self.project.commit_target(index);
+        Ok(())
+    }
+
+    fn draw_project_target(&mut self,ui:&mut egui::Ui,enabled:bool){
+        if self.project.targets().is_empty(){return;}
+        let Some(root)=self.project.path().and_then(Path::parent)else{return;};
+        if !self.editor.identity().is_some_and(|path|path.starts_with(root)){return;}
+        let current=self.project.selected_target();
+        let mut selected=current;
+        ui.add_enabled_ui(enabled&&!self.project.dirty(),|ui|{
+            egui::ComboBox::from_id_salt("project-target")
+                .selected_text(format!("Target: {}",self.project.targets()[current].name))
+                .show_ui(ui,|ui|{
+                    for (index,target) in self.project.targets().iter().enumerate(){
+                        ui.selectable_value(&mut selected,index,&target.name).on_hover_text(&target.entry);
+                    }
+                });
+        });
+        if selected!=current{
+            if let Err(error)=self.select_project_target(selected){self.dock.record("Project target",&error,true);}
+        }
+    }
+
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
         if self.project.path() == Some(path.as_path()) && self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
+        if project.settings.schema==2 {
+            return Err("Named project target execution awaits project import and source admission integration; no model was run".into());
+        }
         if !project.settings.import_paths.is_empty() {
             return Err("Project import execution is not yet supported; no model was run".into());
         }
@@ -770,6 +802,7 @@ impl View {
                 if ui.add_enabled(!self.modal_open() && matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
                     self.local_command(client,WorkbenchCommand::Disconnect);
                 }
+                self.draw_project_target(ui,self.can_edit(client));
                 if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
                     egui::Button::new(egui::RichText::new("Run").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
                     self.local_command(client,WorkbenchCommand::Run);

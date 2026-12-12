@@ -39,6 +39,8 @@ Scanning happens outside the GUI frame. It is bounded to 4,096 examined entries 
 
 ## 4. Project settings
 
+Schema 2 supports an ordered list of named targets with shared import paths. Use **Use named targets** in Project Settings to convert a schema 1 descriptor explicitly. Add, rename, reorder and remove targets; save settings explicitly. The **Target** dropdown opens the selected entry while retaining other editor tabs. Target selection does not run or save a model. Named target execution remains blocked until project import and source admission integration is complete.
+
 A project describes one entry script and an ordered list of relative import paths:
 
 ```yaml
