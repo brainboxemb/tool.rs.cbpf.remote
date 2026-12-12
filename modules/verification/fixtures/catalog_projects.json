@@ -114,6 +114,110 @@
         "model.py"
       ],
       "imports": []
+    },
+    {
+      "path": "models/basic/plastic_enclosure_pi/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/plastic_enclosure_pi/ci.yml",
+      "ci_blob": "7bb9ffdbdb0456feab473b1ba9cb8350c329eb5d",
+      "ci": "schema: 1\nid: plastic-enclosure-pi\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/plate/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/plate/ci.yml",
+      "ci_blob": "3b1fdf6d234c89016f4d0ba8b1b6c932973d0149",
+      "ci": "schema: 1\nid: plate\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_length\n    - test_width\n    - test_fillet\n    - test_hole_diameter\n    - test_hole_spacing_x\n    - test_hole_spacing_y\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/sample_plate/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/sample_plate/ci.yml",
+      "ci_blob": "310724c249cd18378654483126e35aa3d065b716",
+      "ci": "schema: 1\nid: sample-plate\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_plate_dimensions\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/sheet_metal_bracket/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/sheet_metal_bracket/ci.yml",
+      "ci_blob": "ba4406c62dce3d384c2f9fdeaea1cee7765b479e",
+      "ci": "schema: 1\nid: sheet-metal-bracket\nbuilder: forge\nsource: cbpf/model.py\n\nsnapshot:\n  camera:\n    target: [60, 30, 8]\n    yaw: -0.75\n    pitch: 0.45\n    distance: 190\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [60, 30, 5]\n      yaw: 0\n      pitch: 1.48\n      distance: 180\n      fov: 0\n  - name: side.png\n    camera:\n      target: [60, 30, 10]\n      yaw: -1.57\n      pitch: 0.08\n      distance: 175\n      fov: 0\nprocess: true\n\nverification:\n  model:\n    - test_bend_radius\n    - test_blank_depth\n    - test_blank_width\n    - test_end_flange_angle\n    - test_end_flange_height\n    - test_hem_length\n    - test_k_factor\n    - test_long_flange_angle\n    - test_long_flange_height\n    - test_thickness\n  regression:\n    - test_bend_radius\n    - test_blank_depth\n    - test_blank_width\n    - test_end_flange_angle\n    - test_end_flange_height\n    - test_hem_length\n    - test_k_factor\n    - test_long_flange_angle\n    - test_long_flange_height\n    - test_thickness\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/vent_plate/cbpf/proj.yml",
+      "descriptor_blob": "c9d2b1b7fd9c49431606210dd3a3e361ea64d26f",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths: []\n",
+      "ci_path": "models/basic/vent_plate/ci.yml",
+      "ci_blob": "6632c0afb3659b4ac50dd69efe38c2f9c4416b5d",
+      "ci": "schema: 1\nid: vent-plate\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_row_count\n    - test_pitch\n    - test_thickness\n    - test_length\n    - test_width\n    - test_fillet\n    - test_combined_parameters\n  regression:\n    - test_combined_parameters\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": []
+    },
+    {
+      "path": "models/basic/wall_hook/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/basic/wall_hook/ci.yml",
+      "ci_blob": "917a997fbbcc86cb94191d89d1c140fc43fa4146",
+      "ci": "schema: 1\nid: wall-hook\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\nartifacts: [stl]\n\nverification:\n  model:\n    - test_parameter_sequence\n    - test_combined_parameters\n    - test_window_radius\n  regression:\n    - test_combined_parameters\n\nsnapshots:\n  - name: access.png\n    camera:\n      target: [14, 0, 17]\n      yaw: -1.05\n      pitch: 0.18\n      distance: 80\n      fov: 0\n  - name: rear-holes.png\n    camera:\n      target: [0, 0, 28.5]\n      yaw: 1.57\n      pitch: 0\n      distance: 90\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/basic/wall_hook/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/corner_bracket/cbpf/proj.yml",
+      "descriptor_blob": "0756562a8fa11d1c4f4fc2c2def5fbb09677a23c",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\ntargets:\n  - name: Rounded\n    entry: model.py\n  - name: Sharp\n    entry: variants/sharp.py\n  - name: Chamfer\n    entry: variants/chamfer.py\n",
+      "ci_path": "models/components/corner_bracket/ci.yml",
+      "ci_blob": "3cf0a7f8732c7abb844b520ea2992c6033d05b3f",
+      "ci": "schema: 1\nid: corner-bracket\nbuilder: forge\nvariants:\n  - id: corner-bracket\n    source: cbpf/model.py\n  - id: corner-bracket-sharp\n    source: cbpf/variants/sharp.py\n  - id: corner-bracket-chamfer\n    source: cbpf/variants/chamfer.py\nprocess: true\n\nsnapshot:\n  camera:\n    target: [24, 0, -24]\n    yaw: -0.45\n    pitch: 0.30\n    distance: 125\n    fov: 0\n\nsnapshots:\n  - name: horizontal-tip.png\n    camera:\n      target: [58, 0, 0]\n      yaw: -0.65\n      pitch: 0.20\n      distance: 42\n      fov: 0\n  - name: vertical-tip.png\n    camera:\n      target: [0, 0, -58]\n      yaw: -0.65\n      pitch: 0.20\n      distance: 42\n      fov: 0\n",
+      "entries": [
+        "model.py",
+        "variants/sharp.py",
+        "variants/chamfer.py"
+      ],
+      "imports": [
+        "models/components/corner_bracket/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/flex_bench_dog/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/flex_bench_dog/ci.yml",
+      "ci_blob": "5b4d9b5a41401e8a41d14f5f539104f188e49b28",
+      "ci": "schema: 1\nid: flex-bench-dog\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nverification:\n  model: [test_parameter_sequence, test_installed_checkbox, test_height_sequence]\n  regression: [test_parameter_sequence, test_installed_checkbox, test_height_sequence]\n\nartifacts:\n  - stl\n\nsnapshots:\n  - name: underside.png\n    camera:\n      target: [0, 0, -18]\n      yaw: -0.45\n      pitch: -1.35\n      distance: 42\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/flex_bench_dog/cbpf"
+      ]
     }
   ]
 }
