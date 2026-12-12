@@ -149,6 +149,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I076 | [Parameter read mismatch diagnostics](0076-parameter-read-diagnostic.md) |
 
+| I077 | [Update CBPF to S139](0077-cbpf-s139.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

@@ -13,7 +13,7 @@ branches:
 dependencies:
   cbpf:
     repository: https://github.com/brainboxemb/lib.py.cad.cbpf.git
-    revision: "543063d153e0f0b36a35adb1716dffb1efd66c16"
+    revision: "fe15634f097e096fe3dd83fd51c3e8608ae1b437"
   rustpython:
     revision: "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b"
   solidcraft:
