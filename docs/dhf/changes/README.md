@@ -64,6 +64,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I030 | [Model execution: primitive box Boolean operations (superseded)](0030-box-booleans.md) |
 | I030r | [Generic CBPF model execution](0030r-generic-execution.md) |
+| I030s | [Document-owned configuration, sheet and material commands](0030s-document-local-scope.md) |
 | I031 | [Parameter workbench](0031-parameters.md) |
 
 | I031a | [Direct editor tab close](0031a-tab-close.md) |

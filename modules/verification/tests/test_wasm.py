@@ -6,7 +6,34 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cbpf_remote_verification.wasm import prepare_real_cad_fixture, real_cad_fixture, verified_execution_guest
+from cbpf_remote_verification.wasm import (check_document_local_evidence, prepare_real_cad_fixture,
+                                          real_cad_fixture, verified_execution_guest)
+
+
+def document_local_evidence():
+    return {name: {"document_id": name, "requests": [{"command": command} for command in commands],
+                  "measurement": {"body_count": 1, "bodies": [{"closed": True, "volume_mm3": volume}]},
+                  "source_file_unchanged": True, "active_document_preserved": True,
+                  "previous_revisions_and_geometry_preserved": True,
+                  "original_local_state_preserved": True, "unsaved_stage": True}
+            for name, volume, commands in (
+                ("configured_body", 6400, ("config.configure", "config.table", "config.row", "config.activate")),
+                ("sheet_blank", 6400, ("sheet.rules", "sheet.manage_rules", "sheet.flange")),
+                ("presentation", 1000, ("material.list", "material.create", "material.assign", "appearance.assign")))}
+
+
+class DocumentLocalEvidenceTests(unittest.TestCase):
+    def test_requires_all_models_and_independent_preservation(self):
+        check_document_local_evidence(document_local_evidence())
+        for key, value in (("original_local_state_preserved", False), ("requests", []),
+                           ("measurement", {"body_count": 0})):
+            evidence = document_local_evidence()
+            evidence["sheet_blank"][key] = value
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, "Incomplete document-local CAD evidence"):
+                    check_document_local_evidence(evidence)
+        with self.assertRaisesRegex(ValueError, "Missing document-local CAD evidence"):
+            check_document_local_evidence({})
 
 
 class WasmFixtureTests(unittest.TestCase):
@@ -83,6 +110,7 @@ class WasmFixtureTests(unittest.TestCase):
         evidence = {"real_solidcraft": True, "explicit_empty_folder_scope": True,
                     "guest_bytes": self.guest.stat().st_size,
                     "models": {"absolute_box": {}, "cylinder_z": {}, "plate": {}},
+                    "document_local": document_local_evidence(),
                     "generic": {"models": {name: {"requests": [{}] * count,
                         "source_file_unchanged": True, "active_document_preserved": True,
                         "previous_revisions_and_geometry_preserved": True, "unsaved_stage": True}
@@ -93,9 +121,13 @@ class WasmFixtureTests(unittest.TestCase):
         def write_result(*args, **kwargs):
             (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")
 
-        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
-            result = real_cad_fixture(self.root, 12345, self.root / "token")
-        self.assertEqual(result["guest_sha256"], self.identity["sha256"])
+        for platform, timeout in (("linux", 120), ("win32", 180)):
+            with self.subTest(platform=platform), \
+                 patch("cbpf_remote_verification.wasm.sys.platform", platform), \
+                 patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result) as cargo:
+                result = real_cad_fixture(self.root, 12345, self.root / "token")
+                self.assertEqual(cargo.call_args.kwargs["timeout"], timeout)
+                self.assertEqual(result["guest_sha256"], self.identity["sha256"])
 
         evidence["generic"]["models"]["parameter_box"]["requests"].pop()
         with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
