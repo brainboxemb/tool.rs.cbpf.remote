@@ -101,6 +101,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I045d | [Validate with the execution guest](0045d-execution-guest-validation.md) |
 | I045e | [Preserve bounded model output](0045e-guest-output.md) |
+| I045f | [Embed the execution guest](0045f-embed-execution-guest.md) |
 
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
