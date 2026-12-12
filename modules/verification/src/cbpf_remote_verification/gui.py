@@ -160,6 +160,14 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         (root / "model.py").write_bytes(model)
         (root / "helpers/helper.py").write_bytes(helper)
         (root / "proj.yml").write_text("schema: 1\nentry: model.py\n", encoding="utf-8")
+        named = root / "named"
+        named.mkdir()
+        named_files = {"center.py":b"from cbpf import Box\nmodel = Box(1,2,3)\n",
+                       "edge.py":b"from cbpf import Box\nmodel = Box(2,3,4)\n",
+                       "helper.py":b"def helper():\n    return 2\n",
+                       "proj.yml":b"schema: 2\nimport_paths: ['.']\ntargets:\n  - {name: Center, entry: center.py}\n  - {name: Edge, entry: edge.py}\n"}
+        for name, content in named_files.items():
+            (named / name).write_bytes(content)
         args = [str(prepared), "--gui-project-smoke", str(root)]
         if ci and os.name != "nt":
             args = ["xvfb-run", "-a", *args]
@@ -173,7 +181,13 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         settings = yaml.safe_load((root / "proj.yml").read_text(encoding="utf-8"))
         if settings != {"schema":1,"entry":"model.py","import_paths":["helpers"]}:
             raise ValueError("Unexpected saved project descriptor")
-        project.update(source_files_unchanged=True, settings=settings)
+        if (project["named_source_tabs"] != 6 or project["named_dirty_tabs"] != 4
+                or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
+                    "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad"))):
+            raise ValueError("Named project target GUI acceptance failed")
+        if any((named / name).read_bytes() != content for name, content in named_files.items()):
+            raise ValueError("Named project source or descriptor changed")
+        project.update(source_files_unchanged=True, settings=settings, named_files_unchanged=True)
         (EVIDENCE / "project-check.json").write_text(json.dumps(project, indent=2)+"\n", encoding="utf-8")
 
     # Actual delivered executable refuses even a valid external peer profile.

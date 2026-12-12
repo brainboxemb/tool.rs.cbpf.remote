@@ -84,6 +84,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-020":
+        return "I080"
     if identifier == "UI-018":
         return "I078"
     if identifier == "UI-017":
@@ -473,6 +475,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
          all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
+         "project-check.json", "gui")
+    case("UI-020", "Schema 2 named project default and explicit target selection render in the workbench, retain unsaved entry/helper tabs and leave source files and descriptor untouched. Execution is explicitly refused pending project admission integration.",
+         project, project.get("named_source_tabs")==6 and project.get("named_dirty_tabs")==4
+         and all(project.get(key) is True for key in ("named_targets_verified","named_target_dropdown_rendered",
+             "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged")),
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []

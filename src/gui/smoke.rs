@@ -347,9 +347,55 @@ impl Smoke {
                                 || !view.dock.problem_text().contains("Explorer scan") {
                                 return Err("Failed scan did not preserve the inventory and report a problem".into());
                             }
-                            println!("{}", json!({"source_tabs":view.editor.tab_count(),
-                                "dirty_tabs":view.editor.dirty_count(),"project_saved":true,
-                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true}));
+                            if view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
+                                return Err("Schema 1 project changed editor tabs".into());
+                            }
+                            view.workspace_path(WorkspaceDialog::Project,root.join("named/proj.yml"),ctx);
+                            self.phase=9;
+                        }
+                        9 if !view.project.busy()&&!view.explorer.busy()
+                            && view.target_rendered.as_deref()==Some("Center")=>{
+                            let named=root.join("named");
+                            if view.editor.identity()!=Some(named.join("center.py").as_path())
+                                ||view.project.targets().iter().map(|t|t.name.as_str()).collect::<Vec<_>>()!=["Center","Edge"]{
+                                return Err("Named project default target differs".into());
+                            }
+                            view.editor.set_text("# unsaved center".into());
+                            view.explorer_action(ExplorerAction::OpenSource(named.join("helper.py")),ctx);
+                            if view.editor.identity()!=Some(named.join("helper.py").as_path()){
+                                return Err("Named project helper did not open".into());
+                            }
+                            view.editor.set_text("# unsaved named helper".into());
+                            if !view.project_run_ready().is_err_and(|e|e.contains("Named project target")){
+                                return Err("Unsupported named target Run was not refused".into());
+                            }
+                            view.select_project_target(1)?;
+                            self.phase=10;
+                        }
+                        10 if view.target_rendered.as_deref()==Some("Edge")=>{
+                            if view.editor.identity()!=Some(root.join("named/edge.py").as_path()){
+                                return Err("Named target did not open expected editor".into());
+                            }
+                            view.select_project_target(0)?;
+                            self.phase=11;
+                        }
+                        11 if view.target_rendered.as_deref()==Some("Center")=>{
+                            if view.editor.text()!="# unsaved center"
+                                ||!view.editor.contains_dirty_source("# unsaved named helper")
+                                ||!view.editor.contains_dirty_source("# unsaved first tab")
+                                ||!view.editor.contains_dirty_source("# unsaved model edit")
+                                ||view.editor.tab_count()!=6||view.editor.dirty_count()!=4
+                                ||client.pending()||client.state()!=State::Disconnected
+                                ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                                return Err("Named target selection lost source or issued CAD traffic".into());
+                            }
+                            println!("{}", json!({"source_tabs":3,
+                                "dirty_tabs":2,"project_saved":true,
+                                "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true,
+                                "named_targets_verified":true,"named_target_dropdown_rendered":true,
+                                "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
+                                "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
+                                "named_dirty_tabs":view.editor.dirty_count()}));
                             self.completed.set(true);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

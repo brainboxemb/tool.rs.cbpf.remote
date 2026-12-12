@@ -36,6 +36,7 @@ pub(super) struct View {
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
+    pub(super) target_rendered: Option<String>,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -492,7 +493,7 @@ impl View {
         crate::project::associated(source, self.explorer.root())
     }
 
-    fn select_project_target(&mut self,index:usize)->Result<(),String>{
+    pub(super) fn select_project_target(&mut self,index:usize)->Result<(),String>{
         let path=self.project.target_path(index)?;
         let path=path.to_str().ok_or("Non-UTF-8 target path")?;
         self.use_path(false,path);
@@ -502,10 +503,12 @@ impl View {
     }
 
     fn draw_project_target(&mut self,ui:&mut egui::Ui,enabled:bool){
+        self.target_rendered=None;
         if self.project.targets().is_empty(){return;}
         let Some(root)=self.project.path().and_then(Path::parent)else{return;};
         let in_project=self.editor.identity().is_some_and(|path|path.starts_with(root));
         let current=self.project.selected_target();
+        self.target_rendered=Some(self.project.targets()[current].name.clone());
         let mut selected=None;
         ui.add_enabled_ui(enabled&&!self.project.dirty(),|ui|{
             egui::ComboBox::from_id_salt("project-target")

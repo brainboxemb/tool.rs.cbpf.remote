@@ -167,7 +167,11 @@ class ReportTests(unittest.TestCase):
                 "parameters":{"available":True,"rows":[]},"diagnostic":""}}
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
-            write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
+            project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
+                       "named_source_tabs":6,"named_dirty_tabs":4,
+                       **dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved",
+                                         "named_target_run_refused","named_no_cad","named_files_unchanged"),True)}
+            write("project-check.json", project)
             mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
                 "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
                 "workbench_observation_verified","previous_documents_preserved","independent_observation_verified"), True)
@@ -187,7 +191,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 44)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 45)
+            project["named_files_unchanged"] = False
+            write("project-check.json", project)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-020"), "FAIL")
+            project["named_files_unchanged"] = True
+            write("project-check.json", project)
             rerun["document_id"] = "0"
             write("gui-parameter-check.json", parameter_gui)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-018"), "FAIL")
