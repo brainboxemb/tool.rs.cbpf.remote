@@ -5,5 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
+getrandom = "=0.4.3"
 # Preserve the binary64 value of native decimal measurements.
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
