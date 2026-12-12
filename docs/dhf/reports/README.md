@@ -230,6 +230,9 @@ Write a report after every work session. A report records results, not intended 
 | [I101-01](I101-01.md) | Source association; combined cross-platform verification in progress |
 | [I103-01](I103-01.md) | Unified target form; focused Linux passed |
 
+| [I101-02](I101-02.md) | Source association integrated; all PR and required DEV checks passed |
+| [I103-02](I103-02.md) | Target form integrated; both PR platforms and DEV passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
