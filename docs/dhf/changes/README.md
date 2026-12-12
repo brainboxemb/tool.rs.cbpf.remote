@@ -186,6 +186,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I094 | [Window version placement](0094-window-version.md) |
 | I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
 
+| I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
 | I099 | [Independent stable and release CI scopes](0099-independent-ci.md) |
 
 ## Evidence

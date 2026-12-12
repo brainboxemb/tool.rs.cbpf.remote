@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/259-i096-input-preflight
+branch: issue/261-i097-catalog-descriptors
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test]
 platforms: [linux, windows]
