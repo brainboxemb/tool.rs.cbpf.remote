@@ -8,3 +8,6 @@ Use the existing editor open and descriptor owners. Route proj.yml from the ordi
 
 ## Acceptance
 Test schema 1 and 2, exact canonical target selection, same-name entries in different directories, helper selection, nearest nested descriptor, standalone file and invalid descriptor. Verify editor and project drafts are retained when a switch is refused. Test ordinary Open/Recent/Explorer owner routes, unchanged descriptor bytes and no CAD traffic. Run focused Standard tests first; reconcile against I100 and run both-platform GUI checks before merge.
+
+## Integrated GUI evidence
+After I100 integration, the existing actual GUI smoke switches from Explorer to Project and back, preserves the dirty editor and workspace, and captures both themes. Selecting the empty Project pane is not an error. Verify the source-association and pane-switch results explicitly in the Python GUI verifier.

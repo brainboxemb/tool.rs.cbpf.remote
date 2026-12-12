@@ -320,7 +320,28 @@ impl Smoke {
                             view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
                             self.phase = 3;
                         }
-                        3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                        3 if !view.project.busy() && !view.explorer.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                            if view.project.visible || view.project.dirty() || view.editor.identity()!=Some(root.join("model.py").as_path()) {
+                                return Err("Opening the project showed settings, changed the draft, or selected a wrong entry".into());
+                            }
+                            view.open_project_settings(ctx);
+                            view.set_dark(ctx,true);
+                            self.phase=14;
+                        }
+                        14 => {
+                            if !view.project.visible || view.explorer.visible || view.project.dirty() {
+                                return Err("Project pane did not replace Explorer cleanly".into());
+                            }
+                            if self.capture.take(ctx,"project-dark")?{view.set_dark(ctx,false);self.phase=15;}
+                        }
+                        15 => {
+                            if self.capture.take(ctx,"project-light")?{view.toggle_explorer();self.phase=16;}
+                        }
+                        16 => {
+                            if view.project.visible || !view.explorer.visible || view.project.dirty()
+                                || view.editor.text()!="# unsaved model edit" || view.explorer.root()!=Some(root.as_path()) {
+                                return Err("Switching sidebar panes changed the project, editor, or workspace".into());
+                            }
                             view.project.set_folder(None, &root.join("helpers"))?;
                             if !view.project.dirty() { return Err("Project draft was not changed".into()); }
                             view.project.save(ctx)?;
@@ -445,7 +466,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
-                                "automatic_source_association_verified":true,
+                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));

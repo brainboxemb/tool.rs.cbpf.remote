@@ -189,6 +189,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
 | I099 | [Independent stable and release CI scopes](0099-independent-ci.md) |
 
+| I100 | [Project pane and Activity Bar](0100-project-pane.md) |
+
+| I101 | [Project association on source open](0101-project-association.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
