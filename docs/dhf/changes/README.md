@@ -101,6 +101,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
 
+| I050 | [Consistent toolbar and menu presentation](0050-toolbar-presentation.md) |
+
 | I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
 
 | I052 | [Import-free CBPF WASM validation](0052-wasm-validation.md) |
