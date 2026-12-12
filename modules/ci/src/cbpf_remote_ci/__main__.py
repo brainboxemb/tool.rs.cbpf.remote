@@ -19,7 +19,6 @@ from cbpf_remote_verification.package import transport
 from .config import APP_DEPENDENT_TASKS, full_test_scope, matrix, read_config, resolve, track_tasks
 from cbpf_remote_verification.control import control, control_settings, wasm_control
 from .event import hosted_context
-from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
 from cbpf_remote_verification.wasm import validation as wasm_validation
 
@@ -155,7 +154,6 @@ def main():
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
-    gui_config = gui_settings(dependencies["mesa"])
     control_config = control_settings(dependencies["solidcraft"])
 
     def record_rustc():
@@ -195,8 +193,14 @@ def main():
     def get_gui():
         nonlocal prepared_gui
         if prepared_gui is None:
-            prepared_gui = resources.enter_context(prepare_gui(gui_config, binary, args.ci))
+            from cbpf_remote_verification.gui import gui_settings, prepare_gui
+            settings = gui_settings(dependencies["mesa"])
+            prepared_gui = resources.enter_context(prepare_gui(settings, binary, args.ci))
         return prepared_gui
+
+    def verify_gui():
+        from cbpf_remote_verification.gui import gui, gui_settings
+        gui(gui_settings(dependencies["mesa"]), binary, args.ci, get_gui())
 
     def verify_cbpf_source():
         record_rustc()
@@ -215,7 +219,7 @@ def main():
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
-        "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
+        "gui": verify_gui,
         "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
                                    rustpython_revision=dependencies["rustpython"]["revision"]),
