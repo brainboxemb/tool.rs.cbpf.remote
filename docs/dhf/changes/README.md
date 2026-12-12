@@ -177,6 +177,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
+| I087 | [Explicit model callback scope](0087-model-callback-scope.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
