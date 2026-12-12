@@ -124,10 +124,6 @@ class EngineOnlyTests(unittest.TestCase):
         desktop.assert_not_called()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DesktopSessionTests(unittest.TestCase):
     @patch("cbpf_remote_verification.control.fixture")
     def test_standard_and_catalog_use_same_binaries_in_separate_sessions(self, fixture):
@@ -153,3 +149,7 @@ class DesktopSessionTests(unittest.TestCase):
             run_desktop_sessions(Path("desktop"), Path("remote"), Path("source"), Path("gui"),
                                  wasm_cad=False, hosted=False)
         self.assertEqual(fixture.call_count, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

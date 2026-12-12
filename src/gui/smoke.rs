@@ -49,6 +49,8 @@ pub(super) struct Smoke {
     project_root: Option<PathBuf>,
     parameter_model: bool,
     catalog_model: bool,
+    named_action_started: Option<Instant>,
+    named_failure_reported: bool,
     assistant_model: bool,
     parameter_documents: Vec<serde_json::Value>,
     background_tab: u64,
@@ -139,7 +141,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, catalog_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, catalog_model, named_action_started: None, named_failure_reported: false, assistant_model, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
@@ -152,6 +154,14 @@ impl Smoke {
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
         let limit = match self.kind { Kind::Connection => 15, Kind::Mcp => 35, Kind::Model | Kind::NamedModel => 45, Kind::Project => 20, #[cfg(any(target_os="linux",windows))] Kind::Assistant => 85 };
         if elapsed >= Duration::from_secs(limit) {
+            if self.catalog_model {
+                if self.named_failure_reported {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                self.named_failure_reported = true;
+                self.report_named_action(client, "deadline");
+            }
             eprintln!("GUI smoke deadline: phase={}, panels={}, themes={}, collapsed={}, focused={}, source_bytes={}, paste_matches={}, copy_matches={}, message={}",
                 self.phase, view.rendered_panels, view.rendered_themes, view.rendered_collapsed,
                 ctx.memory(|memory| memory.has_focus(view.editor.widget_id())), view.editor.text().len(),
@@ -512,6 +522,7 @@ impl Smoke {
                             self.phase=2;
                         }
                         2 if client.state()==State::Connected&&!client.pending()=>{
+                            self.named_action_started = Some(Instant::now());
                             view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({}))?;
                             self.phase=3;
                         }
@@ -523,12 +534,15 @@ impl Smoke {
                                 &[("size_mm",60.0),("wall_mm",2.0),("base_depth_mm",2.0),("guide_depth_mm",4.0)]
                             }else{&[("width_mm",90.0),("wall_mm",4.0)]};
                             for &(name,value) in changes{view.parameter_draft.set(snapshot,name,value)?;}
+                            self.report_named_action(client, "completed");
+                            self.named_action_started = Some(Instant::now());
                             view.dispatch_workbench(client,WorkbenchCommand::Apply.id(),&json!({}))?;
                             self.phase=4;
                         }
                         4 if client.state()==State::Connected&&!client.pending()=>{
                             let result=view.model_result.as_ref().ok_or("First target Apply failed")?;
                             if result.applied_parameters.is_none(){return Err("Expected first target Apply".into());}
+                            self.report_named_action(client, "completed");
                             self.parameter_documents.push(parameter_document(result));
                             self.history_tab=view.editor.active_id();
                             self.history_source=view.editor.text().to_owned();
@@ -543,6 +557,7 @@ impl Smoke {
                                 return Err("Stale target Apply reached CAD".into());
                             }
                             view.parameter_draft.revert();
+                            self.named_action_started = Some(Instant::now());
                             view.dispatch_workbench(client,WorkbenchCommand::Run.id(),&json!({}))?;
                             self.phase=5;
                         }
@@ -560,6 +575,7 @@ impl Smoke {
                             if (!self.catalog_model&&trace.omitted!=0)||trace.rows.iter().any(|row|row.status!=cbpf_remote_control::ExchangeStatus::Success){
                                 return Err("Unexpected named target CAD traffic".into());
                             }
+                            self.report_named_action(client, "completed");
                             let second=parameter_document(result);
                             println!("{}",json!({"first":self.parameter_documents[0],"applied":self.parameter_documents[1],"second":second,
                                 "stale_apply_refused":true,"dirty_source_preserved":true,"separate_history":true,
@@ -573,7 +589,11 @@ impl Smoke {
                     Ok(())
                 })();
                 if let Err(error)=result{
-                    eprintln!("Named model GUI smoke: {error}");
+                    if !self.named_failure_reported {
+                        self.report_named_action(client, "failed");
+                        eprintln!("Named model GUI smoke: {error}");
+                        self.named_failure_reported = true;
+                    }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
@@ -764,6 +784,29 @@ impl Smoke {
             }
         }
     }
+
+    fn report_named_action(&self, client: &Client, outcome: &str) {
+        if self.catalog_model {
+            let trace = client.trace().snapshot();
+            eprintln!("I084_CAD_ACTION {}", named_action_evidence(
+                self.phase, outcome, self.named_action_started.map(|start| start.elapsed()), trace.as_ref()));
+        }
+    }
+}
+
+/// Report only the bounded communication metadata of the last action.
+/// A busy trace is explicitly unavailable rather than an empty success.
+fn named_action_evidence(phase: u8, outcome: &str, elapsed: Option<Duration>,
+                         trace: Option<&cbpf_remote_control::TraceSnapshot>) -> serde_json::Value {
+    let action_id = trace.and_then(|trace| trace.rows.last()).map(|row| row.action_id);
+    let rows: Vec<_> = trace.into_iter().flat_map(|trace| trace.rows.iter())
+        .filter(|row| Some(row.action_id) == action_id)
+        .map(|row| json!({"request_id":row.request_id,"action":row.action.label(),
+            "operation":row.operation,"status":row.status.label(),
+            "duration_ms":row.elapsed.as_secs_f64()*1000.0})).collect();
+    json!({"phase":phase,"outcome":outcome,"action_elapsed_ms":elapsed.map(|time|time.as_secs_f64()*1000.0),
+        "trace_available":trace.is_some(),"trace_omitted":trace.map(|trace|trace.omitted),
+        "action_id":action_id,"rows":rows})
 }
 
 fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Value {
@@ -778,4 +821,43 @@ fn parameter_document(result: &crate::model_run::ModelResult) -> serde_json::Val
 
 fn trace_signature(trace: &cbpf_remote_control::TraceSnapshot) -> (usize, usize, Option<u64>) {
     (trace.rows.len(), trace.omitted, trace.rows.last().map(|row| row.request_id))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cbpf_remote_control::{Exchange, ExchangeStatus, TraceAction, TraceSnapshot};
+
+    #[test]
+    fn named_action_evidence_reports_last_action_only_and_uncertain_status() {
+        let row = |action_id, action, request_id, operation: &str, status, ms| Exchange {
+            action_id, action, request_id, operation: operation.into(), status,
+            elapsed: Duration::from_millis(ms),
+        };
+        let trace = TraceSnapshot { omitted: 7, rows: vec![
+            row(1, TraceAction::Connect, 1, "document.revision", ExchangeStatus::Success, 12),
+            row(2, TraceAction::Run, 2, "solid.box", ExchangeStatus::Success, 200),
+            row(2, TraceAction::Run, 3, "construct.plane.offset", ExchangeStatus::PossiblySent, 500),
+        ] };
+        let evidence = named_action_evidence(3, "failed", Some(Duration::from_secs(30)), Some(&trace));
+        assert_eq!(evidence, json!({"phase":3,"outcome":"failed","action_elapsed_ms":30000.0,
+            "trace_available":true,"trace_omitted":7,"action_id":2,"rows":[
+                {"request_id":2,"action":"Run","operation":"solid.box","status":"Success","duration_ms":200.0},
+                {"request_id":3,"action":"Run","operation":"construct.plane.offset",
+                    "status":"Outcome uncertain","duration_ms":500.0}
+            ]}));
+    }
+
+    #[test]
+    fn named_action_evidence_distinguishes_unavailable_and_empty() {
+        let unavailable = named_action_evidence(3, "deadline", None, None);
+        assert_eq!(unavailable["trace_available"], false);
+        assert_eq!(unavailable["trace_omitted"], serde_json::Value::Null);
+        let empty = named_action_evidence(3, "deadline", None, Some(&TraceSnapshot::default()));
+        assert_eq!(empty["trace_available"], true);
+        assert_eq!(empty["trace_omitted"], 0);
+        assert_eq!(empty["rows"], json!([]));
+        assert_eq!(empty["action_id"], serde_json::Value::Null);
+    }
 }
