@@ -6,7 +6,7 @@ Check the actual project configurations now present in the CAD catalog against t
 
 ## Inputs
 
-Pin catalog revision `29b0c24dc9df69b8c6af7ec986594387285cd944`. Store all 33 `proj.yml` sources with their original Git blob identity, the corresponding published `ci.yml` source/variant order and the actual paths observed in the catalog tree. Use placeholder entry files and import directories when testing descriptor loading; these are configuration tests, not CAD execution or source admission evidence.
+Pin catalog revision `29b0c24dc9df69b8c6af7ec986594387285cd944`. Store all 33 `proj.yml` sources with their original Git blob identity, the corresponding published `ci.yml` source/variant order and the actual paths observed in the catalog tree. Store the data-only fixture under `src/project/fixtures/`, next to its only consumer, the project parser tests. This uses the existing Standard application test scope rather than triggering the unrelated secure-engine checks from general verification files. Use placeholder entry files and import directories when testing descriptor loading; these are configuration tests, not CAD execution or source admission evidence.
 
 ## Checks
 
