@@ -68,6 +68,21 @@ def check_shared_guest_validation(evidence: dict) -> None:
         raise ValueError("Missing or invalid shared guest validation evidence")
 
 
+def check_model_output(evidence: dict) -> None:
+    cases = evidence.get("model_output", {})
+    expected = {"ordered": (14, 18, False), "exact": (4096, 16384, False),
+                "overflow": (4115, 8211, True), "fresh": (0, 0, False)}
+    if not isinstance(cases, dict) or set(cases) != set(expected):
+        raise ValueError("Missing or invalid model output evidence")
+    for name, (characters, size, truncated) in expected.items():
+        row = cases[name]
+        if (not isinstance(row, dict) or row.get("exact") is not True
+                or type(row.get("characters")) is not int or row["characters"] != characters
+                or type(row.get("bytes")) is not int or row["bytes"] != size
+                or row.get("truncated") is not truncated):
+            raise ValueError("Missing or invalid model output evidence")
+
+
 def execution_probe(source: Path, revision: str, env: dict) -> None:
     """Build the same guest with one explicit test-only command capability."""
     for name in ("wasm-execution-identity.json", "wasm-execution-probe.json"):
@@ -95,6 +110,7 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
     if any(evidence.get(key) is not True for key in ("pre_cancelled_no_callback", "callback_cancelled", "cancel_recovery")):
         raise ValueError("Missing callback cancellation evidence")
     check_shared_guest_validation(evidence)
+    check_model_output(evidence)
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -122,6 +138,7 @@ def verified_execution_guest(source: Path) -> Path:
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Current execution guest identity or probe evidence mismatch")
     check_shared_guest_validation(evidence)
+    check_model_output(evidence)
     return guest
 
 
