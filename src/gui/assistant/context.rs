@@ -50,6 +50,7 @@ impl Draft {
     pub(super) fn remove_run_result(&mut self){self.run=None;}
 
     pub(super) fn capture_source(&mut self, editor: &Editor) -> Result<(), String> {
+        if !editor.is_model() { return Err("Select a Python model before including model source.".into()); }
         if editor.text().len() > MAX_PROMPT {
             return Err("Source exceeds the 16 KiB Assistant text limit.".into());
         }

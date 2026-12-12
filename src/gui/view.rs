@@ -1965,6 +1965,9 @@ mod yaml_editor_tests {
         let edited = "# keep this comment\nschema: 1\nentry: model.py\nimport_paths: ['.']\n";
         view.editor.set_text(edited.into());
         assert!(view.editor.dirty_file(&descriptor));
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert!(view.project_run_ready().unwrap_err().contains("YAML editor draft"));
+        view.open_user_path(false, descriptor.to_str().unwrap(), &ctx);
         view.save(&ctx);
         assert_eq!(fs::read_to_string(&descriptor).unwrap(), edited);
         assert_eq!(view.project.saved_source().unwrap().1, edited);

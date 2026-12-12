@@ -148,7 +148,7 @@ impl Chat {
         egui::Panel::bottom("assistant_composer").resizable(false).show(ui,|ui|{
             ui.add_enabled_ui(ready,|ui|{
                 ui.horizontal_wrapped(|ui|{
-                    if ui.button(if self.context.source_info().is_some(){"Recapture source"}else{"Include active source"}).clicked(){
+                    if ui.add_enabled(editor.is_model(), egui::Button::new(if self.context.source_info().is_some(){"Recapture source"}else{"Include active source"})).clicked(){
                         self.message=self.capture_source(editor).err();
                     }
                     if self.context.source_info().is_some()&&ui.small_button("Remove source").clicked(){

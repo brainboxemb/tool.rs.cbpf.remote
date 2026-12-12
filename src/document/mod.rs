@@ -184,6 +184,12 @@ impl Editor {
         let file = Path::new(path);
         let identity = existing_identity(file)?;
         if let Some(id) = self.tabs.iter().find(|tab| tab.identity.as_ref() == Some(&identity)).map(|tab| tab.id) {
+            // An explicit reopen refreshes a clean YAML tab, not an unsaved draft.
+            if matches!(file.extension().and_then(|e| e.to_str()), Some("yml" | "yaml"))
+                && !self.dirty_file(&identity) {
+                let text = read_source_file(file)?;
+                self.refresh_clean_file(&identity, &text);
+            }
             return self.select(id);
         }
         let text = read_source_file(file).map_err(|error| format!("{path}: {error}"))?;
@@ -196,6 +202,7 @@ impl Editor {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn save(&mut self) -> Result<(), String> {
         if self.path().trim().is_empty() { return Err("Enter a model filename".into()); }
         self.save_path(&self.path().to_owned())
@@ -213,7 +220,7 @@ impl Editor {
         if yaml {
             if self.current().identity.as_ref() == Some(&identity) {
                 if read_source_file(&identity)? != self.current().saved {
-                    return Err("YAML file changed on disk; keep your draft and reopen before saving".into());
+                    return Err("YAML file changed on disk; copy your draft or discard it before reopening".into());
                 }
             } else if identity.exists() {
                 return Err("Choose a new YAML filename or open the existing file before editing".into());
