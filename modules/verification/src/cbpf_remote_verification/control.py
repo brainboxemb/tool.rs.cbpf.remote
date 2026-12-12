@@ -336,7 +336,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
 
 def check_representative_models(port: int, token: str, binary: Path, token_file: Path,
                                 cbpf_source: Path, original: str, before: dict,
-                                app_env: dict, cwd: Path) -> None:
+                                app_env: dict, cwd: Path, project_flange: Path | None = None) -> None:
     """Check the execution boundary, not the CBPF geometry algorithm."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -347,11 +347,19 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
     previous = None
-    for name, calls, count in (("parameter_box", 6, 1),
-                               ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
-                               ("flex_bench_dog", None, 1), ("bolted_flange", 5, 1)):
+    cases = (("parameter_box", 6, 1), ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
+             ("flex_bench_dog", None, 1), ("bolted_flange", 5, 1))
+    evidence = EVIDENCE / "representative-models.json"
+    descriptor_bytes = None
+    if project_flange is not None:
+        cases = (("bolted_flange", 5, 1),)
+        evidence = EVIDENCE / "project-flange-models.json"
+        descriptor_bytes = project_flange.read_bytes()
+    for name, calls, count in cases:
         path = (Path(__file__).resolve().parents[2] / "fixtures" / f"{name}.py"
                 if name in ("flex_bench_dog", "bolted_flange") else cbpf_source / "examples" / name / "model.py")
+        if project_flange is not None:
+            path = project_flange.parent / "model.py"
         saved = path.read_bytes()
         if name == "bolted_flange":
             normalized = path.read_text(encoding="utf-8").encode("utf-8")
@@ -359,7 +367,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert blob == "5135ff31abeada8a62fb86d3c5486809e00d2055", blob
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, previous)
-        result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
+        label = f"Actual CBPF integration {name}" + (" project" if project_flange is not None else "")
+        result = measured(label, [*args, str(project_flange or path)],
                           capture_output=True, timeout=45, env=app_env, cwd=cwd)
         observed = json.loads(result.stdout)
         target = observed["document_id"]
@@ -388,7 +397,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             observed.update(independent_measurement=geometry, independent_parameter_table=table_all,
                             independent_revision_before=revision_before, independent_revision_after=revision)
             results[name] = observed
-            (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+            evidence.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
             assert revision_before == revision, observed
         assert observed["parameter_error"] is None
         assert observed["parameter_observation"] == {**revision, "table": table_all}
@@ -424,12 +433,16 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert all(row["error"] is None for row in table["parameters"])
             observed["parameter_table"] = table
             observed["catalog_source_blob"] = "5135ff31abeada8a62fb86d3c5486809e00d2055"
+        if project_flange is not None:
+            assert project_flange.read_bytes() == descriptor_bytes
+            assert re.fullmatch(r"[0-9a-f]{64}", observed["design"]["project_import_fingerprint"])
+            observed["project_descriptor_unchanged"] = True
         verify_preserved_geometry(execute, previous)
         previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
                         previous_documents_preserved=True, new_tab_active=True)
         results[name] = observed
-        (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        evidence.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print("REPRESENTATIVE_MODEL_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
@@ -783,6 +796,14 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
+                    with tempfile.TemporaryDirectory(prefix="cbpf-catalog-flange-", dir=root) as directory:
+                        project = Path(directory)
+                        fixture = Path(__file__).resolve().parents[2] / "fixtures" / "bolted_flange.py"
+                        (project / "model.py").write_bytes(fixture.read_bytes())
+                        descriptor = project / "proj.yml"
+                        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: []\n", encoding="utf-8")
+                        check_representative_models(port, token, binary, token_file, cbpf_source,
+                                                    original, before, app_env, root, project_flange=descriptor)
                     if gui_binary is not None:
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root)

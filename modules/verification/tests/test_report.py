@@ -130,6 +130,10 @@ class ReportTests(unittest.TestCase):
             representative["bolted_flange"] = flange
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
+            project_flange = copy.deepcopy(flange)
+            project_flange["design"]["project_import_fingerprint"] = digest
+            project_flange["project_descriptor_unchanged"] = True
+            write("project-flange-models.json", {"bolted_flange": project_flange})
             parameter_gui = model(68000, [-40,-42.5,-5],[40,42.5,5])
             parameter_gui.update(native_calls=6,parameter_observation_verified=True,
                 parameter_draft_verified=True,parameter_rows_rendered=5,parameter_themes_rendered=3)
@@ -184,7 +188,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 45)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 46)
+            project_flange["design"]["project_import_fingerprint"] = ""
+            write("project-flange-models.json", {"bolted_flange": project_flange})
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-016"), "FAIL")
+            project_flange["design"]["project_import_fingerprint"] = digest
+            write("project-flange-models.json", {"bolted_flange": project_flange})
             project_apply["parameter_documents"][1]["project_import_fingerprint"] = "b" * 64
             write("gui-project-parameter-check.json", project_apply)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-015"), "FAIL")

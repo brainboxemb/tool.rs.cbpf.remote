@@ -98,7 +98,7 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
-    if identifier in ("PY-011", "CAD-014", "CAD-015"):
+    if identifier in ("PY-011", "CAD-014", "CAD-015", "CAD-016"):
         return "I073"
     if identifier == "CAD-013":
         return "I070"
@@ -299,15 +299,14 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          all(dog.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active")),
          "representative-models.json", "control")
 
-    flange = models.get("bolted_flange", {})
-    flange_calls = flange.get("native_calls", 0)
     expected_flange = {"flange_diameter_mm": (100, "mm"), "flange_thickness_mm": (10, "mm"),
                        "hub_diameter_mm": (44, "mm"), "hub_height_mm": (16, "mm"),
                        "bore_diameter_mm": (24, "mm"), "bolt_diameter_mm": (9, "mm"),
                        "bolt_circle_mm": (70, "mm"), "bolt_count": (6, "")}
-    flange_rows = flange.get("parameter_table", {}).get("parameters", [])
-    case("CAD-013", "Exact catalog Bolted Flange source: nominal volume and bounds; eight named parameters and units independently confirmed; stable generated-document revision; source and earlier documents preserved.",
-         flange, type(flange_calls) is int and flange_calls > 0
+    def flange_matches(flange):
+        flange_calls = flange.get("native_calls", 0)
+        flange_rows = flange.get("parameter_table", {}).get("parameters", [])
+        return (type(flange_calls) is int and flange_calls > 0
          and geometry_matches(flange, 87289.15187999241, [-50,-50,0], [50,50,26], .01, .0001, calls=flange_calls)
          and all(flange.get(k) is True for k in ("previous_documents_preserved", "source_file_unchanged", "new_tab_active", "parameter_observation_verified"))
          and flange.get("catalog_source_blob") == "5135ff31abeada8a62fb86d3c5486809e00d2055"
@@ -317,8 +316,17 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and flange.get("parameter_observation") == {**flange.get("independent_revision_after", {}), "table": flange.get("independent_parameter_table")}
          and len(flange_rows) == len(expected_flange)
          and {row.get("name"): (row.get("value"), row.get("unit")) for row in flange_rows} == expected_flange
-         and all(row.get("error", "missing") is None for row in flange_rows),
-         "representative-models.json", "control")
+         and all(row.get("error", "missing") is None for row in flange_rows))
+
+    flange = models.get("bolted_flange", {})
+    case("CAD-013", "Exact catalog Bolted Flange source: nominal volume and bounds; eight named parameters and units independently confirmed; stable generated-document revision; source and earlier documents preserved.",
+         flange, flange_matches(flange), "representative-models.json", "control")
+    project_flange = read("project-flange-models.json").get("bolted_flange", {})
+    case("CAD-016", "Exact catalog Bolted Flange through Remote proj.yml: same geometry, eight confirmed parameters, stable revision, unchanged descriptor and source, distinct preserved CAD documents.",
+         project_flange, flange_matches(project_flange)
+         and project_flange.get("project_descriptor_unchanged") is True
+         and re.fullmatch(r"[0-9a-f]{64}", project_flange.get("design", {}).get("project_import_fingerprint", "")) is not None,
+         "project-flange-models.json", "control")
 
     gui = read("gui-model-check.json")
     case("GUI-001", "Run the second unsaved editor tab, produce a closed 18000 mm³ Box and keep both dirty tabs, the original source file and prior CAD documents.",

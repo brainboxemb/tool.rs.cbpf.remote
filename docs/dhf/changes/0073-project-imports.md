@@ -18,6 +18,7 @@ This does not make the native interpreter a sandbox or extend MCP/Assistant exec
 - GUI project smoke: retain independent source tabs and descriptor save/refresh; capture the actual configured project input, reject Run from a non-entry tab; test entry capture with unsaved edits.
 - Actual SolidCraft: import a fixed local helper to create the known box, independently verify geometry and stable parameters. Use the existing application worker and test report; do not launch the standalone WASM tests for this Standard workflow.
 - Actual project-specific repeated Apply: reuse the existing parameter_box GUI workflow with a configured local helper; verify 56980, 70520 and 68000 mm³ in three distinct documents, all five parameters independently, identical helper fingerprint, unchanged entry/helper/descriptor and earlier documents. This is a fixed benign test fixture, not admission of arbitrary unknown source.
+- Run the exact catalog Bolted Flange fixture through a temporary Remote proj.yml (entry model.py, no additional imports). Reuse the standalone CAD-013 geometry, all eight parameter values and units, and stable-revision checks; require unchanged descriptor/source, valid project fingerprint and preserved previous CAD documents (CAD-016). The catalog does not contain a checked-in proj.yml; this verifies a fixed descriptor, not the maintainer's local project file.
 - Existing direct Run/Apply and source origin checks remain required. No test claim until actual results.
 
 ## Status
