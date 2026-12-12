@@ -3,10 +3,22 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.package import verify_package
+from cbpf_remote_verification.package import transport, verify_package
 
 
 class PackageTests(unittest.TestCase):
+    def test_transport_randomness_graph_is_platform_specific(self):
+        for platform, expected in (("nt", {"getrandom", "cfg-if"}),
+                                   ("posix", {"getrandom", "cfg-if", "libc"})):
+            with patch("cbpf_remote_verification.package.os.name", platform), \
+                    patch("cbpf_remote_verification.package.verify_package") as verify:
+                transport(True)
+                settings = verify.call_args.args[0]
+                self.assertEqual(set(settings["allowed_packages"]),
+                                 {"cbpf-remote-control", "serde_json", "serde_core",
+                                  "itoa", "memchr", "zmij"} | expected)
+
+
     def test_transport_no_python_or_app_dependency(self):
         settings = {
             "package": "fixture",
