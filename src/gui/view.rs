@@ -936,9 +936,6 @@ impl View {
                 }
                 ui.separator();
                 if ui.add(theme::secondary_button(format!("Problems ({})", self.dock.problem_count()))).clicked() { self.dock.select(Tab::Problems); }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
-                });
             });
         });
         let active = self.editor.identity().map(Path::to_owned);
