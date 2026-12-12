@@ -211,6 +211,9 @@ Write a report after every work session. A report records results, not intended 
 | [I084-02](I084-02.md) | Linux catalog pass and Windows failure; separate fixture design |
 | [I084-03](I084-03.md) | Separate desktop session implementation; CI active at cutoff |
 
+| [I084-04](I084-04.md) | Measured Windows action deadline; bounded experiment and independent engine work |
+| [I030s-01](I030s-01.md) | S139 document-owned CAD verification passed both platforms; merged; DEV pending |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
