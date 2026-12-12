@@ -5,7 +5,7 @@ use super::commands::WorkbenchCommand;
 use serde_json::{Value,json};
 use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
-use crate::model_run::ModelResult;
+use crate::model_run::{ModelInput, ModelResult, ModelSource};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -33,6 +33,7 @@ pub(super) struct View {
     pub(super) model_result: Option<Rc<ModelResult>>,
     pub(super) editor: Editor,
     run_source: Option<Rc<RunSource>>,
+    run_project: Option<crate::model_run::ProjectBinding>,
     pub(super) history: History,
     pub(super) history_rendered: Option<u64>,
     pub(super) parameter_draft: crate::parameters::Draft,
@@ -183,7 +184,7 @@ impl View {
             WorkbenchCommand::Disconnect => self.submit(client,Command::Disconnect),
             WorkbenchCommand::Run => {
                 if !self.can_edit(client) || client.state()!=State::Connected
-                    || self.editor.text().trim().is_empty() {
+                    || !self.run_source_available() {
                     return Err("Run requires an idle connected workbench and nonempty source".into());
                 }
                 self.run_model(client);
@@ -246,6 +247,7 @@ impl View {
                 self.pending_action = Some(format!("{action} #{id}"));
                 self.dock.record(self.pending_action.as_deref().unwrap(), "Submitted", false);
                 self.run_source = None;
+                self.run_project = None;
                 self.model_result = None;
                 String::new()
             }
@@ -265,13 +267,9 @@ impl View {
     pub(super) fn run_model(&mut self, client: &mut Client) {
         if client.state() != State::Connected { return; }
         if self.parameter_draft.dirty() { self.dock.select(Tab::Parameters); return; }
-        if let Err(error) = self.project_run_ready() {
-            self.message = error;
-            self.dock.record("Run", &self.message, true);
-            return;
-        }
-        match self.editor.capture_run() {
+        match self.focus_named_target().and_then(|_|self.capture_model_run()) {
             Ok((input, source)) => {
+                let binding=input.project_binding();
                 match client.submit(Command::RunModel(input)) {
                     Ok(id) => {
                         let action = format!("Run #{id} — {}", self.editor.run_description(&source));
@@ -283,6 +281,7 @@ impl View {
                         let source = Rc::new(source);
                         self.history.start(id, source.clone(), RunKind::Run, Default::default());
                         self.run_source = Some(source);
+                        self.run_project = binding;
                         self.message.clear();
                     }
                     Err(error) => { self.message = error.to_string(); self.dock.record("Run", &self.message, true); },
@@ -295,14 +294,17 @@ impl View {
     pub(super) fn apply_parameters(&mut self, client: &mut Client) -> bool {
         if client.state() != State::Connected || client.pending() || self.modal_open() { return false; }
         let prepared = (|| {
-            self.project_run_ready()?;
             if !self.run_source.as_ref().is_some_and(|source| self.editor.matches_run(source)) {
                 return Err("Source changed since Run".to_owned());
             }
             let snapshot = self.model_result.as_ref().and_then(|r| r.parameters.as_ref().ok())
                 .ok_or("No confirmed parameter snapshot")?;
             let edit = self.parameter_draft.prepare(snapshot)?;
-            let (input, _) = self.editor.capture_run()?;
+            let (mut input, _) = self.capture_model_run()?;
+            if input.project_binding()!=self.run_project {return Err("Project target or descriptor changed since Run; run the project again".into());}
+            let fingerprint = self.model_result.as_ref()
+                .and_then(|result| result.execution.value["project_import_fingerprint"].as_str());
+            input.bind_project_fingerprint(fingerprint)?;
             Ok::<_, String>((input, edit))
         })();
         let result = prepared.and_then(|(input, edit)| client.submit(Command::ApplyParameters(input, edit))
@@ -583,28 +585,60 @@ impl View {
                             ui.close();
                         }
                     }
-                }).response.on_hover_text("Select a model entry; no model is run. Named target execution is not yet available.");
+                }).response.on_hover_text("Select a model entry; no model is run until Run is selected.");
         });
         if let Some(selected)=selected{
             if let Err(error)=self.select_project_target(selected){self.dock.record("Project target",&error,true);}
         }
     }
 
-    pub(super) fn project_run_ready(&self) -> Result<(), String> {
-        let Some(path) = self.project_descriptor()? else { return Ok(()); };
+    pub(super) fn project_run_ready(&self) -> Result<Option<crate::project::Project>, String> {
+        let Some(path) = self.project_descriptor()? else { return Ok(None); };
         if self.project.path() == Some(path.as_path()) && self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
-        if project.settings.schema==2 {
-            return Err("Named project target execution awaits project import and source admission integration; no model was run".into());
-        }
-        if !project.settings.import_paths.is_empty() {
-            return Err("Project import execution is not yet supported; no model was run".into());
-        }
+        let index=if project.settings.schema==2 {
+            self.project.verify_loaded(&project)?;
+            self.project.selected_target()
+        }else{0};
         let source = self.editor.identity().ok_or("Project entry has no saved source identity")?;
-        if project.entry()?.as_path() != source { return Err("Select the project entry script before Run".into()); }
+        if project.target_entry(index)?.as_path() != source { return Err("Select the project entry script before Run".into()); }
+        Ok(Some(project))
+    }
+
+    pub(super) fn focus_named_target(&mut self)->Result<(),String>{
+        let Some(path)=self.project_descriptor()? else{return Ok(());};
+        let project=crate::project::Project::load(&path)?;
+        if project.settings.schema==2 {
+            self.project.verify_loaded(&project)?;
+            let index=self.project.selected_target();
+            if self.editor.identity()!=Some(project.target_entry(index)?.as_path()){
+                self.select_project_target(index)?;
+            }
+        }
         Ok(())
+    }
+
+    fn run_source_available(&self)->bool{
+        !self.editor.text().trim().is_empty() || (!self.project.targets().is_empty()
+            && self.project.path().and_then(Path::parent).is_some_and(|root|
+                self.editor.identity().is_some_and(|source|source.starts_with(root))))
+    }
+
+    pub(super) fn capture_model_run(&self) -> Result<(ModelInput, RunSource), String> {
+        let project = self.project_run_ready()?;
+        let (mut input, source) = self.editor.capture_run()?;
+        if let Some(project) = project {
+            let index=if project.settings.schema==2{self.project.selected_target()}else{0};
+            let mut imports = project.execution_imports(self.explorer.root(),index)?;
+            self.editor.capture_project_buffers(&mut imports)?;
+            let ModelSource::Text { filename, text } = input.source else {
+                return Err("Expected an editor source snapshot".into());
+            };
+            input.source = ModelSource::Project { filename, text, imports };
+        }
+        Ok((input, source))
     }
 
     fn workspace_feedback(&mut self, action: &str, result: Result<(), String>) {
@@ -904,7 +938,7 @@ impl View {
                 }
                 if !connect && !disconnect { ui.small(format!("{state:?}…")); }
                 self.draw_project_target(ui,self.can_edit(client));
-                let run = self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty();
+                let run = self.can_edit(client) && state == State::Connected && self.run_source_available();
                 let button = if run {
                     let (fill, ink) = theme::run_colors(self.dark);
                     egui::Button::new(egui::RichText::new("Run").color(ink)).fill(fill)
@@ -1243,7 +1277,7 @@ mod close_tests {
 mod project_target_tests{
     use super::*;
     #[test]
-    fn selection_retains_unsaved_entry_and_helper_and_refuses_run_until_integration(){
+    fn selection_retains_unsaved_entry_and_helper_and_binds_project_context(){
         let dir=tempfile::tempdir().unwrap();
         let root=dir.path().canonicalize().unwrap();
         for folder in ["center","edge"]{
@@ -1268,8 +1302,18 @@ mod project_target_tests{
         view.use_path(false,root.join("helper.py").to_str().unwrap());
         view.editor.set_text("# unsaved helper".into());
         assert_eq!(view.project_descriptor().unwrap(),Some(descriptor.clone()));
-        assert!(view.project_run_ready().unwrap_err().contains("Named project target"));
+        assert!(view.project_run_ready().unwrap_err().contains("project entry script"));
+        view.focus_named_target().unwrap();
+        let (center,source)=view.capture_model_run().unwrap();
+        let binding=center.project_binding().unwrap();
+        assert_eq!(source.text(),"# unsaved center");
+        let ModelSource::Project { imports, .. }=center.source else{panic!("expected project");};
+        assert_eq!(imports.entry,"center/model.py");
+        assert_eq!(imports.descriptor,std::fs::read_to_string(&descriptor).unwrap());
+        assert_eq!(imports.buffers[&root.join("helper.py").to_str().unwrap().to_owned()],"# unsaved helper");
         view.select_project_target(1).unwrap();
+        let (edge,_)=view.capture_model_run().unwrap();
+        assert_ne!(edge.project_binding().unwrap(),binding);
         assert_eq!(view.editor.identity(),Some(root.join("edge/model.py").as_path()));
         assert_eq!(view.project.selected_target(),1);
         view.select_project_target(0).unwrap();
@@ -1281,6 +1325,7 @@ mod project_target_tests{
         let original=std::fs::read_to_string(&descriptor).unwrap();
         std::fs::write(&descriptor,format!("# external change\n{original}")).unwrap();
         assert!(view.select_project_target(1).unwrap_err().contains("changed on disk"));
+        assert!(view.capture_model_run().err().unwrap().contains("changed on disk"));
         std::fs::write(&descriptor,original).unwrap();
         view.project.set_folder(None,&root).unwrap();
         assert!(view.select_project_target(1).is_err());

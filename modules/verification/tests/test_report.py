@@ -66,6 +66,13 @@ class ReportTests(unittest.TestCase):
                         "relocated_real_cad_verified": True, "relocated_gui_verified": True}
             write("portable-manifest.json", manifest)
             write("linked-imports.json", {"cbpf_frozen": True, "stdlib_frozen": True, "ir_equal": True})
+            project_imports = dict.fromkeys(("actual_cbpf","ordered_import","buffer_used","changed_refused","target_changed_refused","descriptor_changed_refused","restricted_refused","missing_refused","outside_refused","sources_unchanged"), True)
+            project_imports["fingerprint"] = digest
+            write("linked-project-imports.json", project_imports)
+            project_model = model(24000, [-30,-20,20], [30,20,30])
+            project_model["design"]["project_import_fingerprint"] = digest
+            project_model["parameter_observation_verified"] = True
+            write("project-model-check.json", project_model)
             callbacks = {name: {"reference_equal": True, "calls": 1, "source_bytes": 100}
                          for name in ("absolute_box", "absolute_sphere", "cylinder_z", "large_box")}
             callbacks["large_box"]["source_bytes"] = 49152
@@ -123,6 +130,10 @@ class ReportTests(unittest.TestCase):
             representative["bolted_flange"] = flange
             for item in representative.values(): item["parameter_observation_verified"] = True
             write("representative-models.json", representative)
+            project_flange = copy.deepcopy(flange)
+            project_flange["design"]["project_import_fingerprint"] = digest
+            project_flange["project_descriptor_unchanged"] = True
+            write("project-flange-models.json", {"bolted_flange": project_flange})
             parameter_gui = model(56980, [-37,-38.5,-5],[37,38.5,5])
             parameter_gui.update(native_calls=6,parameter_observation_verified=True,
                 parameter_draft_verified=True,parameter_rows_rendered=5,parameter_themes_rendered=3)
@@ -156,6 +167,32 @@ class ReportTests(unittest.TestCase):
                             mcp_read(rerun,parameter_gui["communication"])]
             parameter_gui.update(mcp_observations=observations,mcp_observations_verified=True)
             write("gui-parameter-check.json", parameter_gui)
+            project_apply = copy.deepcopy(parameter_gui)
+            project_apply.update(project_snapshot_verified=True, project_helper_files_unchanged=True, background_source_preserved=True)
+            project_apply["design"]["project_import_fingerprint"] = digest
+            for doc in [*project_apply["parameter_documents"],project_apply["rerun_document"]]:
+                doc["project_import_fingerprint"] = digest
+            write("gui-project-parameter-check.json", project_apply)
+            named = dict.fromkeys(("stale_apply_refused","dirty_source_preserved","separate_history",
+                "previous_documents_preserved","source_files_unchanged","parameter_observation_verified",
+                "distinct_target_fingerprints","exact_inventory_verified"),True)
+            named.update(source_tabs=3,dirty_tabs=2,active_target="Edge",
+                first=dict(model(56980,[-37,-38.5,-5],[37,38.5,5]),document_id="center",
+                           project_import_fingerprint=digest,applied_parameters=None),
+                applied=dict(model(70520,[-41,-43,-5],[41,43,5]),document_id="center-applied",
+                             project_import_fingerprint=digest,applied_parameters={"source_document":"center"}),
+                second=dict(model(2688,[-6,-7,-8],[6,7,8]),document_id="edge",
+                            project_import_fingerprint="b"*64,applied_parameters=None))
+            write("named-target-check.json", named)
+            hub75 = copy.deepcopy(named)
+            hub75.update(catalog_revision="14284b573cf9a4ce51a5efc4de27da65e9d2ea36",catalog_model=True,catalog_blobs_verified=True,
+                first=dict(model(17837.386443570107,[-40,-3,-40],[40,6,40]),document_id="hub75-center",
+                           project_import_fingerprint=digest,applied_parameters=None),
+                applied=dict(model(6694.433405670594,[-30,-2,-30],[30,4.4,30]),document_id="hub75-small",
+                             project_import_fingerprint=digest,applied_parameters={"source_document":"hub75-center"}),
+                second=dict(model(11788.368618484608,[-40,-3,-40],[40,6,3.855]),document_id="hub75-edge",
+                            project_import_fingerprint="b"*64,applied_parameters=None))
+            write("hub75-target-check.json", hub75)
             gui = model(18000, [-22.5,-20,20], [22.5,20,30])
             gui.update(source_tabs=2, dirty_source_tabs=2, background_source_preserved=True,
                        workbench_output_verified=True, communication_verified=True,
@@ -183,9 +220,9 @@ class ReportTests(unittest.TestCase):
                 "parameters":{"available":True,"rows":[]},"diagnostic":""}}
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
-            project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
+            project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_input_verified":True,"non_entry_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
                        **dict.fromkeys(("recent_order_verified","recent_reopen_verified","recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified"),True)}
-            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_capture_verified","named_no_cad","named_files_unchanged"),True))
             write("project-check.json", project)
             mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
                 "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
@@ -202,11 +239,22 @@ class ReportTests(unittest.TestCase):
             test_names = ["linked_frozen_imports_and_model_ir",
                           "linked_box_sphere_cylinder_and_large_source",
                           "linked_refusal_timeout_and_recovery",
-                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks"]
+                          "linked_box_boolean_callbacks", "linked_representative_model_callbacks",
+                          "linked_project_imports_use_cbpf_and_refuse_changed_snapshot"]
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 47)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 53)
+            hub75["catalog_blobs_verified"] = False
+            write("hub75-target-check.json", hub75)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-018"), "FAIL")
+            hub75["catalog_blobs_verified"] = True
+            write("hub75-target-check.json", hub75)
+            named["stale_apply_refused"] = False
+            write("named-target-check.json", named)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-017"), "FAIL")
+            named["stale_apply_refused"] = True
+            write("named-target-check.json", named)
             project["named_files_unchanged"] = False
             write("project-check.json", project)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-020"), "FAIL")
@@ -232,6 +280,21 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "MCP-001"), "FAIL")
             mcp["listener_disabled"] = True
             write("mcp-connection-check.json", mcp)
+            project_flange["design"]["project_import_fingerprint"] = ""
+            write("project-flange-models.json", {"bolted_flange": project_flange})
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-016"), "FAIL")
+            project_flange["design"]["project_import_fingerprint"] = digest
+            write("project-flange-models.json", {"bolted_flange": project_flange})
+            project_apply["parameter_documents"][1]["project_import_fingerprint"] = "b" * 64
+            write("gui-project-parameter-check.json", project_apply)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-015"), "FAIL")
+            project_apply["parameter_documents"][1]["project_import_fingerprint"] = digest
+            write("gui-project-parameter-check.json", project_apply)
+            project_imports["changed_refused"] = False
+            write("linked-project-imports.json", project_imports)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "PY-011"), "FAIL")
+            project_imports["changed_refused"] = True
+            write("linked-project-imports.json", project_imports)
             flange["independent_revision_after"] = {"document_id": "flange", "revision": 43}
             write("representative-models.json", representative)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-013"), "FAIL")
@@ -299,12 +362,12 @@ class ReportTests(unittest.TestCase):
 
             # A saved project that did not refuse unsupported imports cannot qualify.
             project = json.loads((root / "project-check.json").read_text(encoding="utf-8"))
-            project["project_run_refused"] = False
+            project["project_input_verified"] = False
             write("project-check.json", project)
             report = generate(root, {}, tasks)
             self.assertFalse(report["automated_acceptance"])
             self.assertEqual(next(row["status"] for row in report["cases"] if row["id"] == "UI-005"), "FAIL")
-            project["project_run_refused"] = True
+            project["project_input_verified"] = True
             write("project-check.json", project)
 
             # A correct shape with the wrong callback count is not qualified.

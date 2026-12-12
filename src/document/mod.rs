@@ -259,6 +259,7 @@ impl Editor {
 
     pub(crate) fn capture_run(&self) -> Result<(ModelInput, RunSource), String> {
         let tab = self.current();
+        if tab.origin == SourceOrigin::Agent { return Err("Agent source requires isolated execution".into()); }
         if tab.revision == u64::MAX { return Err("Source revision identifiers exhausted".into()); }
         if tab.text.trim().is_empty() { return Err("Enter model source".into()); }
         validate_source(&tab.text)?;
@@ -267,6 +268,24 @@ impl Editor {
             text: tab.text.clone(),
         }};
         Ok((input, self.capture_source()))
+    }
+
+    /// Snapshot open local buffers within the selected project workspace.
+    pub(crate) fn capture_project_buffers(&self, imports: &mut crate::model_run::ProjectImports) -> Result<(), String> {
+        let root = Path::new(&imports.root);
+        let mut bytes = 0usize;
+        for tab in &self.tabs {
+            let Some(path) = tab.identity.as_ref().filter(|path| path.starts_with(root)) else { continue; };
+            let name = path.to_str().ok_or("Project source path must be UTF-8")?.to_owned();
+            if tab.origin == SourceOrigin::Agent {
+                imports.restricted.push(name);
+            } else {
+                bytes = bytes.saturating_add(tab.text.len());
+                if bytes > 256 * 1024 { return Err("Open project buffers exceed 256 KiB".into()); }
+                imports.buffers.insert(name, tab.text.clone());
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn matches_run(&self, source: &RunSource) -> bool {

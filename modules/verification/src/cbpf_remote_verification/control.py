@@ -14,6 +14,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+import yaml
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
@@ -45,14 +46,14 @@ def measured_control_check(label: str, prefix: str, token: str, args: list[str],
         raise
 
 
-def retain_desktop_failure(path: Path) -> None:
+def retain_desktop_failure(path: Path, *, catalog: bool = False) -> None:
     try:
         with path.open("rb") as stream:
             stream.seek(max(0, path.stat().st_size - 65536))
             log = stream.read().decode("utf-8", errors="replace")
         # Tokens are hexadecimal, 32–128 characters; also redact long document IDs.
         log = re.sub(r"(?i)[0-9a-f]{32,}", "[redacted-hex]", log)
-        (EVIDENCE / "desktop-error.log").write_text(log, encoding="utf-8")
+        (EVIDENCE / ("hub75-desktop-error.log" if catalog else "desktop-error.log")).write_text(log, encoding="utf-8")
     except OSError:
         print("Desktop failure log could not be retained", flush=True)
 
@@ -184,6 +185,55 @@ def check_model(port: int, token: str, binary: Path, token_file: Path,
     print("I016_REAL_CAD_EVIDENCE", json.dumps(observed), flush=True)
 
 
+def check_project_model(port, token, binary, token_file, cbpf_source, app_env, cwd):
+    """Actual ordinary executable with the pinned CBPF helper, not a second interpreter."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    previous = geometry_baseline(execute, execute("document.list", {}), None)
+    with tempfile.TemporaryDirectory(prefix="cbpf-project-run-", dir=cwd) as directory:
+        root = Path(directory)
+        helper = root / "helpers" / "helper.py"
+        helper.parent.mkdir()
+        helper.write_bytes((cbpf_source / "examples/absolute_box/model.py").read_bytes())
+        entry = root / "model.py"
+        entry.write_text("from helper import model\n", encoding="utf-8")
+        descriptor = root / "proj.yml"
+        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: [helpers]\n", encoding="utf-8")
+        saved = {path: path.read_bytes() for path in (helper, entry, descriptor)}
+        args = [str(binary), "--run-model", str(port), str(token_file), str(descriptor)]
+        result = measured_control_check("Actual CBPF project Run", "project-run-error", token,
+                                        args, timeout=45, env=app_env, cwd=cwd)
+        observed = json.loads(result.stdout)
+        target = observed["document_id"]
+        assert target not in previous
+        geometry = execute("inspect.measure", {}, target)
+        assert observed["measurement"] == geometry and geometry["body_count"] == 1
+        body = geometry["bodies"][0]
+        assert body["closed"] is True and abs(body["volume_mm3"] - 24000) <= .001
+        assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["min"],[-30,-20,20],strict=True))
+        assert all(abs(a-b)<=.001 for a,b in zip(body["bbox"]["max"],[30,20,30],strict=True))
+        assert observed["native_calls"] == 1 and observed["design"]["bodies"] == [body["name"]]
+        assert observed["design"]["backend"] == "solidcraft"
+        assert len(observed["design"]["project_import_fingerprint"]) == 64
+        before = execute("document.revision", {}, target)
+        table = execute("parameters.list", {"filter":"all"}, target)
+        after = execute("document.revision", {}, target)
+        assert before == after and observed["parameter_error"] is None
+        assert observed["parameter_observation"] == {**after, "table":table}
+        inventory = execute("document.list", {})
+        assert inventory["active_document_id"] == target
+        assert {row["document_id"] for row in inventory["documents"]} == set(previous) | {target}
+        verify_preserved_geometry(execute, previous)
+        assert all(path.read_bytes() == data for path,data in saved.items())
+        observed.update(independent_measurement=geometry, parameter_observation_verified=True,
+                        source_file_unchanged=True, previous_documents_preserved=True, new_tab_active=True)
+        (EVIDENCE / "project-model-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
+
+
 def geometry_baseline(execute, inventory: dict, previous: dict | None) -> dict:
     """Keep independently verified geometry across contiguous cases."""
     identifiers = [row["document_id"] for row in inventory["documents"]]
@@ -287,7 +337,7 @@ def check_primitives(port: int, token: str, binary: Path, token_file: Path,
 
 def check_representative_models(port: int, token: str, binary: Path, token_file: Path,
                                 cbpf_source: Path, original: str, before: dict,
-                                app_env: dict, cwd: Path) -> None:
+                                app_env: dict, cwd: Path, project_flange: Path | None = None) -> None:
     """Check the execution boundary, not the CBPF geometry algorithm."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -298,11 +348,19 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
     results = {}
     args = [str(binary), "--run-model", str(port), str(token_file)]
     previous = None
-    for name, calls, count in (("parameter_box", 6, 1),
-                               ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
-                               ("flex_bench_dog", None, 1), ("bolted_flange", 5, 1)):
+    cases = (("parameter_box", 6, 1), ("sketch_plate", 5, 0), ("independent_bodies", 2, 2),
+             ("flex_bench_dog", None, 1), ("bolted_flange", 5, 1))
+    evidence = EVIDENCE / "representative-models.json"
+    descriptor_bytes = None
+    if project_flange is not None:
+        cases = (("bolted_flange", 5, 1),)
+        evidence = EVIDENCE / "project-flange-models.json"
+        descriptor_bytes = project_flange.read_bytes()
+    for name, calls, count in cases:
         path = (Path(__file__).resolve().parents[2] / "fixtures" / f"{name}.py"
                 if name in ("flex_bench_dog", "bolted_flange") else cbpf_source / "examples" / name / "model.py")
+        if project_flange is not None:
+            path = project_flange.parent / "model.py"
         saved = path.read_bytes()
         if name == "bolted_flange":
             normalized = path.read_text(encoding="utf-8").encode("utf-8")
@@ -310,7 +368,8 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert blob == "5135ff31abeada8a62fb86d3c5486809e00d2055", blob
         inventory = execute("document.list", {})
         previous = geometry_baseline(execute, inventory, previous)
-        result = measured(f"Actual CBPF integration {name}", [*args, str(path)],
+        label = f"Actual CBPF integration {name}" + (" project" if project_flange is not None else "")
+        result = measured(label, [*args, str(project_flange or path)],
                           capture_output=True, timeout=45, env=app_env, cwd=cwd)
         observed = json.loads(result.stdout)
         target = observed["document_id"]
@@ -339,7 +398,7 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             observed.update(independent_measurement=geometry, independent_parameter_table=table_all,
                             independent_revision_before=revision_before, independent_revision_after=revision)
             results[name] = observed
-            (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+            evidence.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
             assert revision_before == revision, observed
         assert observed["parameter_error"] is None
         assert observed["parameter_observation"] == {**revision, "table": table_all}
@@ -375,12 +434,16 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
             assert all(row["error"] is None for row in table["parameters"])
             observed["parameter_table"] = table
             observed["catalog_source_blob"] = "5135ff31abeada8a62fb86d3c5486809e00d2055"
+        if project_flange is not None:
+            assert project_flange.read_bytes() == descriptor_bytes
+            assert re.fullmatch(r"[0-9a-f]{64}", observed["design"]["project_import_fingerprint"])
+            observed["project_descriptor_unchanged"] = True
         verify_preserved_geometry(execute, previous)
         previous[target] = geometry
         observed.update(independent_measurement=geometry, source_file_unchanged=True,
                         previous_documents_preserved=True, new_tab_active=True)
         results[name] = observed
-        (EVIDENCE / "representative-models.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        evidence.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print("REPRESENTATIVE_MODEL_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
@@ -414,9 +477,12 @@ def check_mcp_connection(port, token, binary, app_env, cwd):
     (EVIDENCE / "mcp-connection-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
 
 
+
+
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     cbpf_source: Path, original: str, before: dict,
-                    app_env: dict, cwd: Path, parameter_model: bool = False) -> None:
+                    app_env: dict, cwd: Path, parameter_model: bool = False,
+                    project_path: Path | None = None) -> dict:
     """Run an unsaved editor change through the actual window and CAD worker."""
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
@@ -424,16 +490,19 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
             request["document"] = document
         return reference_call(port, token, "engine.execute", request)
 
-    path = cbpf_source / "examples" / ("parameter_box" if parameter_model else "absolute_box") / "model.py"
+    path = project_path or cbpf_source / "examples" / ("parameter_box" if parameter_model else "absolute_box") / "model.py"
+    if project_path is not None and not parameter_model:
+        raise ValueError("Project fixture requires the parameter workflow")
     saved = path.read_bytes()
     assert (b"width_mm = 60" if parameter_model else b"Box(60,") in saved
-    prefix = "gui-parameter" if parameter_model else "gui-model"
+    prefix = "gui-project-parameter" if project_path is not None else ("gui-parameter" if parameter_model else "gui-model")
     inventory = execute("document.list", {})
     original_ids = {row["document_id"] for row in inventory["documents"]}
     previous = {document: execute("inspect.measure", {}, document) for document in original_ids}
     args = [str(binary), "--gui-model-smoke", str(path)]
     try:
-        result = measured("Actual GUI parameter Apply" if parameter_model else "Actual GUI model command", args, capture_output=True, timeout=60,
+        label = "Actual GUI project parameter Apply" if project_path is not None else ("Actual GUI parameter Apply" if parameter_model else "Actual GUI model command")
+        result = measured(label, args, capture_output=True, timeout=60,
                           env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
     except subprocess.CalledProcessError as error:
         (EVIDENCE / f"{prefix}-out.txt").write_bytes(
@@ -522,6 +591,11 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
         observed["mcp_observations_verified"] = True
         observed["parameter_apply_verified"] = True
         observed["rerun_verified"] = True
+        if project_path is not None:
+            fingerprints = [doc["project_import_fingerprint"] for doc in all_documents]
+            assert len(set(fingerprints)) == 1 and re.fullmatch(r"[0-9a-f]{64}", fingerprints[0])
+            assert observed["design"]["project_import_fingerprint"] == fingerprints[0]
+            observed["project_snapshot_verified"] = True
     assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids
     row = next(row for row in after["documents"] if row["document_id"] == target)
     assert row["path"] is None and row["active"] is True
@@ -554,6 +628,150 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     previous_documents_preserved=True, new_tab_active=True)
     (EVIDENCE / f"{prefix}-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
     print("I017_GUI_MODEL_EVIDENCE", json.dumps(observed), flush=True)
+    return observed
+
+
+def check_project_parameter_model(port, token, binary, token_file, cbpf_source, original, before, app_env, cwd):
+    """Reuse the actual Run/Apply/history fixture with a configured local helper."""
+    with tempfile.TemporaryDirectory(prefix="cbpf-project-parameter-", dir=cwd) as directory:
+        root = Path(directory)
+        helper = root / "helpers" / "helper.py"
+        helper.parent.mkdir()
+        helper.write_text("from cbpf import Box\n", encoding="utf-8")
+        entry = root / "model.py"
+        source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
+        original_import = "from cbpf import Box, Parameter, half, midpoint, num"
+        assert source.count(original_import) == 1
+        entry.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"),
+                         encoding="utf-8")
+        descriptor = root / "proj.yml"
+        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: [helpers]\n", encoding="utf-8")
+        saved = {path: path.read_bytes() for path in (helper, entry, descriptor)}
+        observed = check_gui_model(port, token, binary, token_file, cbpf_source, original, before,
+                                   app_env, cwd, parameter_model=True, project_path=entry)
+        assert all(path.read_bytes() == data for path, data in saved.items())
+        observed["project_helper_files_unchanged"] = True
+        (EVIDENCE / "gui-project-parameter-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
+
+
+def check_named_project_model(port, token, binary, cbpf_source, original, before, app_env, cwd, catalog=False):
+    """Actual workbench target switch and stale Apply refusal, independently measured."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+    with tempfile.TemporaryDirectory(prefix="cbpf-named-target-", dir=cwd) as directory:
+        root = Path(directory)
+        if catalog:
+            fixture = Path(__file__).resolve().parents[2] / "fixtures" / "hub75_project"
+            manifest = json.loads((fixture / "manifest.json").read_text(encoding="utf-8"))
+            assert manifest["catalog_revision"] == "14284b573cf9a4ce51a5efc4de27da65e9d2ea36"
+            for relative, expected_blob in manifest["blobs"].items():
+                data = (fixture / relative).read_bytes()
+                blob = hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+                assert blob == expected_blob, relative
+                if relative.startswith("cbpf/"):
+                    path = root / relative.removeprefix("cbpf/")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            first = root / "center/variants/plain.py"
+            second = root / "edge/model.py"
+            descriptor = root / "proj.yml"
+            descriptor.write_text("schema: 2\nimport_paths: ['.']\ntargets:\n  - {name: Center, entry: center/variants/plain.py}\n  - {name: Edge, entry: edge/model.py}\n", encoding="utf-8")
+            saved = {path:path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            center = yaml.safe_load((fixture / "verify/center/variants/plain.expected.yml").read_text(encoding="utf-8"))
+            edge = yaml.safe_load((fixture / "verify/edge/model.expected.yml").read_text(encoding="utf-8"))
+            edits = center["edits"][0]
+            expectations = [center["bodies"][0], edits["bodies"][0], edge["bodies"][0]]
+            expected = [(item["volume_mm3"], item["minimum"], item["maximum"]) for item in expectations]
+            parameter_expectations = [center["parameters"],
+                {name:{**value,"value":edits["changes"].get(name,value["value"])} for name,value in center["parameters"].items()},
+                edge["parameters"]]
+            changes = edits["changes"]
+            volume_tolerance, bounds_tolerance = center["tolerance_mm3"],center["tolerance_mm"]
+            assert (volume_tolerance,bounds_tolerance)==(edge["tolerance_mm3"],edge["tolerance_mm"])
+            prefix = "hub75-target"
+        else:
+            helper = root / "helpers" / "helper.py"
+            helper.parent.mkdir()
+            helper.write_text("from cbpf import Box\n", encoding="utf-8")
+            first = root / "center.py"
+            second = root / "edge.py"
+            descriptor = root / "proj.yml"
+            source = (cbpf_source / "examples/parameter_box/model.py").read_text(encoding="utf-8")
+            original_import = "from cbpf import Box, Parameter, half, midpoint, num"
+            assert source.count(original_import) == 1
+            first.write_text(source.replace(original_import, "from helper import Box\nfrom cbpf import Parameter, half, midpoint, num"), encoding="utf-8")
+            second.write_text("from helper import Box\nmodel = Box(12, 14, 16)\n", encoding="utf-8")
+            descriptor.write_text("schema: 2\nimport_paths: [helpers]\ntargets:\n  - {name: Center, entry: center.py}\n  - {name: Edge, entry: edge.py}\n", encoding="utf-8")
+            saved = {path:path.read_bytes() for path in (helper, first, second, descriptor)}
+            expected = [(56980,[-37,-38.5,-5],[37,38.5,5]),(70520,[-41,-43,-5],[41,43,5]),(2688,[-6,-7,-8],[6,7,8])]
+            changes = {"width_mm":90,"wall_mm":4}
+            volume_tolerance = bounds_tolerance = .001
+            prefix = "named-target"
+        inventory = execute("document.list", {})
+        previous = geometry_baseline(execute, inventory, None)
+        args = [str(binary), "--gui-model-smoke", str(descriptor if catalog else first)]
+        result = measured_control_check("Actual HUB75 target Run and Apply" if catalog else "Actual named target Run and Apply",
+                     prefix, token, args, timeout=390 if catalog else 60,
+                     env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+        observed = json.loads(result.stdout)
+        (EVIDENCE / f"{prefix}-out.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stdout, flags=re.I))
+        (EVIDENCE / f"{prefix}-error.txt").write_bytes(re.sub(re.escape(token.encode()), b"[redacted]", result.stderr, flags=re.I))
+        assert observed["catalog_model"] is catalog
+        assert all(observed[key] is True for key in ("stale_apply_refused", "dirty_source_preserved", "separate_history"))
+        assert observed["source_tabs"] == 3 and observed["dirty_tabs"] == 2 and observed["active_target"] == "Edge"
+        docs = [observed[key] for key in ("first", "applied", "second")]
+        identifiers = {doc["document_id"] for doc in docs}
+        assert len(identifiers) == 3 and not identifiers & set(previous)
+        after = execute("document.list", {})
+        assert {row["document_id"] for row in after["documents"]} == identifiers | set(previous)
+        assert after["active_document_id"] == docs[-1]["document_id"]
+        for doc, (volume, low, high) in zip(docs, expected, strict=True):
+            identifier = doc["document_id"]
+            independent = execute("inspect.measure", {}, identifier)
+            assert independent == doc["measurement"] and independent["body_count"] == 1
+            body = independent["bodies"][0]
+            assert body["closed"] is True and abs(body["volume_mm3"]-volume) <= volume_tolerance
+            assert all(abs(a-b)<=bounds_tolerance for a,b in zip(body["bbox"]["min"],low,strict=True))
+            assert all(abs(a-b)<=bounds_tolerance for a,b in zip(body["bbox"]["max"],high,strict=True))
+            revision_before = execute("document.revision", {}, identifier)
+            table = execute("parameters.list", {"filter":"all"}, identifier)
+            revision = execute("document.revision", {}, identifier)
+            assert revision_before == revision and doc["parameter_observation"] == {**revision,"table":table}
+            assert next(row for row in after["documents"] if row["document_id"]==identifier)["path"] is None
+            doc["independent_measurement"] = independent
+        if catalog:
+            for doc, params in zip(docs, parameter_expectations, strict=True):
+                table = doc["parameter_observation"]["table"]
+                rows = {r["name"]:r for r in table["parameters"] if r["source"]=="user"}
+                assert set(rows)==set(params)
+                assert all(rows[name]["unit"]==expected["unit"] and
+                    abs(rows[name]["value"]-expected["value"])<=bounds_tolerance for name,expected in params.items())
+                assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
+            observed["catalog_revision"] = manifest["catalog_revision"]
+            observed["catalog_blobs_verified"] = True
+        else:
+            for doc, (width, wall, inner) in zip(docs[:2], ((80,3,74),(90,4,82)), strict=True):
+                table = doc["parameter_observation"]["table"]
+                assert {r["name"]:r["value"] for r in table["parameters"] if r["source"]=="user"} == {
+                    "width_mm":width,"wall_mm":wall,"inner_mm":inner,"height_mm":10,"scale_ratio":2}
+                assert not table["cycles"] and all(r["error"] is None for r in table["parameters"])
+        assert docs[0]["applied_parameters"] is None and docs[2]["applied_parameters"] is None
+        assert docs[1]["applied_parameters"]["source_document"] == docs[0]["document_id"]
+        assert docs[1]["applied_parameters"]["changes"] == changes
+        fingerprints = [doc["project_import_fingerprint"] for doc in docs]
+        assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in fingerprints)
+        assert fingerprints[0]==fingerprints[1] and fingerprints[0]!=fingerprints[2]
+        verify_preserved_geometry(execute, previous)
+        execute("document.activate", {"document_id":original})
+        assert read_revision(port, token)==before
+        execute("document.activate", {"document_id":docs[-1]["document_id"]})
+        assert all(path.read_bytes()==data for path,data in saved.items())
+        observed.update(previous_documents_preserved=True, source_files_unchanged=True, parameter_observation_verified=True,
+                        distinct_target_fingerprints=True, exact_inventory_verified=True)
+        (EVIDENCE / f"{prefix}-check.json").write_text(json.dumps(observed,indent=2)+"\n", encoding="utf-8")
 
 
 def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
@@ -653,8 +871,10 @@ def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path
 
 
 def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: Path | None = None,
-            *, wasm_cad: bool = False) -> None:
-    with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
+            *, wasm_cad: bool = False, catalog: bool = False) -> None:
+    if catalog and (wasm_cad or binary is None or gui_binary is None):
+        raise ValueError("Catalog test requires the standard executable and GUI")
+    with tempfile.TemporaryDirectory(prefix="cbpf-catalog-" if catalog else "cbpf-control-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -688,7 +908,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                             if time.monotonic() >= deadline:
                                 raise TimeoutError("SolidCraft control startup") from None
                             time.sleep(0.2)
-                    record("SolidCraft startup", time.monotonic() - started)
+                    record("HUB75 SolidCraft startup" if catalog else "SolidCraft startup", time.monotonic() - started)
                     # Seed once, before the worker check. Verify the same existing
                     # body across both the read-only connection and the new box.
                     original = before["document_id"]
@@ -700,6 +920,11 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         "command": "inspect.measure", "params": {}, "document": original})
                     assert original_geometry["body_count"] == 1
                     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
+                    if catalog:
+                        app_env = isolated_environment(env, binary.parent)
+                        check_named_project_model(port, token, gui_binary, cbpf_source,
+                                                  original, before, app_env, root, catalog=True)
+                        return
                     if wasm_cad:
                         if binary is not None or gui_binary is not None:
                             raise ValueError("WASM engine test must not use a Remote executable")
@@ -764,9 +989,18 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                     check_model(port, token, binary, token_file, cbpf_source, original, before,
                                 original_geometry, app_env, root)
                     observed["model_check_completed"] = True
+                    check_project_model(port, token, binary, token_file, cbpf_source, app_env, root)
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
+                    with tempfile.TemporaryDirectory(prefix="cbpf-catalog-flange-", dir=root) as directory:
+                        project = Path(directory)
+                        fixture = Path(__file__).resolve().parents[2] / "fixtures" / "bolted_flange.py"
+                        (project / "model.py").write_bytes(fixture.read_bytes())
+                        descriptor = project / "proj.yml"
+                        descriptor.write_text("schema: 1\nentry: model.py\nimport_paths: []\n", encoding="utf-8")
+                        check_representative_models(port, token, binary, token_file, cbpf_source,
+                                                    original, before, app_env, root, project_flange=descriptor)
                     if gui_binary is not None:
                         check_mcp_connection(port, token, gui_binary, app_env, root)
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
@@ -774,6 +1008,9 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         observed["gui_model_check_completed"] = True
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root, parameter_model=True)
+                        check_project_parameter_model(port, token, gui_binary, token_file, cbpf_source,
+                                                      original, before, app_env, root)
+                        check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                 finally:
@@ -799,7 +1036,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
             (EVIDENCE / "control-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(observed), flush=True)
         except Exception:
-            retain_desktop_failure(root / "desktop.log")
+            retain_desktop_failure(root / "desktop.log", catalog=catalog)
             raise
 
 
@@ -867,7 +1104,7 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
-        fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
+        run_desktop_sessions(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad, hosted=False)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
     started = time.monotonic()
@@ -895,17 +1132,30 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         if os.name != "nt":
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
-        if os.name == "nt":
-            fixture(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
+        run_desktop_sessions(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad, hosted=True)
+
+
+def run_desktop_sessions(desktop: Path, binary: Path | None, cbpf_source: Path,
+                         gui_binary: Path | None, *, wasm_cad: bool, hosted: bool) -> None:
+    # Each call owns a fresh desktop process, control port and temporary profile.
+    # Reuse the installed package and exact Remote binary for the catalog check.
+    modes = ["wasm" if wasm_cad else ""]
+    if not wasm_cad and gui_binary is not None:
+        modes.append("catalog")
+    for mode in modes:
+        if not hosted or os.name == "nt":
+            fixture(desktop, binary, cbpf_source, gui_binary,
+                    wasm_cad=mode == "wasm", catalog=mode == "catalog")
         else:
-            measured("SolidCraft desktop fixture",
+            measured("HUB75 desktop fixture" if mode == "catalog" else "SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary) if binary is not None else "", str(cbpf_source),
-                      str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      str(gui_binary) if gui_binary is not None else "", mode],
+                     timeout=480 if mode == "catalog" else 300 if mode == "wasm" else 240)
 
 
 if __name__ == "__main__":
     fixture(Path(sys.argv[1]), Path(sys.argv[2]) if sys.argv[2] else None, Path(sys.argv[3]),
             Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
-            wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm")
+            wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm",
+            catalog=len(sys.argv) > 5 and sys.argv[5] == "catalog")

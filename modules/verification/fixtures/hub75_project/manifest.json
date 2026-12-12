@@ -1,0 +1,17 @@
+{
+  "catalog_revision": "14284b573cf9a4ce51a5efc4de27da65e9d2ea36",
+  "catalog_repository": "brainboxemb/2026-011-04.cad.cbpf.catalog",
+  "source_directory": "models/components/hub75_frame_coupler",
+  "blobs": {
+    "cbpf/center/variants/plain.py": "04beed96269ae4cad1e5bbeb844606bbb6fca9d3",
+    "cbpf/edge/model.py": "9839030b0b7decb1b9d81137924e510c7a87d3e8",
+    "cbpf/hub75_center_coupler.py": "174631fa7b2d80e349abae12bd06ecbd8e594871",
+    "cbpf/hub75_edge_coupler.py": "62f13558bb13f3fc87d9ef60210a818cfe02de8c",
+    "cbpf/hub75_coupler_appearance.py": "47bc2da14f5af601f42c99c1f1da7d207ae62f43",
+    "cbpf/hub75_coupler_dimensions.py": "1dbe40486ab29a2b6fe531a227c1569474da76ea",
+    "cbpf/hub75_coupler_mounting_features.py": "09c450dc99656ca962d123a9b49b0b25a781808a",
+    "cbpf/hub75_coupler_reference_features.py": "9aa33560c65dac2d71623b9e08198c85b3dc75e9",
+    "verify/center/variants/plain.expected.yml": "197c6daed6dd24ec3d3e6f794e0d268988ba51b1",
+    "verify/edge/model.expected.yml": "88b77dd887fc3c9e203a17ffc7b094ce55dca480"
+  }
+}
