@@ -59,7 +59,25 @@ impl ModelSource {
 }
 
 
+/// Exact project identity retained by the ordinary workbench; not execution authority.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ProjectBinding {
+    root: String,
+    directory: String,
+    descriptor: String,
+    entry: String,
+}
+
 impl ModelInput {
+    pub(crate) fn project_binding(&self) -> Option<ProjectBinding> {
+        match &self.source {
+            ModelSource::Project { imports, .. } => Some(ProjectBinding {
+                root: imports.root.clone(), directory: imports.directory.clone(),
+                descriptor: imports.descriptor.clone(), entry: imports.entry.clone(),
+            }),
+            _ => None,
+        }
+    }
     pub fn bind_project_fingerprint(&mut self, previous: Option<&str>) -> Result<(), String> {
         match (&mut self.source, previous) {
             (ModelSource::Project { imports, .. }, Some(fingerprint)) => {
@@ -85,7 +103,7 @@ mod tests {
         let mut input = ModelInput { source: ModelSource::Project {
             filename:"model.py".into(), text:"model = None".into(),
             imports:ProjectImports { root:"root".into(), directory:"root".into(),
-                patterns:vec![], buffers:Default::default(), restricted:vec![], expected_fingerprint:None }
+                patterns:vec![], descriptor:"schema: 1".into(), entry:"model.py".into(), buffers:Default::default(), restricted:vec![], expected_fingerprint:None }
         }};
         assert!(input.bind_project_fingerprint(None).is_err());
         input.bind_project_fingerprint(Some("previous")).unwrap();

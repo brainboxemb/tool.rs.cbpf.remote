@@ -4,6 +4,7 @@ mod document;
 mod input;
 mod operations;
 pub use input::{ModelInput, ModelSource, ProjectImports, read_source_file, validate_source};
+pub(crate) use input::ProjectBinding;
 #[cfg(test)]
 mod tests;
 
@@ -45,11 +46,10 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
                 edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
-    let original = edit.map(|edit| -> Result<_, String> {
-        let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
-        edit.verify_before(&observed)?;
-        Ok((edit, observed))
-    }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
+    // The first validated callback follows project snapshot verification.
+    // Do not touch the previous CAD document for an invalid source/helper snapshot.
+    let mut original = None;
+    let mut edit = edit;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
     let (filename, source, imports) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
@@ -67,6 +67,12 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
             validate_callback(name, params)?;
             let callback_deadline = deadline.min(Instant::now() + left);
             if target.is_none() {
+                if let Some(edit) = edit.take() {
+                    let observed = read_parameters(client, &edit.document_id, deadline, stop)
+                        .map_err(|error| format!("Parameter Apply: {error}"))?;
+                    edit.verify_before(&observed).map_err(|error| format!("Parameter Apply: {error}"))?;
+                    original = Some((edit, observed));
+                }
                 creation_attempted = true;
                 target = Some(NewDocument::create(client, callback_deadline, stop)?);
             }

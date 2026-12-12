@@ -26,11 +26,17 @@ impl ProjectPane {
         self.project.as_ref().map(|p|p.settings.targets.as_slice()).unwrap_or_default()
     }
     pub(super) fn selected_target(&self)->usize{self.selected_target}
-    pub(super) fn target_path(&self,index:usize)->Result<PathBuf,String>{
+    pub(super) fn verify_loaded(&self,current:&Project)->Result<(),String>{
         if self.busy()||self.dirty(){return Err("Save or revert project settings first".into());}
+        let loaded=self.project.as_ref().ok_or("Open the named project before Run")?;
+        if loaded.path!=current.path{return Err("Open the named project before Run".into());}
+        if current.source!=loaded.source{return Err("Project descriptor changed on disk; reopen it before selecting a target".into());}
+        Ok(())
+    }
+    pub(super) fn target_path(&self,index:usize)->Result<PathBuf,String>{
         let loaded=self.project.as_ref().ok_or("No project open")?;
         let current=Project::load(&loaded.path)?;
-        if current.source!=loaded.source{return Err("Project descriptor changed on disk; reopen it before selecting a target".into());}
+        self.verify_loaded(&current)?;
         current.target_entry(index)
     }
     pub(super) fn commit_target(&mut self,index:usize){self.selected_target=index;}

@@ -109,7 +109,8 @@ fn model_args() -> Result<(connection::Config, model_run::ModelInput), Box<dyn s
         if path.file_name().and_then(|name| name.to_str()) == Some(project::FILE_NAME) {
             let project = project::Project::load(path)?;
             let entry = project.entry()?;
-            let imports = project.execution_imports(None)?;
+            if project.settings.schema==2{return Err("Open the named project and select a target in the workbench".into());}
+            let imports = project.execution_imports(None,0)?;
             let text = model_run::read_source_file(&entry)?;
             let filename = entry.to_str().ok_or("Project entry path must be UTF-8")?.to_owned();
             input.source = model_run::ModelSource::Project { filename, text, imports };

@@ -549,10 +549,10 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
              "recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified","source_files_unchanged"))
          and project.get("source_tabs")==3 and project.get("dirty_tabs")==2,
          "project-check.json", "gui")
-    case("UI-020", "Schema 2 named project default and explicit target selection render in the workbench, retain unsaved entry/helper tabs and leave source files and descriptor untouched. Execution is explicitly refused pending project admission integration.",
+    case("UI-020", "Schema 2 named project default and explicit target selection render in the workbench, retain unsaved entry/helper tabs and leave source files and descriptor untouched. Exact selected entry capture and helper focus are verified without CAD traffic.",
          project, project.get("named_source_tabs")==6 and project.get("named_dirty_tabs")==4
          and all(project.get(key) is True for key in ("named_targets_verified","named_target_dropdown_rendered",
-             "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged")),
+             "named_dirty_tabs_preserved","named_target_capture_verified","named_no_cad","named_files_unchanged")),
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []

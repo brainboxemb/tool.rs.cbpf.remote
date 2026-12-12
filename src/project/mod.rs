@@ -165,16 +165,20 @@ impl Project {
     }
 
     /// Capture the configured local workspace, not a file or execution grant.
-    pub fn execution_imports(&self, explorer_root: Option<&Path>) -> Result<crate::model_run::ProjectImports, String> {
+    pub fn execution_imports(&self, explorer_root: Option<&Path>, index: usize) -> Result<crate::model_run::ProjectImports, String> {
         let directory = self.path.parent().ok_or("Project has no parent folder")?;
         let root = explorer_root.filter(|root| directory.starts_with(root)).unwrap_or(directory);
         if root.canonicalize().map_err(|error| error.to_string())? != root || !root.is_dir() {
             return Err("Invalid project workspace root".into());
         }
+        self.target_entry(index)?;
+        let entry = if self.settings.schema == 1 { &self.settings.entry }
+            else { &self.settings.targets[index].entry };
         Ok(crate::model_run::ProjectImports {
             root: root.to_str().ok_or("Project workspace path must be UTF-8")?.to_owned(),
             directory: directory.to_str().ok_or("Project directory must be UTF-8")?.to_owned(),
             patterns: self.settings.import_paths.clone(),
+            descriptor: self.source.clone(), entry: entry.clone(),
             buffers: Default::default(), restricted: Vec::new(), expected_fingerprint: None,
         })
     }

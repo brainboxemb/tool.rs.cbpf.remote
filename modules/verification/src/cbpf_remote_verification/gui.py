@@ -188,7 +188,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Open Recent did not persist the cleared list")
         if (project["named_source_tabs"] != 6 or project["named_dirty_tabs"] != 4
                 or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
-                    "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad"))):
+                    "named_dirty_tabs_preserved","named_target_capture_verified","named_no_cad"))):
             raise ValueError("Named project target GUI acceptance failed")
         if any((named / name).read_bytes() != content for name, content in named_files.items()):
             raise ValueError("Named project source or descriptor changed")

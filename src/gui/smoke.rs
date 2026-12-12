@@ -413,8 +413,15 @@ impl Smoke {
                                 return Err("Named project helper did not open".into());
                             }
                             view.editor.set_text("# unsaved named helper".into());
-                            if !view.project_run_ready().is_err_and(|e|e.contains("Named project target")){
-                                return Err("Unsupported named target Run was not refused".into());
+                            if !view.project_run_ready().is_err_and(|e|e.contains("project entry script")){
+                                return Err("Direct capture of helper was not refused".into());
+                            }
+                            view.focus_named_target()?;
+                            let (input,source)=view.capture_model_run()?;
+                            let ModelSource::Project { imports, .. }=input.source else{return Err("Named project input missing".into());};
+                            if imports.entry!="center.py" || source.text()!="# unsaved center"
+                                || imports.descriptor!=std::fs::read_to_string(named.join("proj.yml")).map_err(|e|e.to_string())?{
+                                return Err("Named target capture differs".into());
                             }
                             view.select_project_target(1)?;
                             self.phase=12;
@@ -423,6 +430,9 @@ impl Smoke {
                             if view.editor.identity()!=Some(root.join("named/edge.py").as_path()){
                                 return Err("Named target did not open expected editor".into());
                             }
+                            let (input,_)=view.capture_model_run()?;
+                            let ModelSource::Project { imports, .. }=input.source else{return Err("Named Edge input missing".into());};
+                            if imports.entry!="edge.py"{return Err("Wrong named Edge capture".into());}
                             view.select_project_target(0)?;
                             self.phase=13;
                         }
@@ -443,7 +453,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
-                                "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
+                                "named_dirty_tabs_preserved":true,"named_target_capture_verified":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));
                             self.completed.set(true);

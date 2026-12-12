@@ -39,7 +39,7 @@ def load_project(forge, config):
         digest.update(len(data).to_bytes(8, "big"))
         digest.update(data)
 
-    feed(json.dumps([str(root), str(directory), patterns], ensure_ascii=True).encode("utf-8"))
+    feed(json.dumps([str(root), str(directory), patterns, config["descriptor"], config["entry"]], ensure_ascii=True).encode("utf-8"))
     count = total = 0
     with TemporaryDirectory(prefix="cbpf-remote-imports-") as temporary:
         staged = []

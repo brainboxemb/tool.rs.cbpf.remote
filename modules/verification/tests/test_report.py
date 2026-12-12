@@ -202,7 +202,7 @@ class ReportTests(unittest.TestCase):
             write("reviewed-model-check.json", reviewed)
             project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_input_verified":True,"non_entry_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
                        **dict.fromkeys(("recent_order_verified","recent_reopen_verified","recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified"),True)}
-            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_capture_verified","named_no_cad","named_files_unchanged"),True))
             write("project-check.json", project)
             mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
                 "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",

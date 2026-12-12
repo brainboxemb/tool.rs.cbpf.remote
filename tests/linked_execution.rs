@@ -196,6 +196,7 @@ fn linked_project_imports_use_cbpf_and_refuse_changed_snapshot() {
     let mut imports = ProjectImports {
         root: as_text(&root), directory: as_text(&directory),
         patterns: vec!["../../components/**/cbpf".into()],
+        descriptor: "schema: 1\nentry: model.py\n".into(), entry: "model.py".into(),
         buffers: [(as_text(&helper), source.clone())].into_iter().collect(),
         restricted: vec![], expected_fingerprint: None,
     };
@@ -211,6 +212,16 @@ fn linked_project_imports_use_cbpf_and_refuse_changed_snapshot() {
     let digest = result.value["project_import_fingerprint"].as_str().unwrap();
     assert_eq!(digest.len(), 64);
     imports.expected_fingerprint = Some(digest.into());
+    imports.entry="another.py".into();
+    let error=run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |_,_,_| panic!("changed target reached CAD")).unwrap_err();
+    assert!(error.diagnostic.contains("Project imports changed since Run"));
+    imports.entry="model.py".into();
+    imports.descriptor.push_str("# changed descriptor");
+    let error=run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
+        Some(&imports), BUDGET, |_,_,_| panic!("changed descriptor reached CAD")).unwrap_err();
+    assert!(error.diagnostic.contains("Project imports changed since Run"));
+    imports.descriptor="schema: 1\nentry: model.py\n".into();
     imports.buffers.insert(as_text(&helper), format!("# changed\n{source}"));
     let error = run_linked_model_with_imports(app(), &as_text(&entry), entry_source,
         Some(&imports), BUDGET, |_,_,_| panic!("changed import reached CAD")).unwrap_err();

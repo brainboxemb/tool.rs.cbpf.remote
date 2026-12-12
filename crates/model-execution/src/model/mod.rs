@@ -17,6 +17,8 @@ pub struct ProjectImports {
     pub root: String,
     pub directory: String,
     pub patterns: Vec<String>,
+    pub descriptor: String,
+    pub entry: String,
     pub buffers: BTreeMap<String, String>,
     pub restricted: Vec<String>,
     pub expected_fingerprint: Option<String>,
@@ -24,7 +26,7 @@ pub struct ProjectImports {
 
 impl ProjectImports {
     fn json(&self) -> Value {
-        json!({"root":self.root,"directory":self.directory,"patterns":self.patterns,
+        json!({"root":self.root,"directory":self.directory,"patterns":self.patterns,"descriptor":self.descriptor,"entry":self.entry,
                "buffers":self.buffers,"restricted":self.restricted,
                "expected_fingerprint":self.expected_fingerprint})
     }
