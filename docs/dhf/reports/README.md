@@ -214,6 +214,10 @@ Write a report after every work session. A report records results, not intended 
 | [I084-04](I084-04.md) | Measured Windows action deadline; bounded experiment and independent engine work |
 | [I030s-01](I030s-01.md) | S139 document-owned CAD verification passed both platforms; merged; DEV pending |
 
+| [I084-05](I084-05.md) | Catalog both platforms passed; cancellation and image merged; independent follow-up |
+| [I059b-01](I059b-01.md) | Guest cancellation and actual partial-stage checks merged, permanent DEV passed |
+| [I085-01](I085-01.md) | Prepared image refreshed, focused and permanent Linux passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

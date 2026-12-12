@@ -91,6 +91,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I040 | [Shared hosted Linux package setup](0040-linux-gui-setup.md) |
 
+| I042 | [Retained result request bound](0042-result-request-bound.md) |
+
 | I043 | [Mandatory sandbox and document interface](0043-sandbox-document-interface.md) |
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
@@ -169,6 +171,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I081 | [Open Recent](0081-open-recent.md) |
 
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
+
+| I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
 ## Evidence
 
