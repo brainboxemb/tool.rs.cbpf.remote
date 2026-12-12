@@ -1164,3 +1164,74 @@ mod close_tests {
         assert_eq!(view.editor.tab_count(), 1);
     }
 }
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+    use super::super::recent::{Recent,Kind,Item};
+    fn settle(view:&mut View,ctx:&egui::Context){
+        let start=std::time::Instant::now();
+        while view.explorer.busy()||view.project.busy(){
+            view.poll_workspace(ctx);
+            assert!(start.elapsed()<std::time::Duration::from_secs(5),"Workspace operation did not complete");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn recent_reopens_ordinary_items_without_losing_dirty_work(){
+        let dir=tempfile::tempdir().unwrap();
+        let root=dir.path().canonicalize().unwrap();
+        let first=root.join("first");
+        let second=root.join("second");
+        for folder in [&first,&second]{
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("model.py"),"# saved").unwrap();
+            std::fs::write(folder.join("proj.yml"),"schema: 1\nentry: model.py\n").unwrap();
+        }
+        let history=root.join("recent.json");
+        let ctx=egui::Context::default();
+        let mut view=View::default();
+        view.recent=Recent::at(history.clone()).0;
+        view.workspace_path(WorkspaceDialog::Folder,first.clone(),&ctx);
+        settle(&mut view,&ctx);
+        view.workspace_path(WorkspaceDialog::Project,first.join("proj.yml"),&ctx);
+        settle(&mut view,&ctx);
+        let source=first.join("model.py");
+        assert_eq!(view.editor.identity(),Some(source.as_path()));
+        view.editor.set_text("# unsaved first model".into());
+        view.workspace_path(WorkspaceDialog::Project,second.join("proj.yml"),&ctx);
+        settle(&mut view,&ctx);
+        assert!(view.editor.contains_dirty_source("# unsaved first model"));
+        assert_eq!(view.recent.workspace()[0].path,second.join("proj.yml"));
+        let item=Item{kind:Kind::File,path:source.clone()};
+        view.recent_open(item.clone(),&ctx);
+        assert_eq!(view.editor.text(),"# unsaved first model");
+        assert_eq!(view.recent.files()[0],item);
+        view.recent_open(Item{kind:Kind::Folder,path:first.clone()},&ctx);
+        settle(&mut view,&ctx);
+        assert_eq!(view.explorer.root(),Some(first.as_path()));
+        assert_eq!(view.recent.workspace()[0].kind,Kind::Folder);
+        view.recent_open(Item{kind:Kind::Project,path:first.join("proj.yml")},&ctx);
+        settle(&mut view,&ctx);
+        assert_eq!(view.editor.text(),"# unsaved first model");
+        assert_eq!(view.recent.workspace()[0].kind,Kind::Project);
+        view.project.set_folder(None,&first).unwrap();
+        assert!(view.project.dirty());
+        let before=view.recent.workspace().to_vec();
+        view.recent_open(Item{kind:Kind::Project,path:second.join("proj.yml")},&ctx);
+        settle(&mut view,&ctx);
+        assert!(view.project.dirty());
+        assert_eq!(view.project.path(),Some(first.join("proj.yml").as_path()));
+        assert_eq!(view.recent.workspace(),before);
+        let files=view.recent.files().to_vec();
+        view.recent_open(Item{kind:Kind::File,path:root.join("missing.py")},&ctx);
+        assert!(!view.editor.notice.is_empty());
+        assert_eq!(view.recent.files(),files);
+        assert_eq!(std::fs::read_to_string(source).unwrap(),"# saved");
+        let (reopened,warning)=Recent::at(history);
+        assert!(warning.is_none());
+        assert_eq!(reopened.files(),view.recent.files());
+        assert_eq!(reopened.workspace(),view.recent.workspace());
+    }
+}
