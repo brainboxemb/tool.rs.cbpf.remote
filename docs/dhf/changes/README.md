@@ -64,6 +64,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I030 | [Model execution: primitive box Boolean operations (superseded)](0030-box-booleans.md) |
 | I030r | [Generic CBPF model execution](0030r-generic-execution.md) |
+| I030s | [Document-owned configuration, sheet and material commands](0030s-document-local-scope.md) |
 | I031 | [Parameter workbench](0031-parameters.md) |
 
 | I031a | [Direct editor tab close](0031a-tab-close.md) |
@@ -90,15 +91,22 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I040 | [Shared hosted Linux package setup](0040-linux-gui-setup.md) |
 
+| I042 | [Retained result request bound](0042-result-request-bound.md) |
+
 | I043 | [Mandatory sandbox and document interface](0043-sandbox-document-interface.md) |
 
 | I044 | [Shared document revisions](0044-document-revisions.md) |
 
 | I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
 
+| I045d | [Validate with the execution guest](0045d-execution-guest-validation.md) |
+| I045e | [Preserve bounded model output](0045e-guest-output.md) |
+| I045f | [Embed the execution guest](0045f-embed-execution-guest.md) |
+
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
+| I050 | [Toolbar presentation](0050-toolbar-presentation.md) |
 
 | I051 | [ForgeScript Assistant context](0051-assistant-model-context.md) |
 
@@ -129,6 +137,10 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I058 | [Actual multi-command WASM CAD verification](0058-multi-command-wasm-cad.md) |
 
+| I059 | [Correlated cancellation](0059-request-cancellation.md) |
+
+| I059b | [Interrupt cancelled WASM evaluation](0059b-wasm-cancellation.md) |
+
 | I065 | [Assistant owner bridge](0065-assistant-owner-bridge.md) |
 
 | I066 | [Shared workbench commands](0066-workbench-commands.md) |
@@ -144,8 +156,6 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I070 | [Catalog Bolted Flange Run and parameter read](0070-catalog-bolted-flange.md) |
 
 | I069 | [Local Remote MCP adapter](0069-local-mcp.md) |
-
-| I073 | [Project imports in the ordinary Remote](0073-project-imports.md) |
 
 | I074 | [Verify SolidCraft 0.61 desktop](0074-solidcraft-061.md) |
 
@@ -163,9 +173,19 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I081 | [Open Recent](0081-open-recent.md) |
 
-| I082 | [Project target Run and Apply](0082-target-run.md) |
-
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
+
+| I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
+
+| I087 | [Explicit model callback scope](0087-model-callback-scope.md) |
+
+| I088 | [Isolated model filename](0088-isolated-model-filename.md) |
+
+| I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
+
+| I073 | [Project imports](0073-project-imports.md) |
+
+| I082 | [Named target Run and Apply](0082-target-run.md) |
 
 | I084 | [HUB75 project workflow](0084-hub75-project-workflow.md) |
 
