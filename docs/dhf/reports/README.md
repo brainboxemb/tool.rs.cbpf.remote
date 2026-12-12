@@ -203,6 +203,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I075-02](I075-02.md) | MCP, Run again and retained observations; retrospective evidence and integration |
 
+| [I080-01](I080-01.md) | Open Recent merged; named targets and combined checks; execution gate remains open |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
