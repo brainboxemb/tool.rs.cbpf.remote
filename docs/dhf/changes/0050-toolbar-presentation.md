@@ -22,3 +22,7 @@ Review of egui 0.37 TextEditState confirms undoer() clones the complete history.
 ## Current reconciliation
 
 Preserve the current shared WorkbenchCommand dispatcher, named project target selector, Open Recent menu, parameter draft and local MCP guards. Do not copy older action handlers or reopen the Assistant execution path. Reuse the earlier presentation-only candidate #150; inspect the actual current screenshots before integration. No change to source admission, model execution or command permissions.
+
+## Visual review correction
+
+The first Linux screenshots (run 48974905916, artifact 16616709023) show the disconnected toolbar as intended, but the selected Output tab loses its visible selected surface when the inactive frame is disabled on all tabs. Retain the normal selected label for the selected tab and use the flat button only for unselected tabs. Copy and Clear use the same neutral presentation. Keep the existing selected state and click handling; inspect both themes again.
