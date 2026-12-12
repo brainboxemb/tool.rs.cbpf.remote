@@ -220,6 +220,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I045e-01](I045e-01.md) | Shared guest validation/output, toolbar, compiled module reuse and scoped callback follow-up |
 
+| [I088-01](I088-01.md) | Scoped callbacks and embedded guest merged; exact filename, CAD stage and shared owner tested; isolated product design |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
