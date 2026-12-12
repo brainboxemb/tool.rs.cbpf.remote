@@ -222,6 +222,10 @@ Write a report after every work session. A report records results, not intended 
 
 | [I088-01](I088-01.md) | Scoped callbacks and embedded guest merged; exact filename, CAD stage and shared owner tested; isolated product design |
 
+| [I100-01](I100-01.md) | Retrospective: initial analysis and premature stop |
+| [I100-02](I100-02.md) | Retrospective: incorrect write-tool conclusion |
+| [I100-03](I100-03.md) | Retrospective: initial code, stopped before tests |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
