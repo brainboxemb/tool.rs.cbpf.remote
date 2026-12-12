@@ -11,3 +11,5 @@ Owner tests cover clean open, dirty Cancel, Discard, Save, failed external-chang
 
 ## Combined verification
 Reconcile I103's target form without replacing I102's pending action owner. Exercise the real GUI window with a dirty descriptor, capture the decision, then Cancel, Discard and Save through the same owner. Keep the existing source and descriptor byte checks and the no-CAD checks. Update the user guide and plan.
+
+Visual check of the actual Linux capture exposed a partially transparent, top-left floating Window. Replace it with egui's centered input-blocking Modal, no fade-in, and use the same user-facing path formatting as the Project pane. Preserve exact original descriptor bytes in the discard smoke check, independent of CRLF/LF. No test threshold changes.

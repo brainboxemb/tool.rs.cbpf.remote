@@ -269,7 +269,7 @@ fn remove_target(form: &mut Settings, index: usize, saved_schema: u32) {
     }
 }
 
-fn display_path(path: &Path) -> String {
+pub(super) fn display_path(path: &Path) -> String {
     let path = path.to_string_lossy();
     if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")

@@ -3,7 +3,7 @@
 use super::editor::{Editor, RunSource};
 use super::commands::WorkbenchCommand;
 use serde_json::{Value,json};
-use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
+use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::{ProjectPane, display_path}, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
 use eframe::egui;
@@ -65,10 +65,10 @@ enum ProjectAction {
 impl ProjectAction {
     fn destination(&self) -> String {
         match self {
-            Self::Open(path) => format!("Open project: {}", path.display()),
-            Self::Create(path) => format!("Create project for: {}", path.display()),
-            Self::Associate { descriptor, .. } => format!("Associate project: {}", descriptor.display()),
-            Self::Target(path) => format!("Select target: {}", path.display()),
+            Self::Open(path) => format!("Open project: {}", display_path(path)),
+            Self::Create(path) => format!("Create project for: {}", display_path(path)),
+            Self::Associate { descriptor, .. } => format!("Associate project: {}", display_path(descriptor)),
+            Self::Target(path) => format!("Select target: {}", display_path(path)),
         }
     }
 }
@@ -757,12 +757,18 @@ impl View {
         let Some(action) = &self.project_switch else { return; };
         let destination = action.destination();
         let mut decision = None;
-        egui::Window::new("Save project settings?")
-            .id(egui::Id::new("project-switch-decision"))
-            .collapsible(false).resizable(false).show(ctx, |ui| {
+        let id = egui::Id::new("project-switch-decision");
+        egui::Modal::new(id)
+            .area(egui::Modal::default_area(id).fade_in(false))
+            .show(ctx, |ui| {
+                ui.set_max_width(480.0);
+                ui.heading("Save project settings?");
                 ui.label("The current project has unsaved settings.");
-                if let Some(path) = self.project.path() { ui.label(path.display().to_string()); }
-                ui.label(&destination);
+                if let Some(path) = self.project.path() {
+                    ui.add(egui::Label::new(display_path(path)).wrap());
+                }
+                ui.separator();
+                ui.add(egui::Label::new(&destination).wrap());
                 if !self.project_switch_error.is_empty() {
                     ui.colored_label(ui.visuals().error_fg_color, &self.project_switch_error);
                 }
