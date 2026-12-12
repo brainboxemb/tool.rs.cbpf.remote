@@ -143,9 +143,38 @@ EmbeddedConnector.call = duplicate
     let recovered=recovery.result.unwrap();
     assert_eq!(result.value,recovered.value);
 
+    // Cancellation is an independent host decision, not a Python exception
+    // or permission to undo the callback's effects.
+    use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+    let mut execution=Execution::new(&guest).unwrap();
+    let pre=execution.run_cancellable(&source,Arc::new(AtomicBool::new(true)),
+        |_,_,_|panic!("Pre-cancelled source reached CAD"));
+    assert_eq!((pre.attempts,pre.accepted),(0,0));
+    assert_eq!(pre.result.unwrap_err().resource,Some("Cancelled"));
+    let flag=Arc::new(AtomicBool::new(false));
+    let signal=flag.clone();
+    let reply=response.clone();
+    let mut calls=0;
+    let cancelled=execution.run_cancellable(&duplicate,flag,move|_,_,_|{
+        calls+=1;
+        if calls==2 {signal.store(true,Ordering::Release);}
+        Ok(reply.clone())
+    });
+    // The guest catches the second refusal and attempts to return the first
+    // valid response. Cancellation still invalidates the whole evaluation.
+    assert_eq!((cancelled.attempts,cancelled.accepted),(2,1));
+    assert_eq!(cancelled.denial.as_deref(),Some("Model evaluation cancelled"));
+    assert_eq!(cancelled.result.unwrap_err().resource,Some("Cancelled"));
+    let reply=response.clone();
+    let recovered_run=execution.run_cancellable(&source,Arc::new(AtomicBool::new(false)),
+        move|_,_,_|Ok(reply.clone()));
+    assert_eq!((recovered_run.attempts,recovered_run.accepted),(1,1));
+    assert_eq!(recovered_run.result.unwrap().value,result.value);
+
     let generic=generic_models(&root,&guest);
     let evidence=json!({
         "generic_models":generic,
+        "pre_cancelled_no_callback":true,"callback_cancelled":true,"cancel_recovery":true,
         "guest_bytes":guest.len(),"imports":["remote.command"],"synthetic":true,
         "request":first.observed,"response":response,"result":result.value,
         "first_ms":result.elapsed.as_secs_f64()*1000.0,
