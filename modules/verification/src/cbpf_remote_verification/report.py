@@ -78,6 +78,8 @@ def observed_summary(identifier, observed):
 def requirement(identifier):
     if identifier == "MCP-001":
         return "I075"
+    if identifier == "MCP-002":
+        return "I079"
     if identifier in ("SEC-001", "SEC-002"):
         return "I043 / I051"
     if identifier in ("UI-006", "UI-007"):
@@ -86,6 +88,8 @@ def requirement(identifier):
         return "I032"
     if identifier == "UI-020":
         return "I080"
+    if identifier == "UI-019":
+        return "I081"
     if identifier == "UI-018":
         return "I078"
     if identifier == "UI-017":
@@ -366,6 +370,29 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and geometry_matches(parameter_gui,56980,[-37,-38.5,-5],[37,38.5,5],.001,.001,calls=6)
          and all(parameter_gui.get(k) is True for k in ("previous_documents_preserved","source_file_unchanged","background_source_preserved")),
          "gui-parameter-check.json", "control")
+    observations = parameter_gui.get("mcp_observations", [])
+    def mcp_model_matches(observation, doc, action):
+        result = observation.get("run_result", {})
+        trace = observation.get("communication", {})
+        exchanges = trace.get("exchanges", [])
+        rows = parameter_gui.get("communication", [])
+        return (all(observation.get(k) is True for k in ("ungranted_refused","no_cad_traffic",
+                    "source_unchanged","workbench_observation_verified","listener_disabled"))
+                and bool(doc.get("parameter_observation"))
+                and observation.get("parameters") == doc.get("parameter_observation")
+                and bool(doc.get("document_id")) and result.get("document_id") == doc.get("document_id")
+                and bool(doc.get("independent_measurement"))
+                and result.get("measurement") == doc.get("independent_measurement")
+                and result.get("parameters_available") is True and result.get("native_calls") == 6
+                and trace.get("omitted") == 0 and bool(exchanges) and exchanges == rows[:len(exchanges)]
+                and exchanges[-1].get("action") == action)
+    case("MCP-002", "Read the actual second Apply and next Run through local MCP; exact independent parameters and geometry; no extra CAD traffic or new execution authority; revoke both listeners.",
+         parameter_gui, parameter_gui.get("mcp_observations_verified") is True
+         and len(observations) == 2 and len(parameter_docs) == 3
+         and mcp_model_matches(observations[0],parameter_docs[-1],"Apply")
+         and mcp_model_matches(observations[1],rerun,"Run")
+         and observations[1]["communication"]["exchanges"] == parameter_gui.get("communication"),
+         "gui-parameter-check.json", "control")
     smoke_path = root / "gui-out.txt"
     smoke = smoke_path.read_text(encoding="utf-8").strip() if smoke_path.is_file() else ""
     smoke_error = root / "gui-error.txt"
@@ -475,6 +502,11 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
          all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
+         "project-check.json", "gui")
+    case("UI-019", "Open Recent tracks successful ordinary file, folder and project opens, reopens without losing dirty source, reloads and clears its isolated history, with no CAD traffic.",
+         project, all(project.get(key) is True for key in ("recent_order_verified","recent_reopen_verified",
+             "recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified","source_files_unchanged"))
+         and project.get("source_tabs")==3 and project.get("dirty_tabs")==2,
          "project-check.json", "gui")
     case("UI-020", "Schema 2 named project default and explicit target selection render in the workbench, retain unsaved entry/helper tabs and leave source files and descriptor untouched. Execution is explicitly refused pending project admission integration.",
          project, project.get("named_source_tabs")==6 and project.get("named_dirty_tabs")==4

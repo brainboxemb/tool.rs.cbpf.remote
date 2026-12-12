@@ -13,6 +13,7 @@ mod reference;
 mod editor;
 mod explorer;
 mod project;
+mod recent;
 mod parameters;
 mod theme;
 mod smoke;
@@ -35,6 +36,7 @@ pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Err
     let completed = Rc::new(Cell::new(false));
     let mut smoke = smoke::Smoke::prepare(mode, &mut view, Rc::clone(&completed))?;
     let checking = smoke.is_some();
+    if !checking { view.load_recent(); }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 720.0]),

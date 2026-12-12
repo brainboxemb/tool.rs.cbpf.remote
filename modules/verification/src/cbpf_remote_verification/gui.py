@@ -181,13 +181,18 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         settings = yaml.safe_load((root / "proj.yml").read_text(encoding="utf-8"))
         if settings != {"schema":1,"entry":"model.py","import_paths":["helpers"]}:
             raise ValueError("Unexpected saved project descriptor")
+        if not all(project[key] is True for key in ("recent_order_verified","recent_reopen_verified",
+                "recent_reload_verified","recent_clear_verified","recent_no_cad")):
+            raise ValueError("Open Recent GUI acceptance failed")
+        if json.loads((root / "recent-smoke.json").read_text(encoding="utf-8")) != {"workspace":[],"files":[]}:
+            raise ValueError("Open Recent did not persist the cleared list")
         if (project["named_source_tabs"] != 6 or project["named_dirty_tabs"] != 4
                 or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
                     "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad"))):
             raise ValueError("Named project target GUI acceptance failed")
         if any((named / name).read_bytes() != content for name, content in named_files.items()):
             raise ValueError("Named project source or descriptor changed")
-        project.update(source_files_unchanged=True, settings=settings, named_files_unchanged=True)
+        project.update(source_files_unchanged=True, settings=settings, recent_disk_clear_verified=True, named_files_unchanged=True)
         (EVIDENCE / "project-check.json").write_text(json.dumps(project, indent=2)+"\n", encoding="utf-8")
 
     # Actual delivered executable refuses even a valid external peer profile.

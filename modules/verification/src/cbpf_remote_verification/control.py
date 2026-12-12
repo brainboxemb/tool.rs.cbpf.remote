@@ -505,6 +505,21 @@ def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
             else:
                 assert doc["applied_parameters"] is None
             doc["independent_measurement"] = independent
+        mcp_observations = observed["mcp_observations"]
+        assert len(mcp_observations) == 2
+        for observation, doc, action in zip(mcp_observations, (documents[-1],rerun), ("Apply","Run"), strict=True):
+            assert all(observation[key] is True for key in ("ungranted_refused","no_cad_traffic",
+                "source_unchanged","workbench_observation_verified","listener_disabled"))
+            assert observation["parameters"] == doc["parameter_observation"]
+            result = observation["run_result"]
+            assert result["document_id"] == doc["document_id"] and result["measurement"] == doc["independent_measurement"]
+            assert result["parameters_available"] is True and result["native_calls"] == 6 and result["duration_ms"] >= 0
+            trace = observation["communication"]
+            exchanges = trace["exchanges"]
+            assert trace["omitted"] == 0 and exchanges and exchanges == rows[:len(exchanges)]
+            assert exchanges[-1]["action"] == action
+        assert mcp_observations[-1]["communication"]["exchanges"] == rows
+        observed["mcp_observations_verified"] = True
         observed["parameter_apply_verified"] = True
         observed["rerun_verified"] = True
     assert {row["document_id"] for row in after["documents"]} == original_ids | new_ids

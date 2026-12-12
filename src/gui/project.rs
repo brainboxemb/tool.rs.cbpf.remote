@@ -28,7 +28,10 @@ impl ProjectPane {
     pub(super) fn selected_target(&self)->usize{self.selected_target}
     pub(super) fn target_path(&self,index:usize)->Result<PathBuf,String>{
         if self.busy()||self.dirty(){return Err("Save or revert project settings first".into());}
-        self.project.as_ref().ok_or("No project open")?.target_entry(index)
+        let loaded=self.project.as_ref().ok_or("No project open")?;
+        let current=Project::load(&loaded.path)?;
+        if current.source!=loaded.source{return Err("Project descriptor changed on disk; reopen it before selecting a target".into());}
+        current.target_entry(index)
     }
     pub(super) fn commit_target(&mut self,index:usize){self.selected_target=index;}
 

@@ -57,6 +57,7 @@ pub(super) struct Smoke {
     history_documents: Vec<serde_json::Value>,
     capture:super::smoke_capture::Capture,
     mcp:super::smoke_mcp::Fixture,
+    mcp_observations:Vec<serde_json::Value>,
 }
 
 impl Smoke {
@@ -77,7 +78,9 @@ impl Smoke {
                 Kind::Connection
             }
             Mode::ProjectSmoke { root } => {
-                project_root = Some(root.canonicalize().map_err(|error| error.to_string())?);
+                let root=root.canonicalize().map_err(|error| error.to_string())?;
+                view.recent=super::recent::Recent::at(root.join("recent-smoke.json")).0;
+                project_root = Some(root);
                 view.editor.set_text("# unsaved first tab".into());
                 Kind::Project
             }
@@ -112,7 +115,7 @@ impl Smoke {
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
             external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
-            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default() }))
+            history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
     pub(super) fn advance(&mut self, view: &mut View, client: &mut Client, ctx: &egui::Context) {
@@ -132,7 +135,7 @@ impl Smoke {
             return;
         }
         match self.kind {
-            Kind::Mcp => match self.mcp.advance(view,client,ctx){
+            Kind::Mcp => match self.mcp.advance(view,client,ctx,false){
                 Ok(Some(observed))=>{
                     println!("{}",observed);
                     self.completed.set(true);
@@ -347,13 +350,49 @@ impl Smoke {
                                 || !view.dock.problem_text().contains("Explorer scan") {
                                 return Err("Failed scan did not preserve the inventory and report a problem".into());
                             }
+                            use super::recent::{Kind,Item};
+                            let workspace=view.recent.workspace();
+                            let files=view.recent.files();
+                            if workspace!=[Item{kind:Kind::Project,path:root.join("proj.yml")},Item{kind:Kind::Folder,path:root.clone()}]
+                                ||files!=[Item{kind:Kind::File,path:root.join("helpers/helper.py")},Item{kind:Kind::File,path:root.join("model.py")}]
+                                {return Err("Recent history order differs from successful opens".into());}
+                            view.recent_open(files[1].clone(),ctx);
+                            if view.editor.text()!="# unsaved model edit"{return Err("Recent file lost unsaved source".into());}
+                            view.recent_open(Item{kind:Kind::Folder,path:root.clone()},ctx);
+                            self.phase=9;
+                        }
+                        9 if !view.explorer.busy()=>{
+                            use super::recent::{Kind,Item};
+                            if view.recent.workspace().first().map(|item|item.kind)!=Some(Kind::Folder){
+                                return Err("Recent folder did not move to top".into());
+                            }
+                            view.recent_open(Item{kind:Kind::Project,path:root.join("proj.yml")},ctx);
+                            self.phase=10;
+                        }
+                        10 if !view.project.busy()&&!view.explorer.busy()=>{
+                            use super::recent::{Recent,Kind};
+                            if view.recent.workspace().first().map(|item|item.kind)!=Some(Kind::Project)
+                                ||view.editor.text()!="# unsaved model edit"||view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
+                                return Err("Recent project did not preserve the editor".into());
+                            }
+                            let (reopened,warning)=Recent::at(root.join("recent-smoke.json"));
+                            if warning.is_some()||reopened.workspace()!=view.recent.workspace()||reopened.files()!=view.recent.files(){
+                                return Err("Recent history could not be loaded again".into());
+                            }
+                            view.recent.clear()?;
+                            let (empty,warning)=Recent::at(root.join("recent-smoke.json"));
+                            if warning.is_some()||!empty.workspace().is_empty()||!empty.files().is_empty()
+                                ||client.pending()||client.state()!=State::Disconnected
+                                ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
+                                return Err("Recent clear or no-CAD verification failed".into());
+                            }
                             if view.editor.tab_count()!=3||view.editor.dirty_count()!=2{
                                 return Err("Schema 1 project changed editor tabs".into());
                             }
                             view.workspace_path(WorkspaceDialog::Project,root.join("named/proj.yml"),ctx);
-                            self.phase=9;
+                            self.phase=11;
                         }
-                        9 if !view.project.busy()&&!view.explorer.busy()
+                        11 if !view.project.busy()&&!view.explorer.busy()
                             && view.target_rendered.as_deref()==Some("Center")=>{
                             let named=root.join("named");
                             if view.editor.identity()!=Some(named.join("center.py").as_path())
@@ -370,16 +409,16 @@ impl Smoke {
                                 return Err("Unsupported named target Run was not refused".into());
                             }
                             view.select_project_target(1)?;
-                            self.phase=10;
+                            self.phase=12;
                         }
-                        10 if view.target_rendered.as_deref()==Some("Edge")=>{
+                        12 if view.target_rendered.as_deref()==Some("Edge")=>{
                             if view.editor.identity()!=Some(root.join("named/edge.py").as_path()){
                                 return Err("Named target did not open expected editor".into());
                             }
                             view.select_project_target(0)?;
-                            self.phase=11;
+                            self.phase=13;
                         }
-                        11 if view.target_rendered.as_deref()==Some("Center")=>{
+                        13 if view.target_rendered.as_deref()==Some("Center")=>{
                             if view.editor.text()!="# unsaved center"
                                 ||!view.editor.contains_dirty_source("# unsaved named helper")
                                 ||!view.editor.contains_dirty_source("# unsaved first tab")
@@ -389,9 +428,12 @@ impl Smoke {
                                 ||!client.trace().snapshot().is_some_and(|trace|trace.rows.is_empty()){
                                 return Err("Named target selection lost source or issued CAD traffic".into());
                             }
+                            view.recent.clear()?;
                             println!("{}", json!({"source_tabs":3,
                                 "dirty_tabs":2,"project_saved":true,
                                 "project_run_refused":true,"refresh_verified":true,"failed_scan_preserved":true,
+                                "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
+                                "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
@@ -450,7 +492,22 @@ impl Smoke {
                     }
                     6 if self.parameter_model && client.state() == State::Connected && view.model_result.as_ref().is_some_and(|r|r.applied_parameters.is_some()) => {
                         self.parameter_documents.push(parameter_document(view.model_result.as_ref().unwrap()));
-                        self.phase = 7;
+                        self.phase = 15;
+                    }
+                    15 if self.parameter_model => {
+                        match self.mcp.advance(view,client,ctx,true){
+                            Ok(Some(observed))=>{
+                                self.mcp_observations.push(observed);
+                                self.mcp=Default::default();
+                                self.phase=7;
+                            }
+                            Ok(None)=>{},
+                            Err(error)=>{
+                                eprintln!("MCP Apply observation: {error}");
+                                view.local_mcp.stop();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
                     }
                     7 if self.parameter_model && !client.pending() => {
                         let tab = view.editor.active_id();
@@ -519,7 +576,18 @@ impl Smoke {
                         self.phase = 13;
                     }
                     13 if self.parameter_model && view.parameter_rows_rendered == 5 && !client.pending() => {
-                        self.phase = 14;
+                        match self.mcp.advance(view,client,ctx,true){
+                            Ok(Some(observed))=>{
+                                self.mcp_observations.push(observed);
+                                self.phase=14;
+                            }
+                            Ok(None)=>{},
+                            Err(error)=>{
+                                eprintln!("MCP Run observation: {error}");
+                                view.local_mcp.stop();
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                        }
                     }
                     2 | 14 if client.state() == State::Connected && view.model_result.is_some()
                         && elapsed >= Duration::from_millis(250) => {
@@ -547,6 +615,7 @@ impl Smoke {
                                 "run_history_documents": self.history_documents,
                                 "rerun_history_verified": self.parameter_model && self.phase == 14,
                                 "rerun_document": self.parameter_model.then(|| parameter_document(result)),
+                                "mcp_observations":self.mcp_observations,
                                 "parameter_rows_rendered": view.parameter_rows_rendered,
                                 "parameter_themes_rendered": view.rendered_themes,
                                 "native_ms": result.native_duration.as_secs_f64() * 1000.0,
