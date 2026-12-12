@@ -45,13 +45,14 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
                 edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
+    let (filename, source) = input.source.read()
+        .map_err(|error| format!("Model input: {error}. No CAD document was created."))?;
     let original = edit.map(|edit| -> Result<_, String> {
         let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
         edit.verify_before(&observed)?;
         Ok((edit, observed))
     }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
-    let (filename, source) = input.source.read()?;
     let mut target: Option<NewDocument> = None;
     let mut creation_attempted = false;
     let mut native_calls = 0;

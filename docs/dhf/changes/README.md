@@ -184,6 +184,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
 | I094 | [Window version placement](0094-window-version.md) |
+| I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
 
 ## Evidence
 
