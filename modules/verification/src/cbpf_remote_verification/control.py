@@ -384,6 +384,73 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         print("REPRESENTATIVE_MODEL_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
+def check_bracket(port: int, token: str, binary: Path, token_file: Path,
+                  app_env: dict, cwd: Path) -> None:
+    """Reproduce the exact catalog consumer and retain read-only failure evidence."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    path = Path(__file__).resolve().parents[2] / "fixtures" / "bracket.py"
+    saved = path.read_bytes()
+    normalized = path.read_text(encoding="utf-8").encode("utf-8")
+    blob = hashlib.sha1(f"blob {len(normalized)}\0".encode("ascii") + normalized).hexdigest()
+    assert blob == "add45b8c4f874012148e0a9455dcd1916db3d7fd", blob
+    inventory = execute("document.list", {})
+    previous = geometry_baseline(execute, inventory, None)
+    rays = [{"origin": [25, y, z], "dir": [0, 0, direction]}
+            for y in (-15, 15) for z, direction in ((0.001, -1), (-6.001, 1))]
+    evidence = {"catalog_source_blob": blob, "rays": rays}
+
+    def observe():
+        after = execute("document.list", {})
+        new = [row for row in after["documents"] if row["document_id"] not in previous]
+        evidence.update(new_documents=len(new), source_unchanged=path.read_bytes() == saved)
+        assert len(new) == 1 and new[0]["path"] is None, new
+        target = new[0]["document_id"]
+        evidence["stage_active"] = after["active_document_id"] == target
+        geometry = execute("inspect.measure", {}, target)
+        evidence["measurement"] = geometry
+        assert geometry["body_count"] == 1, geometry
+        body = geometry["bodies"][0]["name"]
+        evidence["faces"] = execute("model.faces", {"body": body}, target)
+        evidence["picks"] = execute("view.pick", {"rays": rays, "bodies": [body],
+                                                "clouds": False}, target)
+        verify_preserved_geometry(execute, previous)
+        evidence["previous_documents_preserved"] = True
+        return target, geometry
+
+    output = EVIDENCE / "bracket-desktop.json"
+    try:
+        try:
+            result = measured_control_check("Actual catalog Bracket", "bracket", token,
+                                            [str(binary), "--run-model", str(port),
+                                             str(token_file), str(path)],
+                                            timeout=45, env=app_env, cwd=cwd)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            evidence["run_failure"] = type(error).__name__
+            try:
+                observe()
+            except Exception as diagnostic:
+                evidence["diagnostic_failure"] = type(diagnostic).__name__
+            raise
+        observed = json.loads(result.stdout)
+        target, geometry = observe()
+        body = geometry["bodies"][0]
+        assert observed["document_id"] == target and observed["measurement"] == geometry
+        assert evidence["stage_active"] and evidence["source_unchanged"]
+        assert body["closed"] is True and abs(body["volume_mm3"] - 22385.309769726144) <= 0.01
+        for key, expected in (("min", (0, -30, -30)), ("max", (40, 30, 0))):
+            assert all(abs(a - b) <= 0.0001 for a, b in zip(body["bbox"][key], expected, strict=True))
+        picks = evidence["picks"]
+        assert picks.get("frame") == "rays" and not picks.get("warnings") and picks.get("hits") == [None] * 4, picks
+        evidence["passed"] = True
+    finally:
+        output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+
+
 def check_mcp_connection(port, token, binary, app_env, cwd):
     """Actual Remote window and local HTTP client; independent SolidCraft observation."""
     def execute(command, params, document=None):
@@ -705,6 +772,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                             raise ValueError("WASM engine test must not use a Remote executable")
                         check_wasm_models(cbpf_source, port, token, token_file, original, before, original_geometry)
                         check_scope(port, token, root / "scope")
+                    check_bracket(port, token, binary, token_file, app_env, root)
                         return
                     if binary is None:
                         raise ValueError("Standard product test requires its executable")
