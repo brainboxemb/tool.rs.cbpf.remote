@@ -12,6 +12,7 @@ class SecureStartupTests(unittest.TestCase):
     def test_secure_task_owner_does_not_import_gui(self):
         project = Path(__file__).resolve().parents[3]
         env = dict(os.environ)
+        env.pop("GITHUB_STEP_SUMMARY", None)
         env["PYTHONPATH"] = os.pathsep.join(str(project / "modules" / module / "src")
                                           for module in ("build", "verification", "ci"))
         with tempfile.TemporaryDirectory() as directory:
@@ -53,6 +54,8 @@ class SecureStartupTests(unittest.TestCase):
                          patch.object(ci, "EVIDENCE", Path("evidence")), \\
                          patch.object(ci, "read_config", return_value=config), \\
                          patch.object(ci, "resolve", return_value=resolved), \\
+                         patch.object(ci.platform, "platform", return_value="test-platform"), \\
+                         patch.object(ci.platform, "python_version", return_value="3.12.0"), \\
                          patch.object(ci.subprocess, "check_output", side_effect=command_output), \\
                          patch.object(ci, "wasm_validation") as validation, \\
                          patch.object(ci, "wasm_control") as control:
