@@ -86,6 +86,8 @@ def requirement(identifier):
         return "I031"
     if identifier == "UI-008":
         return "I032"
+    if identifier == "UI-021":
+        return "I100 / I101 / I102 / I105 / I106"
     if identifier == "UI-020":
         return "I080"
     if identifier == "UI-019":
@@ -498,20 +500,26 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
     case("UI-004", "The actual workbench configures all 20 specified style roles in each theme, including the toolbar, status bar and editor. Reference: previous change 0307 with documented contrast adjustments.",
          palette, not differences(palette), "workbench-check.json", "gui")
     project = read("project-check.json")
-    case("UI-005", "Actual Project Explorer opens three independent tabs, saves the typed project descriptor, refuses unsupported project import execution, refreshes the inventory and preserves it on failed scan.",
-         project, project.get("source_tabs") == 3 and project.get("dirty_tabs") == 2 and
+    case("UI-005", "Actual Project Explorer opens four independent tabs including the YAML editor, saves the typed project descriptor, refuses unsupported project import execution, refreshes the inventory and preserves it on failed scan.",
+         project, project.get("source_tabs") == 4 and project.get("dirty_tabs") == 2 and
          all(project.get(key) is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved","source_files_unchanged")) and
          project.get("settings") == {"schema":1,"entry":"model.py","import_paths":["helpers"]},
          "project-check.json", "gui")
     case("UI-019", "Open Recent tracks successful ordinary file, folder and project opens, reopens without losing dirty source, reloads and clears its isolated history, with no CAD traffic.",
          project, all(project.get(key) is True for key in ("recent_order_verified","recent_reopen_verified",
              "recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified","source_files_unchanged"))
-         and project.get("source_tabs")==3 and project.get("dirty_tabs")==2,
+         and project.get("source_tabs")==4 and project.get("dirty_tabs")==2,
          "project-check.json", "gui")
     case("UI-020", "Schema 2 named project default and explicit target selection render in the workbench, retain unsaved entry/helper tabs and leave source files and descriptor untouched. Execution is explicitly refused pending project admission integration.",
-         project, project.get("named_source_tabs")==6 and project.get("named_dirty_tabs")==4
+         project, project.get("named_source_tabs")==7 and project.get("named_dirty_tabs")==4
          and all(project.get(key) is True for key in ("named_targets_verified","named_target_dropdown_rendered",
              "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged")),
+         "project-check.json", "gui")
+    case("UI-021", "Project panel switching, automatic association on open, explicit switch decisions, YAML editing and existing-tab association are verified without losing dirty source or issuing CAD commands.",
+         project, all(project.get(key) is True for key in ("project_panel_switch_verified",
+             "automatic_source_association_verified","project_switch_decisions_verified","yaml_editor_verified",
+             "existing_tab_association_verified","source_files_unchanged","named_dirty_tabs_preserved",
+             "named_files_unchanged","named_no_cad","recent_no_cad")),
          "project-check.json", "gui")
     rust_log = root / "rust-test-output.txt"
     individual = []
