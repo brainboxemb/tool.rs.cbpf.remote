@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/269-i101-project-association
+branch: issue/274-i104-gui-ci-ownership
 modules: all
-tasks: [build, test, gui]
+tasks: [build, test, gui, control, wasm]
 platforms: [linux, windows]
