@@ -15,3 +15,7 @@ On success, independently measure one closed body, volume 22385.309769726144 mmÂ
 - Exact catalog source and independent nominal expectations; both platform actual desktop checks. Record actual response shape including frame, warnings, body, hits and topology without credentials.
 - Keep the PR draft and the failed regression visible until the generic desktop/headless contract is resolved in CBPF or SolidCraft. The current MAIN promotion is a separate source checkpoint, not a release acceptance decision.
 - No special model operation dispatch, frame relabeling, scope bypass, changed geometry tolerance or production change in this diagnostic step. Check I089 background document compatibility before integration.
+
+## Repeat against SolidCraft 0.62.0
+
+The 0.61.0 failure is retained in run 48991207871 and the issue. Repeat the same exact catalog source and unchanged CBPF pin on the released 0.62.0 desktop, with SHA-256 values from the release asset metadata. Reconcile the diagnostic branch with the current DEV control fixture, preserving I104's lazy GUI imports. This is a draft diagnostic dependency pin, not a DEV dependency upgrade. Do not merge on a failure; do not infer a fix from a version number. Keep both active and earlier document geometry checks and record the actual world-ray response.
