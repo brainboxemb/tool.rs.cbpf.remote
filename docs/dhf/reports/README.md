@@ -236,6 +236,8 @@ Write a report after every work session. A report records results, not intended 
 | [I102-01](I102-01.md) | Explicit project switch; both PR platforms passed and merged |
 | [I104-01](I104-01.md) | GUI ownership corrected; independent checks and reconciliation |
 
+| [I104-02](I104-02.md) | Independent GUI verification integrated; both tracks and platforms passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
