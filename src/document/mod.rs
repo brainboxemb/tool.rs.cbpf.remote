@@ -125,11 +125,22 @@ impl Editor {
     fn current_mut(&mut self) -> &mut Tab { &mut self.tabs[self.active] }
 
     pub(crate) fn path(&self) -> &str { &self.current().path }
+    pub(crate) fn is_model(&self) -> bool { self.path().is_empty() || Path::new(self.path()).extension().and_then(|e| e.to_str()) == Some("py") }
+    pub(crate) fn dirty_file(&self, path: &Path) -> bool {
+        self.tabs.iter().any(|tab| tab.identity.as_deref() == Some(path) && tab.dirty())
+    }
+    pub(crate) fn refresh_clean_file(&mut self, path: &Path, text: &str) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.identity.as_deref() == Some(path) && !tab.dirty()) {
+            tab.set_text(text.to_owned());
+            tab.saved = text.to_owned();
+        }
+    }
     pub(crate) fn identity(&self) -> Option<&Path> { self.current().identity.as_deref() }
     pub(crate) fn text(&self) -> &str { &self.current().text }
     pub(crate) fn set_text(&mut self, text: String) { self.current_mut().set_text(text); }
     /// Accepting a proposal records its origin, not permission to execute it.
     pub(crate) fn accept_agent_source(&mut self, capture: &RunSource, replacement: String) -> Result<(), String> {
+        if !self.is_model() { return Err("Select a Python model before accepting model source".into()); }
         if !self.matches_run(capture) { return Err("The active source changed before approval.".into()); }
         validate_source(&replacement)?;
         self.current_mut().set_agent_text(replacement);
@@ -198,7 +209,21 @@ impl Editor {
         if self.tabs.iter().any(|tab| tab.id != self.current().id && tab.identity.as_ref() == Some(&identity)) {
             return Err("That file is already open in another tab".into());
         }
-        std::fs::write(file, self.text()).map_err(|error| format!("Save {path}: {error}"))?;
+        let yaml = matches!(file.extension().and_then(|e| e.to_str()), Some("yml" | "yaml"));
+        if yaml {
+            if self.current().identity.as_ref() == Some(&identity) {
+                if read_source_file(&identity)? != self.current().saved {
+                    return Err("YAML file changed on disk; keep your draft and reopen before saving".into());
+                }
+            } else if identity.exists() {
+                return Err("Choose a new YAML filename or open the existing file before editing".into());
+            }
+        }
+        if file.file_name().and_then(|n| n.to_str()) == Some(crate::project::FILE_NAME) {
+            crate::project::save_text_descriptor(&identity, self.text(), identity.exists())?;
+        } else {
+            std::fs::write(file, self.text()).map_err(|error| format!("Save {path}: {error}"))?;
+        }
         let tab = self.current_mut();
         if tab.path != path || tab.identity.as_ref() != Some(&identity) { tab.advance_revision(); }
         tab.path = path.into();
@@ -258,6 +283,7 @@ impl Editor {
     }
 
     pub(crate) fn capture_run(&self) -> Result<(ModelInput, RunSource), String> {
+        if !self.is_model() { return Err("Select a Python model before Run".into()); }
         let tab = self.current();
         if tab.revision == u64::MAX { return Err("Source revision identifiers exhausted".into()); }
         if tab.text.trim().is_empty() { return Err("Enter model source".into()); }
