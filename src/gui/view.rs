@@ -994,7 +994,7 @@ impl View {
                     };
                     ctx.copy_text(text);
                 }
-                if ui.button("Clear").clicked() {
+                if ui.add(theme::secondary_button("Clear")).clicked() {
                     if self.dock.selected == Tab::Communication {
                         if client.trace().clear() { self.dock.trace = Default::default(); }
                     } else { self.dock.clear_local(); }

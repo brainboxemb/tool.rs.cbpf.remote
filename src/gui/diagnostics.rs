@@ -93,7 +93,12 @@ impl Dock {
             ui.strong("Diagnostics");
             for (tab, label) in [(Tab::Problems, format!("Problems ({})", self.problem_count())),
                 (Tab::Output, "Output".into()), (Tab::Communication, "Communication".into()), (Tab::Parameters, "Parameters".into()), (Tab::Runs, "Runs".into())] {
-                if ui.add(egui::Button::selectable(self.selected == tab, label).frame_when_inactive(false)).clicked() { self.select(tab); }
+                let response = if self.selected == tab {
+                    ui.selectable_label(true, label)
+                } else {
+                    ui.add(egui::Button::new(label).frame_when_inactive(false))
+                };
+                if response.clicked() { self.select(tab); }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                 // The default fonts do not contain the chevron glyphs on all
