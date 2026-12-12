@@ -142,7 +142,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
     # Screenshots are from synthetic GUI fixtures, never a user's session.
     visual = EVIDENCE.resolve() / "screenshots"
     visual.mkdir(exist_ok=True)
-    expected_screenshots = ("workbench-dark", "workbench-light", "assistant-setup-dark")
+    expected_screenshots = ("workbench-dark", "workbench-light", "project-dark", "project-light", "assistant-setup-dark")
     for name in expected_screenshots:
         (visual / f"{name}.bmp").unlink(missing_ok=True)
     env["CBPF_GUI_EVIDENCE"] = str(visual)
@@ -188,7 +188,8 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Open Recent did not persist the cleared list")
         if (project["named_source_tabs"] != 6 or project["named_dirty_tabs"] != 4
                 or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
-                    "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad"))):
+                    "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad",
+                    "automatic_source_association_verified","project_panel_switch_verified"))):
             raise ValueError("Named project target GUI acceptance failed")
         if any((named / name).read_bytes() != content for name, content in named_files.items()):
             raise ValueError("Named project source or descriptor changed")

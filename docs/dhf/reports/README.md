@@ -226,6 +226,10 @@ Write a report after every work session. A report records results, not intended 
 | [I100-02](I100-02.md) | Retrospective: incorrect write-tool conclusion |
 | [I100-03](I100-03.md) | Retrospective: initial code, stopped before tests |
 
+| [I100-04](I100-04.md) | Project pane merged; both PR platforms and permanent DEV passed |
+| [I101-01](I101-01.md) | Source association; combined cross-platform verification in progress |
+| [I103-01](I103-01.md) | Unified target form; focused Linux passed |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

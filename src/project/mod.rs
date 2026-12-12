@@ -155,6 +155,17 @@ impl Project {
         Ok(resolved)
     }
 
+    /// Match an already canonical editor identity against the validated entries.
+    /// Helpers and files from another project have no target index.
+    pub fn target_index(&self, source: &Path) -> Option<usize> {
+        let root = self.path.parent()?;
+        if self.settings.schema == 1 {
+            (root.join(&self.settings.entry) == source).then_some(0)
+        } else {
+            self.settings.targets.iter().position(|target| root.join(&target.entry) == source)
+        }
+    }
+
     fn validate_entries(&self)->Result<(),String>{
         let count=if self.settings.schema==1{1}else{self.settings.targets.len()};
         let mut paths=std::collections::BTreeSet::new();

@@ -8,7 +8,9 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 pub(super) fn choose_model(save: bool, current: &str) -> Result<Option<String>, String> {
-    choose_file(save, current, "Python source (*.py)\0*.py\0All files (*.*)\0*.*\0\0", "py\0")
+    let filter = if save { "Python source (*.py)\0*.py\0All files (*.*)\0*.*\0\0" }
+        else { "Python source and CBPF project\0*.py;proj.yml\0Python source (*.py)\0*.py\0CBPF project (proj.yml)\0proj.yml\0All files (*.*)\0*.*\0\0" };
+    choose_file(save, current, filter, "py\0")
 }
 
 pub(super) fn choose_project() -> Result<Option<String>, String> {

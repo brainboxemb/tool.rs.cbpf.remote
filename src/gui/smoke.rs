@@ -312,8 +312,36 @@ impl Smoke {
                             if self.capture.take(ctx,"workbench-dark")?{view.set_dark(ctx,false);self.phase=8;}
                         }
                         8 => {if self.capture.take(ctx,"workbench-light")?{self.phase=2;}}
-                        2 => { view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx); self.phase = 3; }
-                        3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                        2 if !view.project.busy() => {
+                            if view.project.path() != Some(root.join("proj.yml").as_path())
+                                || view.project.dirty() || view.project.visible {
+                                return Err("Ordinary source open did not associate a clean project without showing settings".into());
+                            }
+                            view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
+                            self.phase = 3;
+                        }
+                        3 if !view.project.busy() && !view.explorer.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                            if view.project.visible || view.project.dirty() || view.editor.identity()!=Some(root.join("model.py").as_path()) {
+                                return Err("Opening the project showed settings, changed the draft, or selected a wrong entry".into());
+                            }
+                            view.open_project_settings(ctx);
+                            view.set_dark(ctx,true);
+                            self.phase=14;
+                        }
+                        14 => {
+                            if !view.project.visible || view.explorer.visible || view.project.dirty() {
+                                return Err("Project pane did not replace Explorer cleanly".into());
+                            }
+                            if self.capture.take(ctx,"project-dark")?{view.set_dark(ctx,false);self.phase=15;}
+                        }
+                        15 => {
+                            if self.capture.take(ctx,"project-light")?{view.toggle_explorer();self.phase=16;}
+                        }
+                        16 => {
+                            if view.project.visible || !view.explorer.visible || view.project.dirty()
+                                || view.editor.text()!="# unsaved model edit" || view.explorer.root()!=Some(root.as_path()) {
+                                return Err("Switching sidebar panes changed the project, editor, or workspace".into());
+                            }
                             view.project.set_folder(None, &root.join("helpers"))?;
                             if !view.project.dirty() { return Err("Project draft was not changed".into()); }
                             view.project.save(ctx)?;
@@ -408,7 +436,10 @@ impl Smoke {
                             if !view.project_run_ready().is_err_and(|e|e.contains("Named project target")){
                                 return Err("Unsupported named target Run was not refused".into());
                             }
-                            view.select_project_target(1)?;
+                            view.explorer_action(ExplorerAction::OpenSource(named.join("edge.py")),ctx);
+                            if view.project.selected_target()!=1 || view.project.busy() {
+                                return Err("Opening named entry did not select its target".into());
+                            }
                             self.phase=12;
                         }
                         12 if view.target_rendered.as_deref()==Some("Edge")=>{
@@ -435,6 +466,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
+                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));
