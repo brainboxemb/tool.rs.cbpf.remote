@@ -218,6 +218,131 @@
       "imports": [
         "models/components/flex_bench_dog/cbpf"
       ]
+    },
+    {
+      "path": "models/components/guide_rail/cbpf/proj.yml",
+      "descriptor_blob": "d1d7f692181decba24b7b73ba18a47517b828103",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\ntargets:\n  - name: Festool\n    entry: festool.py\n  - name: Makita\n    entry: makita.py\n",
+      "ci_path": "models/components/guide_rail/ci.yml",
+      "ci_blob": "cab66604e5b53c3b9079ed3612a34ff998d78f57",
+      "ci": "schema: 1\nid: guide-rail\nbuilder: forge\nvariants:\n  - id: guide-rail\n    source: cbpf/festool.py\n  - id: guide-rail-makita\n    source: cbpf/makita.py\nprocess: true\n",
+      "entries": [
+        "festool.py",
+        "makita.py"
+      ],
+      "imports": [
+        "models/components/guide_rail/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/hub75_frame_coupler/cbpf/proj.yml",
+      "descriptor_blob": "0567d54c8fa88b49956fe0ab2ee8eb4984c06f68",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\ntargets:\n  - name: Center\n    entry: center/variants/plain.py\n  - name: Edge\n    entry: edge/model.py\n  - name: Corner Left\n    entry: corner/left.py\n  - name: Corner Right\n    entry: corner/right.py\n  - name: Edge Tube Rail\n    entry: edge/tube.py\n  - name: Corner Left Tube Rail\n    entry: corner/left_tube.py\n  - name: Corner Right Tube Rail\n    entry: corner/right_tube.py\n  - name: Edge Tube Receiver\n    entry: edge/tube_receiver.py\n  - name: Corner Left Tube Receiver\n    entry: corner/left_tube_receiver.py\n  - name: Corner Right Tube Receiver\n    entry: corner/right_tube_receiver.py\n",
+      "ci_path": "models/components/hub75_frame_coupler/ci.yml",
+      "ci_blob": "012f0fc0de90e65b895c65b6f7b2f17f14f647f1",
+      "ci": "schema: 1\nid: hub75-frame-coupler\nbuilder: forge\nvariants:\n  - id: hub75-frame-coupler-center\n    source: cbpf/center/variants/plain.py\n  - id: hub75-frame-coupler-edge\n    source: cbpf/edge/model.py\n  - id: hub75-frame-coupler-corner-left\n    source: cbpf/corner/left.py\n  - id: hub75-frame-coupler-corner-right\n    source: cbpf/corner/right.py\n  - id: hub75-frame-coupler-edge-tube\n    source: cbpf/edge/tube.py\n  - id: hub75-frame-coupler-corner-left-tube\n    source: cbpf/corner/left_tube.py\n  - id: hub75-frame-coupler-corner-right-tube\n    source: cbpf/corner/right_tube.py\n  - id: hub75-frame-coupler-edge-tube-receiver\n    source: cbpf/edge/tube_receiver.py\n  - id: hub75-frame-coupler-corner-left-tube-receiver\n    source: cbpf/corner/left_tube_receiver.py\n  - id: hub75-frame-coupler-corner-right-tube-receiver\n    source: cbpf/corner/right_tube_receiver.py\nprocess: true\nartifacts:\n  stl:\n    chord_mm: 0.04\nwatch:\n  - models/subassemblies/hub75_display_frame_2panel/reference/hub75-screen-2panel-couplers-clamp.json\n  - models/subassemblies/hub75_display_frame_2panel/reference/hub75-screen-2panel-couplers-clamp(3).json\n\nsnapshot:\n  camera:\n    target: [0, 0, -10]\n    yaw: -0.62\n    pitch: 0.35\n    distance: 150\n    fov: 0\n\nsnapshots:\n  - name: front.png\n    camera:\n      target: [0, 0, -10]\n      yaw: 0\n      pitch: 0\n      distance: 145\n      fov: 0\n  - name: rear.png\n    camera:\n      target: [0, 0, -10]\n      yaw: 3.14\n      pitch: 0\n      distance: 145\n      fov: 0\n  - name: side.png\n    camera:\n      target: [0, 0, -10]\n      yaw: -1.57\n      pitch: 0\n      distance: 145\n      fov: 0\n",
+      "entries": [
+        "center/variants/plain.py",
+        "edge/model.py",
+        "corner/left.py",
+        "corner/right.py",
+        "edge/tube.py",
+        "corner/left_tube.py",
+        "corner/right_tube.py",
+        "edge/tube_receiver.py",
+        "corner/left_tube_receiver.py",
+        "corner/right_tube_receiver.py"
+      ],
+      "imports": [
+        "models/components/hub75_frame_coupler/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/hub75_frame_tube/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/hub75_frame_tube/ci.yml",
+      "ci_blob": "00fa11aee2af7345437a074b80a87ddb7f208e8f",
+      "ci": "schema: 1\nid: hub75-frame-tube-10mm\nbuilder: forge\nsource: cbpf/model.py\n\nsnapshot:\n  camera:\n    target: [0, 0, 0]\n    yaw: -0.65\n    pitch: 0.28\n    distance: 410\n    fov: 0\n\nsnapshots:\n  - name: end-profile.png\n    camera:\n      target: [0, 0, 0]\n      yaw: 1.5708\n      pitch: 0\n      distance: 42\n      fov: 0\n  - name: side.png\n    camera:\n      target: [0, 0, 0]\n      yaw: 0\n      pitch: 0\n      distance: 410\n      fov: 0\nprocess: true\n\nverification:\n  model: [test_tube_length]\n  regression: [test_tube_length]\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/hub75_frame_tube/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/hub75_panel/cbpf/proj.yml",
+      "descriptor_blob": "7d4311c54674531eb111faa96a051cc3a3699f65",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\ntargets:\n  - name: Detailed\n    entry: detailed.py\n  - name: Basic\n    entry: basic.py\n",
+      "ci_path": "models/components/hub75_panel/ci.yml",
+      "ci_blob": "a96f5684273a891d7b6ae7b9a704c038b3d3c8c3",
+      "ci": "schema: 1\nid: hub75-panel\nbuilder: forge\nvariants:\n  - id: hub75-panel\n    source: cbpf/detailed.py\n    snapshot:\n      camera:\n        target: [0, 0, 7.25]\n        yaw: -0.40\n        pitch: 0.65\n        distance: 460\n        fov: 0\n  - id: hub75-panel-basic\n    source: cbpf/basic.py\nprocess: true\n\n# Independent historical replay shares the numeric source evaluator.\nwatch:\n  - models/components/hub75_frame_coupler/verify/edge/reference-replay.py\n\nsnapshot:\n  camera:\n    target: [0, 0, 159.855]\n    yaw: -0.40\n    pitch: 0.20\n    distance: 460\n    fov: 0\n",
+      "entries": [
+        "detailed.py",
+        "basic.py"
+      ],
+      "imports": [
+        "models/components/hub75_panel/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/hub75_tube_clamp/cbpf/proj.yml",
+      "descriptor_blob": "96f35fb468ca1bf7dcfce318b82be0195ed62ab6",
+      "descriptor": "schema: 2\nimport_paths:\n  - '.'\ntargets:\n  - name: Female\n    entry: female.py\n  - name: Male\n    entry: male.py\n",
+      "ci_path": "models/components/hub75_tube_clamp/ci.yml",
+      "ci_blob": "ad179d6733402103dd75cbe39894053553fbdf18",
+      "ci": "schema: 1\nid: hub75-tube-clamp\nbuilder: forge\nvariants:\n  - id: hub75-tube-clamp\n    source: cbpf/female.py\n  - id: hub75-tube-clamp-male\n    source: cbpf/male.py\nprocess: true\nartifacts:\n  stl:\n    chord_mm: 0.01\n\nwatch:\n  - models/subassemblies/hub75_display_frame_2panel/reference/hub75-screen-2panel-couplers-clamp.json\n  - models/components/hub75_frame_coupler/verify/edge/reference-replay.py\n\nsnapshot:\n  camera:\n    target: [-3.5, 0, 0]\n    yaw: -0.75\n    pitch: 0.4\n    distance: 42\n    fov: 0\n\nsnapshots:\n  - name: front.png\n    camera:\n      target: [-3.5, 0, 0]\n      yaw: 0\n      pitch: 0\n      distance: 38\n      fov: 0\n  - name: rear.png\n    camera:\n      target: [-3.5, 0, 0]\n      yaw: 3.14\n      pitch: 0\n      distance: 38\n      fov: 0\n  - name: side.png\n    camera:\n      target: [-3.5, 0, 0]\n      yaw: -1.57\n      pitch: 0\n      distance: 38\n      fov: 0\n",
+      "entries": [
+        "female.py",
+        "male.py"
+      ],
+      "imports": [
+        "models/components/hub75_tube_clamp/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/latch/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/latch/ci.yml",
+      "ci_blob": "38f82961fb41c0b383fc93cf2ed4a417223dd35d",
+      "ci": "schema: 1\nid: latch\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\n\nsnapshot:\n  camera:\n    target: [0, 0, 7]\n    yaw: -0.72\n    pitch: 0.38\n    distance: 120\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [0, 0, 7]\n      yaw: 0\n      pitch: 1.45\n      distance: 105\n      fov: 0\n  - name: side.png\n    camera:\n      target: [0, 0, 7]\n      yaw: 1.5708\n      pitch: 0.15\n      distance: 105\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/latch/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/latch_hook/cbpf/proj.yml",
+      "descriptor_blob": "6c315ef2a8605c8f6f3a7d47137960e24e96f9e0",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n",
+      "ci_path": "models/components/latch_hook/ci.yml",
+      "ci_blob": "b38a6391b078dcabdd2d5f535c1a60376048af33",
+      "ci": "schema: 1\nid: latch-hook\nbuilder: forge\nsource: cbpf/model.py\n\nsnapshot:\n  camera:\n    target: [10, 0, 4]\n    yaw: -0.72\n    pitch: 0.42\n    distance: 70\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [9, 0, 2]\n      yaw: 0\n      pitch: 1.45\n      distance: 65\n      fov: 0\n  - name: side.png\n    camera:\n      target: [10, 0, 5]\n      yaw: 0\n      pitch: 0\n      distance: 55\n      fov: 0\nprocess: true\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/latch_hook/cbpf"
+      ]
+    },
+    {
+      "path": "models/components/mft_rail_corner_bracket/cbpf/proj.yml",
+      "descriptor_blob": "6d14dfa30e11b22f966a6f5a27f96d2a3179450c",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '.'\n  - '../../mounting_rail_m8/cbpf'\n",
+      "ci_path": "models/components/mft_rail_corner_bracket/ci.yml",
+      "ci_blob": "f94ee18ccbb029b49edf9a9e4a953e151ccbf636",
+      "ci": "schema: 1\nid: mft-rail-corner-bracket\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\nartifacts:\n  - stl\ndependencies:\n  - mounting-rail-m8\n\nsnapshot:\n  camera:\n    target: [28, 28, 19.5]\n    yaw: -0.78\n    pitch: 0.42\n    distance: 165\n    fov: 0\n\nsnapshots:\n  - name: underside.png\n    camera:\n      target: [25, 25, 15]\n      yaw: -0.78\n      pitch: -0.55\n      distance: 165\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/mft_rail_corner_bracket/cbpf",
+        "models/components/mounting_rail_m8/cbpf"
+      ]
     }
   ]
 }
