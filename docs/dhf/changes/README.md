@@ -173,6 +173,7 @@ The maintainer rejected the separate worker executable and runtime directory des
 | I083 | [Catalog project example](0083-catalog-target-example.md) |
 
 | I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
+| I086 | [Reuse compiled module in live CAD checks](0086-compiled-module-reuse.md) |
 
 ## Evidence
 

@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/231-i045d-execution-guest-validation
+branch: issue/235-i086-compiled-module-reuse
 modules: all
 tasks: [wasm]
 platforms: [linux, windows]
