@@ -13,6 +13,8 @@ const REPLY_LIMIT:usize=64*1024;
 const MAX_CALLS:usize=1024;
 const MAX_EXCHANGE:usize=16*1024*1024;
 const MAX_DEPTH:usize=32;
+const OUTPUT_CHARS:usize=4096;
+const OUTPUT_MARKER:&str="\n[output truncated]";
 
 type Handler=Box<dyn FnMut(&str,Value,Duration)->Result<Value,String>+Send>;
 
@@ -32,6 +34,8 @@ pub struct Execution(Validator);
 #[derive(Debug)]
 pub struct ExecutionResult{
     pub value:Value,
+    pub diagnostic:String,
+    pub diagnostic_truncated:bool,
     pub memory_bytes:usize,
     pub fuel_used:u64,
     pub elapsed:Duration,
@@ -95,12 +99,31 @@ impl Execution{
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};
             Err(ValidationFailure{message:message.clone(),progress,resource:None,model_error:false})
         }else{
-            result.map(|result|ExecutionResult{value:result.ir,memory_bytes:result.memory_bytes,
-                fuel_used:result.fuel_used,elapsed:result.elapsed})
+            result.and_then(project_execution)
         };
         ExecutionReport{result,attempts:state.attempts,accepted:state.accepted,
             denial:state.denial.clone(),request_bytes:state.request_bytes,reply_bytes:state.reply_bytes}
     }
+}
+
+fn project_execution(result:Validation)->Result<ExecutionResult,ValidationFailure>{
+    let mut value=result.ir;
+    let invalid=||ValidationFailure::boundary("Invalid guest diagnostic");
+    let object=value.as_object_mut().ok_or_else(invalid)?;
+    let diagnostic=object.remove("diagnostic").and_then(|v|match v{
+        Value::String(s)=>Some(s),_=>None,
+    }).ok_or_else(invalid)?;
+    let diagnostic_truncated=object.remove("diagnostic_truncated")
+        .and_then(|v|v.as_bool()).ok_or_else(invalid)?;
+    let valid=if diagnostic_truncated{
+        diagnostic.strip_suffix(OUTPUT_MARKER)
+            .is_some_and(|text|text.chars().count()==OUTPUT_CHARS)
+    }else{
+        diagnostic.chars().count()<=OUTPUT_CHARS
+    };
+    if !valid{return Err(invalid());}
+    Ok(ExecutionResult{value,diagnostic,diagnostic_truncated,memory_bytes:result.memory_bytes,
+        fuel_used:result.fuel_used,elapsed:result.elapsed})
 }
 
 fn range(offset:i32,length:i32,limit:usize,memory:usize)->Result<std::ops::Range<usize>,String>{
@@ -224,6 +247,31 @@ mod tests{
 
     fn state(handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->State{
         State::new(handler,None)
+    }
+
+    #[test]
+    fn guest_output_is_separate_and_strictly_bounded(){
+        let project=|ir|project_execution(Validation{ir,memory_bytes:0,fuel_used:0,elapsed:Duration::ZERO});
+        let exact="🧰".repeat(OUTPUT_CHARS);
+        for (text,truncated) in [(String::new(),false),(exact.clone(),false),
+                                (exact.clone()+OUTPUT_MARKER,true)]{
+            let result=project(json!({"backend":"solidcraft","bodies":[],
+                "diagnostic":text,"diagnostic_truncated":truncated})).unwrap();
+            assert_eq!(result.diagnostic,text);
+            assert_eq!(result.diagnostic_truncated,truncated);
+            assert_eq!(result.value,json!({"backend":"solidcraft","bodies":[]}));
+        }
+        for bad in [
+            json!({"diagnostic_truncated":false}),
+            json!({"diagnostic":3,"diagnostic_truncated":false}),
+            json!({"diagnostic":"","diagnostic_truncated":"false"}),
+            json!({"diagnostic":exact.clone()+"x","diagnostic_truncated":false}),
+            json!({"diagnostic":exact.clone(),"diagnostic_truncated":true}),
+            json!({"diagnostic":OUTPUT_MARKER,"diagnostic_truncated":true}),
+            json!({"diagnostic":exact.clone()+"x"+OUTPUT_MARKER,"diagnostic_truncated":true}),
+        ]{
+            assert!(project(bad).unwrap_err().message.contains("Invalid guest diagnostic"));
+        }
     }
 
     #[test]

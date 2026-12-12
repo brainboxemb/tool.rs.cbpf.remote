@@ -189,9 +189,32 @@ EmbeddedConnector.call = duplicate
     assert_eq!((recovered_run.attempts,recovered_run.accepted),(1,1));
     assert_eq!(recovered_run.result.unwrap().value,result.value);
 
+    // The same compiled engine creates a fresh guest for each evaluation.
+    assert_eq!(result.diagnostic,"");
+    assert!(!result.diagnostic_truncated);
+    let output_cases=[
+        ("ordered",format!("import sys\nprint('café 🧰', end='')\nprint(' stderr', file=sys.stderr)\n{source}"),
+         "café 🧰 stderr\n".to_owned(),false),
+        ("exact",format!("print('🧰' * 4096, end='')\n{source}"),"🧰".repeat(4096),false),
+        ("overflow",format!("print('é' * 4096, end='')\nprint('discarded')\n{source}"),
+         "é".repeat(4096)+"\n[output truncated]",true),
+        ("fresh",source.clone(),String::new(),false),
+    ];
+    let mut output_evidence=serde_json::Map::new();
+    for (name,model,text,truncated) in output_cases{
+        let reply=response.clone();
+        let report=execution.run(&model,move|_,_,_|Ok(reply.clone()));
+        assert_eq!((report.attempts,report.accepted),(1,1),"{name}: {report:?}");
+        let observed=report.result.unwrap();
+        assert_eq!(observed.value,result.value);
+        assert_eq!(observed.diagnostic,text,"{name}");
+        assert_eq!(observed.diagnostic_truncated,truncated);
+        output_evidence.insert(name.into(),json!({"characters":observed.diagnostic.chars().count(),
+            "bytes":observed.diagnostic.len(),"truncated":truncated,"exact":true}));
+    }
     let generic=generic_models(&root,&guest);
     let evidence=json!({
-        "generic_models":generic,
+        "generic_models":generic,"model_output":output_evidence,
         "embedded_guest":{"exact_bytes":cfg!(feature="embedded-wasm"),"validated_and_ran":cfg!(feature="embedded-wasm"),"bytes":guest.len()},
         "shared_guest_validation":{"expected_ir":true,"valid":true,"invalid":true,
             "caught_callback_refused":true,"recovery":true,"cad_executed":false,

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from cbpf_remote_verification.wasm import (check_cad_cancellation, check_cancellation_evidence,
-                                          check_document_local_evidence, check_shared_guest_validation, check_embedded_guest, prepare_real_cad_fixture,
+                                          check_document_local_evidence, check_shared_guest_validation, check_model_output, check_embedded_guest, prepare_real_cad_fixture,
                                           real_cad_fixture, verified_execution_guest)
 
 
@@ -93,6 +93,30 @@ class SharedGuestValidationTests(unittest.TestCase):
             check_shared_guest_validation({})
 
 
+def model_output_evidence():
+    return {"ordered": {"characters": 14, "bytes": 18, "truncated": False, "exact": True},
+            "exact": {"characters": 4096, "bytes": 16384, "truncated": False, "exact": True},
+            "overflow": {"characters": 4115, "bytes": 8211, "truncated": True, "exact": True},
+            "fresh": {"characters": 0, "bytes": 0, "truncated": False, "exact": True}}
+
+
+class ModelOutputTests(unittest.TestCase):
+    def test_requires_exact_bounds_and_fresh_output(self):
+        check_model_output({"model_output": model_output_evidence(),
+                      "embedded_guest": {"exact_bytes": True, "validated_and_ran": True,
+                                         "bytes": self.guest.stat().st_size}})
+        for name, key, value in (("ordered", "bytes", 14), ("exact", "truncated", True),
+                                 ("overflow", "characters", 4116), ("fresh", "bytes", 1),
+                                 ("fresh", "exact", False)):
+            with self.subTest(name=name, key=key):
+                rows = model_output_evidence()
+                rows[name][key] = value
+                with self.assertRaisesRegex(ValueError, "model output evidence"):
+                    check_model_output({"model_output": rows})
+        with self.assertRaisesRegex(ValueError, "model output evidence"):
+            check_model_output({})
+
+
 class EmbeddedGuestTests(unittest.TestCase):
     def test_requires_exact_embedded_bytes_and_execution(self):
         row = {"exact_bytes": True, "validated_and_ran": True, "bytes": 100}
@@ -124,8 +148,7 @@ class WasmFixtureTests(unittest.TestCase):
         self.probe = {"imports": ["remote.command"], "synthetic": True,
                       "guest_bytes": self.guest.stat().st_size,
                       "shared_guest_validation": shared_guest_validation(),
-                      "embedded_guest": {"exact_bytes": True, "validated_and_ran": True,
-                                         "bytes": self.guest.stat().st_size}}
+                      "model_output": model_output_evidence()}
         for target, value in (("EVIDENCE", self.evidence), ("target_directory", lambda: self.target)):
             patcher = patch("cbpf_remote_verification.wasm." + target, value)
             patcher.start()
