@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
+from cbpf_remote_build.build import EVIDENCE, build, measured, performance, record, target_directory, verify_reference
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
@@ -25,6 +25,18 @@ from cbpf_remote_verification.wasm import validation as wasm_validation
 
 def write_json(name, value):
     (EVIDENCE / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def collect_standard_inventory(compiler: Path, binary: Path) -> None:
+    # Only the Standard build owner imports the inventory collector.
+    from cbpf_remote_verification.license_evidence import collect_license_evidence
+    started = time.monotonic()
+    try:
+        collect_license_evidence(compiler, binary, EVIDENCE / "license-evidence", Path.cwd())
+    except Exception:
+        record("Standard license evidence", time.monotonic() - started, 1)
+        raise
+    record("Standard license evidence", time.monotonic() - started)
 
 
 def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda result: None):
@@ -74,6 +86,14 @@ def main():
     if args.ci and (args.tasks is not None or args.full):
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
+    license_output = EVIDENCE / "license-evidence"
+    # This directory is generated evidence, never input to a different build.
+    if license_output.is_symlink():
+        license_output.unlink()
+    elif license_output.is_dir():
+        shutil.rmtree(license_output)
+    elif license_output.exists():
+        raise ValueError("Unexpected license evidence output")
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "mcp-connection-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
@@ -167,6 +187,12 @@ def main():
         revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
         os.environ["CBPF_REFERENCE_REVISION"] = revision
         build("performance" in tasks)
+        if "performance" not in tasks:
+            collect_standard_inventory(EVIDENCE / "build-compiler.json", binary)
+
+    def verify_performance():
+        performance()
+        collect_standard_inventory(EVIDENCE / "restored-compiler.json", binary)
 
     def verify_transport():
         record_rustc()
@@ -224,7 +250,7 @@ def main():
                                    get_gui() if "gui" in tasks else None,
                                    rustpython_revision=dependencies["rustpython"]["revision"]),
         "wasm": verify_wasm,
-        "performance": performance,
+        "performance": verify_performance,
     }
     def unit():
         failed = []
