@@ -11,6 +11,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use super::history::{History, Kind as RunKind};
 
+// Failed retains both recovery choices. Transitional states show status.
+fn connection_actions(state: State) -> (bool, bool) {
+    (matches!(state, State::Disconnected | State::Failed),
+     matches!(state, State::Connected | State::Failed))
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
@@ -822,18 +828,18 @@ impl View {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
-                        if ui.button("New     Ctrl+N").clicked() { ui.close(); self.new_file(); }
-                        if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
+                        if ui.add(egui::Button::new("New").shortcut_text("Ctrl+N")).clicked() { ui.close(); self.new_file(); }
+                        if ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O")).clicked() { ui.close(); self.file_action(false); }
                         if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
                         if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
                         self.recent_menu(ui,&ctx);
                         if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
-                        if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
-                        if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }
+                        if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(); }
+                        if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.file_action(true); }
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
                             self.editor.discard(); self.editor.notice.clear(); ui.close();
                         }
-                        if ui.button("Close tab     Ctrl+W").clicked() { ui.close(); self.close_file(); }
+                        if ui.add(egui::Button::new("Close tab").shortcut_text("Ctrl+W")).clicked() { ui.close(); self.close_file(); }
                     });
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
@@ -844,8 +850,8 @@ impl View {
                         }
                     }
                     ui.separator();
-                    for (label, action) in [("Cut     Ctrl+X", egui::ViewportCommand::RequestCut), ("Copy     Ctrl+C", egui::ViewportCommand::RequestCopy), ("Paste     Ctrl+V", egui::ViewportCommand::RequestPaste)] {
-                        if ui.add_enabled(self.can_edit(client), egui::Button::new(label)).clicked() {
+                    for (label, shortcut, action) in [("Cut", "Ctrl+X", egui::ViewportCommand::RequestCut), ("Copy", "Ctrl+C", egui::ViewportCommand::RequestCopy), ("Paste", "Ctrl+V", egui::ViewportCommand::RequestPaste)] {
+                        if ui.add_enabled(self.can_edit(client), egui::Button::new(label).shortcut_text(shortcut)).clicked() {
                             ui.close();
                             self.clipboard_action(&ctx, action);
                         }
@@ -881,25 +887,32 @@ impl View {
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 ui.add_enabled_ui(self.can_edit(client), |ui| {
-                    if ui.button("New").clicked() { self.new_file(); }
-                    if ui.button("Open…").clicked() { self.file_action(false); }
-                    if ui.button("Save").clicked() { self.save(); }
+                    if ui.add(theme::secondary_button("New")).on_hover_text("New source (Ctrl+N)").clicked() { self.new_file(); }
+                    if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked() { self.file_action(false); }
+                    if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked() { self.save(); }
                 });
                 ui.separator();
                 let state = client.state();
-                if ui.add_enabled(!self.modal_open() && matches!(state, State::Disconnected | State::Failed), egui::Button::new(egui::RichText::new("Connect").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
-                    self.local_command(client,WorkbenchCommand::Connect);
+                let (connect, disconnect) = connection_actions(state);
+                if connect && ui.add_enabled(!self.modal_open(), theme::secondary_button("Connect")).clicked() {
+                    self.local_command(client, WorkbenchCommand::Connect);
                 }
-                if ui.add_enabled(!self.modal_open() && matches!(state, State::Connected | State::Failed), egui::Button::new("Disconnect")).clicked() {
-                    self.local_command(client,WorkbenchCommand::Disconnect);
+                if disconnect && ui.add_enabled(!self.modal_open(), theme::secondary_button("Disconnect")).clicked() {
+                    self.local_command(client, WorkbenchCommand::Disconnect);
                 }
+                if !connect && !disconnect { ui.small(format!("{state:?}…")); }
                 self.draw_project_target(ui,self.can_edit(client));
-                if ui.add_enabled(self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty(),
-                    egui::Button::new(egui::RichText::new("Run").color(theme::run_colors(self.dark).1)).fill(theme::run_colors(self.dark).0)).clicked() {
-                    self.local_command(client,WorkbenchCommand::Run);
+                let run = self.can_edit(client) && state == State::Connected && !self.editor.text().trim().is_empty();
+                let button = if run {
+                    let (fill, ink) = theme::run_colors(self.dark);
+                    egui::Button::new(egui::RichText::new("Run").color(ink)).fill(fill)
+                } else { theme::secondary_button("Run") };
+                if ui.add_enabled(run, button).clicked() {
+                    self.local_command(client, WorkbenchCommand::Run);
                 }
-                if ui.add_enabled(!self.modal_open(), egui::Button::new("Settings…")).clicked() { self.settings_open = true; }
+                if ui.add_enabled(!self.modal_open(), theme::secondary_button("Settings…")).clicked() { self.settings_open = true; }
             });
         });
 
@@ -922,7 +935,7 @@ impl View {
                     }
                 }
                 ui.separator();
-                if ui.button(format!("Problems ({})", self.dock.problem_count())).clicked() { self.dock.select(Tab::Problems); }
+                if ui.add(theme::secondary_button(format!("Problems ({})", self.dock.problem_count()))).clicked() { self.dock.select(Tab::Problems); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
                 });
@@ -972,7 +985,7 @@ impl View {
                 return;
             }
             ui.horizontal(|ui| {
-                if ui.button("Copy").clicked() {
+                if ui.add(theme::secondary_button("Copy")).clicked() {
                     let text = match self.dock.selected {
                         Tab::Problems => self.dock.problem_text(),
                         Tab::Output => self.dock.output_text(),
@@ -1188,6 +1201,16 @@ impl View {
 #[cfg(test)]
 mod close_tests {
     use super::*;
+
+    #[test]
+    fn connection_toolbar_shows_only_applicable_actions() {
+        for (state, expected) in [
+            (State::Disconnected, (true, false)), (State::Connected, (false, true)),
+            (State::Failed, (true, true)), (State::Connecting, (false, false)),
+            (State::Checking, (false, false)), (State::Modeling, (false, false)),
+            (State::Disconnecting, (false, false)),
+        ] { assert_eq!(connection_actions(state), expected); }
+    }
 
     #[test]
     fn dirty_close_prompt_cancel_and_discard_preserve_the_other_tab() {
