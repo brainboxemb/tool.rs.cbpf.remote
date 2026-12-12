@@ -477,6 +477,19 @@ impl View {
         if self.project_switch.is_some() || self.project.busy() { return; }
         self.use_path(save, path);
         if save || !self.editor.notice.is_empty() { return; }
+        self.associate_active_source(ctx);
+    }
+
+    pub(super) fn select_source_tab(&mut self, id: u64, ctx: &egui::Context) -> Result<(), String> {
+        if self.project_switch.is_some() || self.project.busy() { return Err("Finish the pending project action first".into()); }
+        if self.parameter_draft.dirty() { return Err("Apply or revert pending parameters before changing source".into()); }
+        self.editor.select(id)?;
+        self.associate_active_source(ctx);
+        Ok(())
+    }
+
+    fn associate_active_source(&mut self, ctx: &egui::Context) {
+        if !self.editor.is_model() { return; }
         let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
         if source.extension().and_then(|ext| ext.to_str()) != Some("py") { return; }
         match self.project_descriptor() {
@@ -534,11 +547,11 @@ impl View {
         self.file_feedback("New");
     }
 
-    fn close_file(&mut self) {
-        self.request_tab_close(self.editor.active_id());
+    fn close_file(&mut self, ctx: &egui::Context) {
+        self.request_tab_close(self.editor.active_id(), ctx);
     }
 
-    fn request_tab_close(&mut self, id: u64) {
+    fn request_tab_close(&mut self, id: u64, ctx: &egui::Context) {
         match self.editor.tab_details(id) {
             Some((_, _, true)) => {
                 self.tab_close_prompt = Some(id);
@@ -546,20 +559,24 @@ impl View {
                 { self.tab_close_path.clear(); }
                 self.editor.notice.clear();
             }
-            Some(_) => self.finish_tab_close(id, false),
+            Some(_) => self.finish_tab_close(id, false, ctx),
             None => {}
         }
     }
 
-    fn finish_tab_close(&mut self, id: u64, discard: bool) {
+    fn finish_tab_close(&mut self, id: u64, discard: bool, ctx: &egui::Context) {
+        let previous = self.editor.active_id();
         self.editor.notice = self.editor.close_tab(id, discard).err().unwrap_or_default();
-        if self.editor.notice.is_empty() { self.tab_close_prompt = None; }
+        if self.editor.notice.is_empty() {
+            self.tab_close_prompt = None;
+            if self.editor.active_id() != previous { self.associate_active_source(ctx); }
+        }
         self.file_feedback("Close tab");
     }
 
-    fn save_and_close_tab(&mut self, id: u64, path: &str) {
+    fn save_and_close_tab(&mut self, id: u64, path: &str, ctx: &egui::Context) {
         match self.guard_text_save(path).and_then(|_| self.editor.save_tab(id, path)) {
-            Ok(()) => { self.reload_saved_text(path); self.finish_tab_close(id, false); }
+            Ok(()) => { self.reload_saved_text(path); self.finish_tab_close(id, false, ctx); }
             Err(error) => {
                 self.editor.notice = error;
                 self.file_feedback("Save");
@@ -598,14 +615,14 @@ impl View {
             self.tab_close_prompt = None;
             self.editor.notice.clear();
         } else if discard {
-            self.finish_tab_close(id, true);
+            self.finish_tab_close(id, true, ctx);
         } else if save {
             if !path.is_empty() {
-                self.save_and_close_tab(id, &path);
+                self.save_and_close_tab(id, &path, ctx);
             } else {
                 #[cfg(windows)]
                 match super::windows::choose_model(true, "") {
-                    Ok(Some(path)) => self.save_and_close_tab(id, &path),
+                    Ok(Some(path)) => self.save_and_close_tab(id, &path, ctx),
                     Ok(None) => {}
                     Err(error) => {
                         self.editor.notice = error;
@@ -618,7 +635,7 @@ impl View {
                     if path.is_empty() || PathBuf::from(&path).exists() {
                         self.editor.notice = "Choose a new Python filename".into();
                     } else {
-                        self.save_and_close_tab(id, &path);
+                        self.save_and_close_tab(id, &path, ctx);
                     }
                 }
             }
@@ -696,13 +713,14 @@ impl View {
 
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
         if !self.editor.is_model() { return Err("Select a Python model before Run".into()); }
-        if self.project_switch.is_some() { return Err("Finish the pending project decision before Run".into()); }
+        if self.project_switch.is_some() || self.project.busy() { return Err("Finish the pending project action before Run".into()); }
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
         if self.editor.dirty_file(&path) { return Err("Save or discard the YAML editor draft before Run".into()); }
         if self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
+        if self.project.path() != Some(path.as_path()) { return Err("Activate the associated project before Run".into()); }
         if project.settings.schema==2 {
             return Err("Named project target execution awaits project import and source admission integration; no model was run".into());
         }
@@ -1046,7 +1064,7 @@ impl View {
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false, &ctx); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true, &ctx); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(&ctx); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(&ctx); }
         }
 
         let bar_frame = theme::bar_frame(root.style(), self.dark);
@@ -1068,7 +1086,7 @@ impl View {
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
                             self.editor.discard(); self.editor.notice.clear(); ui.close();
                         }
-                        if ui.add(egui::Button::new("Close tab").shortcut_text("Ctrl+W")).clicked() { ui.close(); self.close_file(); }
+                        if ui.add(egui::Button::new("Close tab").shortcut_text("Ctrl+W")).clicked() { ui.close(); self.close_file(&ctx); }
                     });
                     if ui.button("Exit").clicked() { ui.close(); ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                 });
@@ -1288,7 +1306,7 @@ impl View {
         }
         #[cfg(any(target_os="linux",windows))]
         let approval={let can_edit=self.can_edit(client)&&!self.close_approved;self.assistant.show(root,&ctx,&self.editor,&self.history,can_edit)};
-        let mut tab_close = None;
+        let mut tab_action = None;
         egui::CentralPanel::default().show(root, |ui| {
             if checking && ui.visuals().dark_mode == self.dark {
                 if let Some(observed) = &mut self.observed_palettes[usize::from(self.dark)] {
@@ -1297,10 +1315,16 @@ impl View {
                     }
                 }
             }
-            tab_close = ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui)).inner;
+            tab_action = ui.add_enabled_ui(self.can_edit(client), |ui| self.editor.draw_source(ui)).inner;
         });
-        if let Some(id) = tab_close {
-            if self.can_edit(client) { self.request_tab_close(id); }
+        if self.can_edit(client) {
+            match tab_action {
+                Some(super::editor::TabAction::Select(id)) => {
+                    if let Err(error) = self.select_source_tab(id, &ctx) { self.dock.record("Select tab", &error, true); }
+                }
+                Some(super::editor::TabAction::Close(id)) => self.request_tab_close(id, &ctx),
+                None => {}
+            }
         }
         if !self.close_prompt && !client.pending() && !self.project.busy() {
             self.draw_tab_close_prompt(&ctx);
@@ -1467,13 +1491,14 @@ mod close_tests {
 
     #[test]
     fn dirty_close_prompt_cancel_and_discard_preserve_the_other_tab() {
+        let ctx = egui::Context::default();
         let mut view = View::default();
         let first = view.editor.active_id();
         view.editor.set_text("dirty first".into());
         view.editor.new_buffer().unwrap();
         let active = view.editor.active_id();
         view.editor.set_text("dirty active".into());
-        view.request_tab_close(first);
+        view.request_tab_close(first, &ctx);
         assert!(view.modal_open());
         assert_eq!(view.tab_close_prompt, Some(first));
         assert_eq!(view.editor.active_id(), active);
@@ -1482,8 +1507,8 @@ mod close_tests {
         view.tab_close_prompt = None;
         assert!(view.editor.contains_dirty_source("dirty first"));
         assert!(!view.modal_open());
-        view.request_tab_close(first);
-        view.finish_tab_close(first, true);
+        view.request_tab_close(first, &ctx);
+        view.finish_tab_close(first, true, &ctx);
         assert!(view.tab_close_prompt.is_none());
         assert_eq!(view.editor.active_id(), active);
         assert_eq!(view.editor.text(), "dirty active");
