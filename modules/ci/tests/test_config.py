@@ -100,6 +100,25 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(result["module_tests"], tests)
                 self.assertEqual(len(matrix(self.config, result)), int(tests))
 
+    def test_gui_verifier_is_standard_only(self):
+        gui = "modules/verification/src/cbpf_remote_verification/gui.py"
+        guest = "crates/model-guest/src/lib.rs"
+        for branch, target, event in (("issue/1", "dev", "pull_request"),
+                                      ("dev", "", "push"),
+                                      ("dev", "main", "pull_request"),
+                                      ("main", "", "push")):
+            with self.subTest(branch=branch, target=target, event=event):
+                result = self.hosted([gui], branch=branch, target=target, event=event)
+                expected = (track_tasks(self.product, "standard") if target == "main" or branch == "main"
+                            else ["build", "test", "gui", "control"])
+                self.assertEqual(result["tasks"], expected)
+                self.assertEqual([(row["track"], row["platform"]) for row in matrix(self.config, result)],
+                                 [("standard", "linux"), ("standard", "windows")])
+                combined = self.hosted([gui, guest], branch=branch, target=target, event=event)
+                self.assertIn("wasm", combined["tasks"])
+                self.assertEqual({row["track"] for row in matrix(self.config, combined)},
+                                 {"standard", "secure-engine"})
+
     def test_manual_scopes_ignore_temporary_selection(self):
         self.select("[wasm, build, performance]", platforms="[linux]")
         standard = track_tasks(self.product, "standard")
@@ -180,7 +199,7 @@ class ConfigTests(unittest.TestCase):
             ("modules/ci/tests/test_packages.py", []),
             ("modules/build/tests/test_build.py", []),
             ("modules/verification/tests/test_control.py", []),
-            ("modules/verification/src/cbpf_remote_verification/gui.py", self.product),
+            ("modules/verification/src/cbpf_remote_verification/gui.py", ["build", "test", "gui", "control"]),
             ("modules/verification/src/cbpf_remote_verification/control.py", self.product),
             ("modules/verification/src/cbpf_remote_verification/execution.py", self.product),
             ("src/connection/mod.rs", ["build", "test", "control"]),
