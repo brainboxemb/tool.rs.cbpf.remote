@@ -17,13 +17,13 @@ dependencies:
   rustpython:
     revision: "a38bf3b54f78e3346f5a64e8b1201caeea4cc14b"
   solidcraft:
-    url: https://github.com/tangency-labs/solidcraft/releases/download/v0.57.0/
+    url: https://github.com/tangency-labs/solidcraft/releases/download/v0.61.0/
     linux:
-      name: solidcraft-0.57.0-linux-x86_64.tar.gz
-      sha256: 0436ed528d2339cc68d5ca023a83ede823f065d7a97ad1595be5d5462c53be0f
+      name: solidcraft-0.61.0-linux-x86_64.tar.gz
+      sha256: faad8860de97bd0283f9e97843330e376470c86d6a79bed094b075176f11a4f1
     windows:
-      name: solidcraft-0.57.0-windows-x64-portable.zip
-      sha256: 51332f3d12870cb1ec4bf3b0fb1a563dbd5da2cc4989afe4383347c2d1c81f4c
+      name: solidcraft-0.61.0-windows-x64-portable.zip
+      sha256: 7cbd9e2fd00dd9e724363ee14c2530496c3ad81d43ae5843572ee6109425513e
   mesa:
     url: https://github.com/mmozeiko/build-mesa/releases/download/26.3.1/mesa-llvmpipe-x64-26.3.1.7z
     sha256: 08145a3717e0c1be0d97b74b53070f14eb39cb2f7de22f84fe20d1a581299c12
