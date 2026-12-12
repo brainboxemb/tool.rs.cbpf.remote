@@ -207,6 +207,10 @@ Write a report after every work session. A report records results, not intended 
 
 | [I082-01](I082-01.md) | Named target selection merged; actual two-target Run/Apply passed, catalog checks and admission pending |
 
+| [I084-01](I084-01.md) | Initial catalog CI failure review; retrospective session record |
+| [I084-02](I084-02.md) | Linux catalog pass and Windows failure; separate fixture design |
+| [I084-03](I084-03.md) | Separate desktop session implementation; CI active at cutoff |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
