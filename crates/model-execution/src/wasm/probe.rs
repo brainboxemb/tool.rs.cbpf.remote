@@ -31,6 +31,11 @@ impl ExecutionProbe{
         Ok(Self(Execution::new(guest)?))
     }
 
+    /// Retain the immutable compiled module for subsequent fixture groups.
+    /// Evaluation creates a new Store and callback state for every call.
+    #[cfg(feature="wasm-cad-fixture")]
+    pub fn into_execution(self)->Execution{self.0}
+
     pub fn execute(&mut self,source:&str,expected:Value,response:Value,refuse:bool)->ProbeObservation{
         self.run(source,expected,Reply::Synthetic(response),refuse)
     }

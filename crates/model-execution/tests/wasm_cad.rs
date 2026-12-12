@@ -238,8 +238,7 @@ fn verify_cancelled_stage(execution:&mut Execution,root:&Path,port:u16,token:&st
         "native_rollback_claimed":false,"in_flight_native_cancel_qualified":false})
 }
 
-fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
-    let mut execution=Execution::new(guest).unwrap();
+fn verify_generic_models(root:&Path,execution:&mut Execution,port:u16,token:&str,inspect:&mut Connection)->Value{
     let mut models=serde_json::Map::new();
     for (name,count,body_count) in [("parameter_box",6,1),("sketch_plate",6,0),("independent_bodies",2,2)]{
         let case_started=Instant::now();
@@ -256,7 +255,7 @@ fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut
         // after finish; the synthetic connector fixture omits that response data.
         if name=="sketch_plate"{expected.push("sketch.inspect");}
         let before=snapshot(inspect);
-        let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+        let (report,target,requests,responses)=generic_run(execution,port,token,&before,source);
         assert_eq!((report.attempts,report.accepted),(count,count),"{name}: {report:?}");
         assert!(report.denial.is_none());
         let target=target.unwrap();
@@ -314,12 +313,12 @@ fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut
     let negative_started=Instant::now();
     let before=snapshot(inspect);
     let invalid="model = (";
-    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,invalid);
+    let (report,target,requests,responses)=generic_run(execution,port,token,&before,invalid);
     assert!(report.result.is_err()&&report.accepted==0&&target.is_none());
     assert!(requests.is_empty()&&responses.is_empty());
     preserve(&before,&snapshot(inspect),None);
     let early="from _remote_command import call\ntry:\n    call('solid.box', '{}')\nexcept RuntimeError:\n    pass\nfrom cbpf import Box\nmodel = Box(60,40,10)";
-    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,early);
+    let (report,target,requests,responses)=generic_run(execution,port,token,&before,early);
     assert!(report.result.is_err()&&report.accepted==0&&target.is_none());
     assert!(requests.is_empty()&&responses.is_empty());
     preserve(&before,&snapshot(inspect),None);
@@ -339,7 +338,7 @@ def forbidden(self, name, arguments):
 EmbeddedConnector.call = forbidden
 from cbpf import Box
 model = Box(60,40,10)"#;
-    let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+    let (report,target,requests,responses)=generic_run(execution,port,token,&before,source);
     assert!(report.result.is_err());
     assert_eq!((report.attempts,report.accepted),(2,1),"{report:?}");
     assert_eq!(report.denial.as_deref(),Some("Command outside live fixture scope: file.new"));
@@ -351,7 +350,7 @@ model = Box(60,40,10)"#;
     measure(&after,&target,[-30.,-20.,-5.],[30.,20.,5.],24000.);
     eprintln!("I030S_CAD_PROGRESS generic/negative {:.3} ms",negative_started.elapsed().as_secs_f64()*1000.0);
     let cancellation_started=Instant::now();
-    let cancellation=verify_cancelled_stage(&mut execution,root,port,token,inspect,&after);
+    let cancellation=verify_cancelled_stage(execution,root,port,token,inspect,&after);
     eprintln!("I059B_CAD_PROGRESS cancellation {:.3} ms",cancellation_started.elapsed().as_secs_f64()*1000.0);
     json!({"models":models,"invalid_source_no_cad":true,"load_callback_no_cad":true,
         "forbidden_after_write_sticky":true,"partial_stage_not_published":true,"cancellation":cancellation})
@@ -367,8 +366,7 @@ fn local_state(client:&mut Connection,document:&str)->Value{
     })
 }
 
-fn verify_document_local_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut Connection)->Value{
-    let mut execution=Execution::new(guest).unwrap();
+fn verify_document_local_models(root:&Path,execution:&mut Execution,port:u16,token:&str,inspect:&mut Connection)->Value{
     let mut models=serde_json::Map::new();
     let mut before=snapshot(inspect);
     let original=before.active.clone();
@@ -382,7 +380,7 @@ fn verify_document_local_models(root:&Path,guest:&[u8],port:u16,token:&str,inspe
         let path=root.join("examples").join(name).join("model.py");
         let bytes=std::fs::read(&path).unwrap();
         let source=std::str::from_utf8(&bytes).unwrap();
-        let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,source);
+        let (report,target,requests,responses)=generic_run(execution,port,token,&before,source);
         assert!(report.denial.is_none(),"{name}: {report:?}");
         assert_eq!(report.attempts,report.accepted,"{name}: {report:?}");
         assert_eq!(report.accepted,requests.len());
@@ -463,7 +461,10 @@ fn actual_wasm_cad_fixture(){
     let port=std::env::var("CBPF_WASM_CAD_PORT").unwrap().parse::<u16>().unwrap();
     let token=std::fs::read_to_string(std::env::var_os("CBPF_WASM_CAD_TOKEN_FILE").unwrap()).unwrap().trim().to_owned();
     let fixture_started=Instant::now();
+    let compile_started=Instant::now();
     let mut probe=ExecutionProbe::new(&guest).unwrap();
+    let compile_ms=compile_started.elapsed().as_secs_f64()*1000.0;
+    eprintln!("I086_CAD_PROGRESS compile {compile_ms:.3} ms");
     let mut inspect=Connection::connect(port,token.clone()).unwrap();
     let (box_source,box_request)=expected_request(&root,"absolute_box");
     let (cylinder_source,cylinder_request)=expected_request(&root,"cylinder_z");
@@ -534,12 +535,15 @@ EmbeddedConnector.call = duplicate
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,20.],[30.,20.,30.],24000.);
     eprintln!("I030S_CAD_PROGRESS primitive/repeat_refusal {:.3} ms",repeat_started.elapsed().as_secs_f64()*1000.0);
-    let generic=verify_generic_models(&root,&guest,port,&token,&mut inspect);
-    let document_local=verify_document_local_models(&root,&guest,port,&token,&mut inspect);
+    let mut execution=probe.into_execution();
+    let generic=verify_generic_models(&root,&mut execution,port,&token,&mut inspect);
+    let document_local=verify_document_local_models(&root,&mut execution,port,&token,&mut inspect);
     let evidence=json!({"models":models,"generic":generic,"document_local":document_local,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
         "invalid_source_no_cad":true,"load_callback_no_cad":true,
         "caught_repeat_refusal_sticky":true,"partial_stage_not_published":true,
-        "fixture_teardown_owns_cleanup":true,"production_scope_qualified":false});
+        "fixture_teardown_owns_cleanup":true,"production_scope_qualified":false,
+        "module_compilation":{"count":1,"compile_ms":compile_ms,
+            "fixture_elapsed_ms":fixture_started.elapsed().as_secs_f64()*1000.0}});
     println!("I054_WASM_REAL_CAD {evidence}");
     std::fs::write(PathBuf::from(std::env::var_os("CBPF_TEST_EVIDENCE").unwrap())
         .join("wasm-real-cad.json"),evidence.to_string()).unwrap();
