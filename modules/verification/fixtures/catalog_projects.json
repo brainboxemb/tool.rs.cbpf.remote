@@ -459,6 +459,23 @@
         "models/components/hub75_panel/cbpf",
         "models/subassemblies/hub75_screen_2panel/cbpf"
       ]
+    },
+    {
+      "path": "models/subassemblies/mft_rail_corner_assembly/cbpf/proj.yml",
+      "descriptor_blob": "b583159f248b23aa321360a4411354cf75eab0b7",
+      "descriptor": "schema: 1\nentry: model.py\nimport_paths:\n  - '../../../components/mft_rail_corner_bracket/cbpf'\n  - '../../../components/mft_rail_corner_insert/cbpf'\n  - '../../../components/mounting_rail_m8/cbpf'\n  - '.'\n",
+      "ci_path": "models/subassemblies/mft_rail_corner_assembly/ci.yml",
+      "ci_blob": "4600f90ad8e4a760ec021c3c1b469eb56d488116",
+      "ci": "schema: 1\nid: mft-rail-corner-assembly\nbuilder: forge\nsource: cbpf/model.py\nprocess: true\ndependencies:\n  - mounting-rail-m8\n  - mft-rail-corner-bracket\n  - mft-rail-corner-insert\n\n# Independent verification consumes these shared, non-modeling inputs.\nwatch:\n  - models/components/mounting_rail_m8/verify/folded_rail_profile.py\n\n# Components are imported and built within this assembly; no generated artifacts.\nexecution_dependencies: []\n\nsnapshot:\n  camera:\n    target: [45, 45, -13.5]\n    yaw: -0.78\n    pitch: 0.45\n    distance: 245\n    fov: 0\n\nsnapshots:\n  - name: top.png\n    camera:\n      target: [45, 45, -5]\n      yaw: 0\n      pitch: 1.48\n      distance: 245\n      fov: 0\n  - name: outside.png\n    camera:\n      target: [20, 20, -13.5]\n      yaw: 2.35\n      pitch: 0.18\n      distance: 230\n      fov: 0\n",
+      "entries": [
+        "model.py"
+      ],
+      "imports": [
+        "models/components/mft_rail_corner_bracket/cbpf",
+        "models/components/mft_rail_corner_insert/cbpf",
+        "models/components/mounting_rail_m8/cbpf",
+        "models/subassemblies/mft_rail_corner_assembly/cbpf"
+      ]
     }
   ]
 }
