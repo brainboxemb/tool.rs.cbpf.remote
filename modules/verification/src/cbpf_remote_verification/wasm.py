@@ -57,6 +57,17 @@ def check_cancellation_evidence(evidence: dict) -> None:
         raise ValueError("Missing or invalid WASM cancellation evidence")
 
 
+def check_shared_guest_validation(evidence: dict) -> None:
+    row = evidence.get("shared_guest_validation", {})
+    if (not isinstance(row, dict)
+            or any(row.get(key) is not True for key in ("expected_ir", "valid", "invalid",
+                "caught_callback_refused", "recovery"))
+            or row.get("cad_executed") is not False
+            or type(row.get("valid_ms")) not in (int, float)
+            or not 0 < row["valid_ms"] < 15000):
+        raise ValueError("Missing or invalid shared guest validation evidence")
+
+
 def execution_probe(source: Path, revision: str, env: dict) -> None:
     """Build the same guest with one explicit test-only command capability."""
     for name in ("wasm-execution-identity.json", "wasm-execution-probe.json"):
@@ -83,6 +94,7 @@ def execution_probe(source: Path, revision: str, env: dict) -> None:
         raise ValueError("Missing or mismatched WASM command probe evidence")
     if any(evidence.get(key) is not True for key in ("pre_cancelled_no_callback", "callback_cancelled", "cancel_recovery")):
         raise ValueError("Missing callback cancellation evidence")
+    check_shared_guest_validation(evidence)
     generic = evidence.get("generic_models", {})
     for name, count in (("independent_bodies", 2), ("parameter_box", 6)):
         row = generic.get(name, {})
@@ -109,6 +121,7 @@ def verified_execution_guest(source: Path) -> Path:
             or evidence.get("imports") != ["remote.command"] or evidence.get("synthetic") is not True
             or evidence.get("guest_bytes") != identity["bytes"]):
         raise ValueError("Current execution guest identity or probe evidence mismatch")
+    check_shared_guest_validation(evidence)
     return guest
 
 

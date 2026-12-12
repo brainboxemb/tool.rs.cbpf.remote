@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/133-i042-result-request-bound-s139
+branch: issue/231-i045d-execution-guest-validation
 modules: all
-tasks: [build, test, gui, control]
+tasks: [wasm]
 platforms: [linux, windows]

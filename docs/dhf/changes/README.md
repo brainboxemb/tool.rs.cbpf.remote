@@ -99,6 +99,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I045 | [Source provenance and execution admission](0045-source-execution-admission.md) |
 
+| I045d | [Validate with the execution guest](0045d-execution-guest-validation.md) |
+
 | I047 | [Independent measurement reuse](0047-independent-measurement-reuse.md) |
 | I048 | [Compact Assistant setup](0048-assistant-layout.md) |
 | I049 | [Workbench layout and editing actions](0049-editor-actions.md) |
