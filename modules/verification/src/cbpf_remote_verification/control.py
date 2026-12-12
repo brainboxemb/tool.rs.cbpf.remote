@@ -46,14 +46,14 @@ def measured_control_check(label: str, prefix: str, token: str, args: list[str],
         raise
 
 
-def retain_desktop_failure(path: Path) -> None:
+def retain_desktop_failure(path: Path, *, catalog: bool = False) -> None:
     try:
         with path.open("rb") as stream:
             stream.seek(max(0, path.stat().st_size - 65536))
             log = stream.read().decode("utf-8", errors="replace")
         # Tokens are hexadecimal, 32–128 characters; also redact long document IDs.
         log = re.sub(r"(?i)[0-9a-f]{32,}", "[redacted-hex]", log)
-        (EVIDENCE / "desktop-error.log").write_text(log, encoding="utf-8")
+        (EVIDENCE / ("hub75-desktop-error.log" if catalog else "desktop-error.log")).write_text(log, encoding="utf-8")
     except OSError:
         print("Desktop failure log could not be retained", flush=True)
 
@@ -855,8 +855,10 @@ def check_wasm_models(cbpf_source: Path, port: int, token: str, token_file: Path
 
 
 def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: Path | None = None,
-            *, wasm_cad: bool = False) -> None:
-    with tempfile.TemporaryDirectory(prefix="cbpf-control-") as directory:
+            *, wasm_cad: bool = False, catalog: bool = False) -> None:
+    if catalog and (wasm_cad or binary is None or gui_binary is None):
+        raise ValueError("Catalog test requires the standard executable and GUI")
+    with tempfile.TemporaryDirectory(prefix="cbpf-catalog-" if catalog else "cbpf-control-") as directory:
         root = Path(directory)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -890,7 +892,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                             if time.monotonic() >= deadline:
                                 raise TimeoutError("SolidCraft control startup") from None
                             time.sleep(0.2)
-                    record("SolidCraft startup", time.monotonic() - started)
+                    record("HUB75 SolidCraft startup" if catalog else "SolidCraft startup", time.monotonic() - started)
                     # Seed once, before the worker check. Verify the same existing
                     # body across both the read-only connection and the new box.
                     original = before["document_id"]
@@ -902,6 +904,11 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         "command": "inspect.measure", "params": {}, "document": original})
                     assert original_geometry["body_count"] == 1
                     assert abs(original_geometry["bodies"][0]["volume_mm3"] - 210) <= 0.001
+                    if catalog:
+                        app_env = isolated_environment(env, binary.parent)
+                        check_named_project_model(port, token, gui_binary, cbpf_source,
+                                                  original, before, app_env, root, catalog=True)
+                        return
                     if wasm_cad:
                         if binary is not None or gui_binary is not None:
                             raise ValueError("WASM engine test must not use a Remote executable")
@@ -988,7 +995,6 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         check_project_parameter_model(port, token, gui_binary, token_file, cbpf_source,
                                                       original, before, app_env, root)
                         check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root)
-                        check_named_project_model(port, token, gui_binary, cbpf_source, original, before, app_env, root, catalog=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                 finally:
@@ -1014,7 +1020,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
             (EVIDENCE / "control-check.json").write_text(json.dumps(observed, indent=2) + "\n", encoding="utf-8")
             print(json.dumps(observed), flush=True)
         except Exception:
-            retain_desktop_failure(root / "desktop.log")
+            retain_desktop_failure(root / "desktop.log", catalog=catalog)
             raise
 
 
@@ -1082,7 +1088,7 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
-        fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
+        run_desktop_sessions(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad, hosted=False)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
     started = time.monotonic()
@@ -1110,17 +1116,30 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         if os.name != "nt":
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
-        if os.name == "nt":
-            fixture(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
+        run_desktop_sessions(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad, hosted=True)
+
+
+def run_desktop_sessions(desktop: Path, binary: Path | None, cbpf_source: Path,
+                         gui_binary: Path | None, *, wasm_cad: bool, hosted: bool) -> None:
+    # Each call owns a fresh desktop process, control port and temporary profile.
+    # Reuse the installed package and exact Remote binary for the catalog check.
+    modes = ["wasm" if wasm_cad else ""]
+    if not wasm_cad and gui_binary is not None:
+        modes.append("catalog")
+    for mode in modes:
+        if not hosted or os.name == "nt":
+            fixture(desktop, binary, cbpf_source, gui_binary,
+                    wasm_cad=mode == "wasm", catalog=mode == "catalog")
         else:
-            measured("SolidCraft desktop fixture",
+            measured("HUB75 desktop fixture" if mode == "catalog" else "SolidCraft desktop fixture",
                      ["xvfb-run", "-a", sys.executable, "-m", "cbpf_remote_verification.control",
                       str(desktop), str(binary) if binary is not None else "", str(cbpf_source),
-                      str(gui_binary) if gui_binary is not None else "",
-                      "wasm" if wasm_cad else ""], timeout=300 if wasm_cad else 240)
+                      str(gui_binary) if gui_binary is not None else "", mode],
+                     timeout=300 if mode == "wasm" else 240)
 
 
 if __name__ == "__main__":
     fixture(Path(sys.argv[1]), Path(sys.argv[2]) if sys.argv[2] else None, Path(sys.argv[3]),
             Path(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else None,
-            wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm")
+            wasm_cad=len(sys.argv) > 5 and sys.argv[5] == "wasm",
+            catalog=len(sys.argv) > 5 and sys.argv[5] == "catalog")

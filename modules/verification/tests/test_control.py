@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_verification.control import retain_desktop_failure, measured_control_check, wasm_control
+from cbpf_remote_verification.control import retain_desktop_failure, measured_control_check, wasm_control, run_desktop_sessions
 from cbpf_remote_verification.reference import ReferenceRefused, reference_call
 
 
@@ -126,3 +126,30 @@ class EngineOnlyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DesktopSessionTests(unittest.TestCase):
+    @patch("cbpf_remote_verification.control.fixture")
+    def test_standard_and_catalog_use_same_binaries_in_separate_sessions(self, fixture):
+        desktop, binary, source, gui = map(Path, ("desktop", "remote", "source", "gui"))
+        run_desktop_sessions(desktop, binary, source, gui, wasm_cad=False, hosted=False)
+        self.assertEqual(fixture.call_count, 2)
+        for call, catalog in zip(fixture.call_args_list, (False, True), strict=True):
+            self.assertEqual(call.args, (desktop, binary, source, gui))
+            self.assertEqual(call.kwargs, {"wasm_cad": False, "catalog": catalog})
+
+    @patch("cbpf_remote_verification.control.fixture")
+    def test_engine_and_control_only_do_not_start_catalog_session(self, fixture):
+        desktop, source, binary = map(Path, ("desktop", "source", "remote"))
+        run_desktop_sessions(desktop, None, source, None, wasm_cad=True, hosted=False)
+        fixture.assert_called_once_with(desktop, None, source, None, wasm_cad=True, catalog=False)
+        fixture.reset_mock()
+        run_desktop_sessions(desktop, binary, source, None, wasm_cad=False, hosted=False)
+        fixture.assert_called_once_with(desktop, binary, source, None, wasm_cad=False, catalog=False)
+
+    @patch("cbpf_remote_verification.control.fixture", side_effect=RuntimeError("first session failed"))
+    def test_standard_failure_is_not_retried_or_hidden(self, fixture):
+        with self.assertRaisesRegex(RuntimeError, "first session failed"):
+            run_desktop_sessions(Path("desktop"), Path("remote"), Path("source"), Path("gui"),
+                                 wasm_cad=False, hosted=False)
+        self.assertEqual(fixture.call_count, 1)
