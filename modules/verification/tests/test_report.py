@@ -160,6 +160,15 @@ class ReportTests(unittest.TestCase):
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
             write("project-check.json", {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]}})
+            mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
+                "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
+                "workbench_observation_verified","previous_documents_preserved","independent_observation_verified"), True)
+            mcp.update(action_ids=[1,2,3,4], observation={"document_id":"original","revision":1,"stable":True,"document_count":1},
+                       independent_revision={"document_id":"original","revision":1},
+                       communication={"omitted":0,"exchanges":[{"action_id":i,"action":action,"operation":op,"status":"Success"}
+                           for i,action in ((1,"Connect"),(2,"Check"),(4,"Connect"))
+                           for op in ("document.revision","document.list","document.revision")]})
+            write("mcp-connection-check.json", mcp)
             write("gui-model-check.json", gui)
             (root / "gui-out.txt").write_text("GUI smoke passed\n", encoding="utf-8")
             log = root / "rust-test-output.txt"
@@ -170,7 +179,12 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 42)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 43)
+            mcp["listener_disabled"] = False
+            write("mcp-connection-check.json", mcp)
+            self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "MCP-001"), "FAIL")
+            mcp["listener_disabled"] = True
+            write("mcp-connection-check.json", mcp)
             flange["independent_revision_after"] = {"document_id": "flange", "revision": 43}
             write("representative-models.json", representative)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "CAD-013"), "FAIL")

@@ -15,7 +15,7 @@ pub(super) struct LocalMcp {
 impl LocalMcp {
     pub(super) fn active(&self)->bool { self.owner.is_some() }
 
-    fn start(&mut self,ctx:&egui::Context) {
+    pub(super) fn start(&mut self,ctx:&egui::Context) {
         if self.server.is_some(){return;}
         let (owner,client)=TestOwner::new();
         match Server::start(client,catalogue(),ctx.clone()) {
@@ -23,6 +23,15 @@ impl LocalMcp {
             Err(error)=>{self.message=error;}
         }
     }
+
+    // The deterministic executable check receives the same fresh in-memory
+    // grant. No endpoint or credential is persisted or emitted by the check.
+    pub(super) fn fixture_endpoint(&self)->Option<(std::net::SocketAddr,String)>{
+        let server=self.server.as_ref()?;
+        Some((server.ready_address()?,server.copy_token()))
+    }
+
+    pub(super) fn stopped(&self)->bool{self.owner.is_none()&&self.server.is_none()}
 
     pub(super) fn stop(&mut self) {
         if let Some(mut owner)=self.owner.take(){owner.revoke();}

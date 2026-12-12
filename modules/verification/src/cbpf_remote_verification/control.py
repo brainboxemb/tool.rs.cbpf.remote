@@ -384,6 +384,36 @@ def check_representative_models(port: int, token: str, binary: Path, token_file:
         print("REPRESENTATIVE_MODEL_EVIDENCE", name, json.dumps(observed), flush=True)
 
 
+def check_mcp_connection(port, token, binary, app_env, cwd):
+    """Actual Remote window and local HTTP client; independent SolidCraft observation."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    inventory = execute("document.list", {})
+    previous = geometry_baseline(execute, inventory, None)
+    revisions = {document: execute("document.revision", {}, document) for document in previous}
+    before = read_revision(port, token)
+    result = measured_control_check("Actual Remote local MCP connection", "mcp-connection-error", token,
+                                    [str(binary), "--gui-mcp-smoke"], timeout=45,
+                                    env=dict(app_env, LIBGL_ALWAYS_SOFTWARE="1"), cwd=cwd)
+    observed = json.loads(result.stdout)
+    assert observed["observation"] == {**before, "document_count": len(previous), "stable": True}
+    assert observed["action_ids"] == [1,2,3,4]
+    assert all(observed[key] is True for key in ("unauthorized_refused","ungranted_refused",
+        "invalid_arguments_refused","missing_result_refused","reconnect_verified","listener_disabled",
+        "source_unchanged","workbench_observation_verified"))
+    assert execute("document.list", {}) == inventory and read_revision(port, token) == before
+    for document, revision in revisions.items():
+        assert execute("document.revision", {}, document) == revision
+    verify_preserved_geometry(execute, previous)
+    observed.update(previous_documents_preserved=True, independent_revision=before,
+                    independent_observation_verified=True)
+    (EVIDENCE / "mcp-connection-check.json").write_text(json.dumps(observed, indent=2)+"\n", encoding="utf-8")
+
+
 def check_gui_model(port: int, token: str, binary: Path, token_file: Path,
                     cbpf_source: Path, original: str, before: dict,
                     app_env: dict, cwd: Path, parameter_model: bool = False) -> None:
@@ -701,6 +731,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     if gui_binary is not None:
+                        check_mcp_connection(port, token, gui_binary, app_env, root)
                         check_gui_model(port, token, gui_binary, token_file, cbpf_source,
                                         original, before, app_env, root)
                         observed["gui_model_check_completed"] = True
