@@ -23,3 +23,7 @@ Run the engine-only checks on Linux and Windows; the ordinary product must not d
 ## Status
 
 Test-only candidate. No production authorization change or isolated product release. The original source review and earlier evidence remain in #193; this change requires actual tests with S139 and 0.61.0.
+
+## Measured Windows fixture correction
+
+The first S139 run 48971624320 passed the expanded live fixture on Linux in 76.465 s. Windows completed guest validation, command probes and fixture compilation, then the aggregate live fixture reached the 120 s process ceiling (120.047 s, exit 124). The unexpanded Windows engine fixture in run 48969557722 took 96.157 s. The added three model cases and inspection are part of the same test process. Restore the earlier 180 s fixture ceiling on Windows only; Linux retains 120 s. This is a finite test-process ceiling, not a product deadline or a result claim. Keep the existing outer job limit, actual guest/command limits, all checks and source identities. Emit model/section completion markers before the final aggregate evidence so a future timeout identifies progress. No retry of an uncertain CAD write.
