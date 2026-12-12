@@ -174,7 +174,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         result = measured("Project Explorer GUI", args, capture_output=True, timeout=30, env=env)
         project = json.loads(result.stdout)
         if (project["source_tabs"] != 3 or project["dirty_tabs"] != 2
-                or not all(project[key] is True for key in ("project_saved","project_run_refused","refresh_verified","failed_scan_preserved"))):
+                or not all(project[key] is True for key in ("project_saved","project_input_verified","non_entry_refused","refresh_verified","failed_scan_preserved"))):
             raise ValueError("Project Explorer GUI acceptance failed")
         if (root / "model.py").read_bytes() != model or (root / "helpers/helper.py").read_bytes() != helper:
             raise ValueError("Project Explorer changed a source file")
@@ -188,7 +188,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
             raise ValueError("Open Recent did not persist the cleared list")
         if (project["named_source_tabs"] != 6 or project["named_dirty_tabs"] != 4
                 or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
-                    "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad"))):
+                    "named_dirty_tabs_preserved","named_target_capture_verified","named_no_cad"))):
             raise ValueError("Named project target GUI acceptance failed")
         if any((named / name).read_bytes() != content for name, content in named_files.items()):
             raise ValueError("Named project source or descriptor changed")

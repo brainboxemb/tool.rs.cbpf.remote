@@ -3,12 +3,13 @@
 mod document;
 mod input;
 mod operations;
-pub use input::{ModelInput, ModelSource, read_source_file, validate_source};
+pub use input::{ModelInput, ModelSource, ProjectImports, read_source_file, validate_source};
+pub(crate) use input::ProjectBinding;
 #[cfg(test)]
 mod tests;
 
 use cbpf_remote_control::Connection;
-use cbpf_remote_model_execution::{RunResult, run_linked_model};
+use cbpf_remote_model_execution::{RunResult, run_linked_model_with_imports};
 use document::{NewDocument, command, scoped_callback};
 use serde_json::{Value, json};
 use crate::parameters::{EditRequest, Snapshot, verify_change_reply};
@@ -45,20 +46,27 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
                 edit: Option<EditRequest>) -> Result<ModelResult, String> {
     let started = Instant::now();
     let deadline = started + MODEL_BUDGET;
-    let original = edit.map(|edit| -> Result<_, String> {
-        let observed = read_parameters(client, &edit.document_id, deadline, stop)?;
-        edit.verify_before(&observed)?;
-        Ok((edit, observed))
-    }).transpose().map_err(|error| format!("Parameter Apply: {error}. No CAD document was created."))?;
+    // The first validated callback follows project snapshot verification.
+    // Do not touch the previous CAD document for an invalid source/helper snapshot.
+    let mut original = None;
+    let mut edit = edit;
     let executable = std::env::current_exe().map_err(|error| format!("Cannot locate CBPF Remote: {error}"))?;
-    let (filename, source) = input.source.read()?;
+    let (filename, source, imports) = input.source.read()?;
+    // Standalone Apply keeps the existing immediate stale-document check.
+    // For projects, wait for the verified import snapshot before CAD traffic.
+    if imports.is_none() {
+        if let Some(request)=edit.take() {
+            original=Some(observe_apply(client,request,deadline,stop)
+                .map_err(|error|format!("Parameter Apply: {error}. No CAD document was created."))?);
+        }
+    }
     let mut target: Option<NewDocument> = None;
     let mut creation_attempted = false;
     let mut native_calls = 0;
     let mut native_duration = Duration::ZERO;
 
-    let execution = run_linked_model(
-        &executable, &filename, &source,
+    let execution = run_linked_model_with_imports(
+        &executable, &filename, &source, imports.as_ref(),
         deadline.saturating_duration_since(Instant::now()),
         |name, params, left| {
             if stop.load(Ordering::Acquire) {
@@ -67,6 +75,10 @@ fn execute_with(client: &mut Connection, input: ModelInput, stop: &AtomicBool,
             validate_callback(name, params)?;
             let callback_deadline = deadline.min(Instant::now() + left);
             if target.is_none() {
+                if let Some(edit) = edit.take() {
+                    original=Some(observe_apply(client,edit,deadline,stop)
+                        .map_err(|error|format!("Parameter Apply: {error}"))?);
+                }
                 creation_attempted = true;
                 target = Some(NewDocument::create(client, callback_deadline, stop)?);
             }
@@ -119,6 +131,13 @@ fn format_run_failure(kind: &str, diagnostic: &str, document: Option<&str>, crea
         (None, false) => "No CAD document was created.".into(),
     };
     format!("Model execution {kind}: {status}\n{diagnostic}")
+}
+
+fn observe_apply(client:&mut Connection,edit:EditRequest,deadline:Instant,stop:&AtomicBool)
+    ->Result<(EditRequest,Snapshot),String>{
+    let observed=read_parameters(client,&edit.document_id,deadline,stop)?;
+    edit.verify_before(&observed)?;
+    Ok((edit,observed))
 }
 
 fn read_parameters(client: &mut Connection, document: &str, deadline: Instant, stop: &AtomicBool)

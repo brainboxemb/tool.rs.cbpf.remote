@@ -266,3 +266,13 @@ fn invalid_agent_replacement_preserves_origin_and_revision() {
     assert_eq!(editor.capture_source().origin, SourceOrigin::Agent);
     assert!(!editor.matches_run(&original));
 }
+
+
+#[test]
+fn agent_entry_cannot_enter_ordinary_interpreter() {
+    let mut editor = Editor::default();
+    editor.set_text("model = None".into());
+    let capture = editor.capture_source();
+    editor.accept_agent_source(&capture, "model = None".into()).unwrap();
+    assert!(matches!(editor.capture_run(), Err(error) if error.contains("isolated execution")));
+}
