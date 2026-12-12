@@ -47,6 +47,7 @@ pub(super) struct Smoke {
     external_clipboard: bool,
     last_frame: Option<u64>,
     project_root: Option<PathBuf>,
+    project_descriptor_before: Option<Vec<u8>>,
     parameter_model: bool,
     assistant_model: bool,
     parameter_documents: Vec<serde_json::Value>,
@@ -66,6 +67,7 @@ impl Smoke {
     ) -> Result<Option<Self>, String> {
         let background_tab = view.editor.active_id();
         let mut project_root = None;
+        let mut project_descriptor_before = None;
         let mut parameter_model = false;
         let mut assistant_model = false;
         let kind = match mode {
@@ -80,6 +82,7 @@ impl Smoke {
             Mode::ProjectSmoke { root } => {
                 let root=root.canonicalize().map_err(|error| error.to_string())?;
                 view.recent=super::recent::Recent::at(root.join("recent-smoke.json")).0;
+                project_descriptor_before = Some(std::fs::read(root.join("proj.yml")).map_err(|error| error.to_string())?);
                 project_root = Some(root);
                 view.editor.set_text("# unsaved first tab".into());
                 Kind::Project
@@ -114,7 +117,7 @@ impl Smoke {
             }
         };
         Ok(Some(Self { kind, phase: 0, started: None, completed,
-            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
+            external_clipboard: std::env::var_os("CBPF_CLIPBOARD_SMOKE_EXTERNAL").is_some(), last_frame: None, project_root, project_descriptor_before, parameter_model, assistant_model, parameter_documents: Vec::new(), background_tab,
             history_tab: 0, history_source: String::new(), history_trace: None, history_documents: Vec::new(),capture:Default::default(),mcp:Default::default(),mcp_observations:Vec::new() }))
     }
 
@@ -312,11 +315,74 @@ impl Smoke {
                             if self.capture.take(ctx,"workbench-dark")?{view.set_dark(ctx,false);self.phase=8;}
                         }
                         8 => {if self.capture.take(ctx,"workbench-light")?{self.phase=2;}}
-                        2 => { view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx); self.phase = 3; }
-                        3 if !view.project.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                        2 if !view.project.busy() => {
+                            if view.project.path() != Some(root.join("proj.yml").as_path())
+                                || view.project.dirty() || view.project.visible {
+                                return Err("Ordinary source open did not associate a clean project without showing settings".into());
+                            }
+                            view.explorer_action(ExplorerAction::OpenProject(root.join("proj.yml")), ctx);
+                            self.phase = 3;
+                        }
+                        3 if !view.project.busy() && !view.explorer.busy() && view.project.path() == Some(root.join("proj.yml").as_path()) => {
+                            if view.project.visible || view.project.dirty() || view.editor.identity()!=Some(root.join("model.py").as_path()) {
+                                return Err("Opening the project showed settings, changed the draft, or selected a wrong entry".into());
+                            }
+                            view.open_project_settings(ctx);
+                            view.set_dark(ctx,true);
+                            self.phase=14;
+                        }
+                        14 => {
+                            if !view.project.visible || view.explorer.visible || view.project.dirty() {
+                                return Err("Project pane did not replace Explorer cleanly".into());
+                            }
+                            if self.capture.take(ctx,"project-dark")?{view.set_dark(ctx,false);self.phase=15;}
+                        }
+                        15 => {
+                            if self.capture.take(ctx,"project-light")?{view.toggle_explorer();self.phase=16;}
+                        }
+                        16 => {
+                            if view.project.visible || !view.explorer.visible || view.project.dirty()
+                                || view.editor.text()!="# unsaved model edit" || view.explorer.root()!=Some(root.as_path()) {
+                                return Err("Switching sidebar panes changed the project, editor, or workspace".into());
+                            }
                             view.project.set_folder(None, &root.join("helpers"))?;
                             if !view.project.dirty() { return Err("Project draft was not changed".into()); }
-                            view.project.save(ctx)?;
+                            view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                            self.phase = 17;
+                        }
+                        17 => {
+                            use super::view::ProjectDecision;
+                            if !view.project_switch_pending() || view.project.busy() || !view.project.dirty() {
+                                return Err("Dirty project did not present a decision".into());
+                            }
+                            if self.capture.take(ctx,"project-switch-light")? {
+                                view.decide_project_switch(ProjectDecision::Cancel, ctx);
+                                if view.project_switch_pending() || !view.project.dirty() {
+                                    return Err("Cancel did not retain the project draft".into());
+                                }
+                                view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                                view.decide_project_switch(ProjectDecision::Discard, ctx);
+                                self.phase = 18;
+                            }
+                        }
+                        18 if !view.project.busy() && !view.explorer.busy() => {
+                            use super::view::ProjectDecision;
+                            if view.project_switch_pending() || view.project.dirty()
+                                || view.editor.text() != "# unsaved model edit"
+                                || self.project_descriptor_before.as_ref()
+                                    != Some(&std::fs::read(root.join("proj.yml")).map_err(|e|e.to_string())?) {
+                                return Err("Discard changed the descriptor or lost the editor".into());
+                            }
+                            view.project.set_folder(None, &root.join("helpers"))?;
+                            view.workspace_path(WorkspaceDialog::Project, root.join("proj.yml"), ctx);
+                            view.decide_project_switch(ProjectDecision::Save, ctx);
+                            self.phase = 19;
+                        }
+                        19 if !view.project.busy() && !view.explorer.busy() => {
+                            if view.project_switch_pending() || view.project.dirty()
+                                || view.editor.text() != "# unsaved model edit" {
+                                return Err("Save did not complete the requested project action".into());
+                            }
                             self.phase = 4;
                         }
                         4 if !view.project.busy() && !view.project.dirty() && !view.explorer.busy() => {
@@ -408,7 +474,10 @@ impl Smoke {
                             if !view.project_run_ready().is_err_and(|e|e.contains("Named project target")){
                                 return Err("Unsupported named target Run was not refused".into());
                             }
-                            view.select_project_target(1)?;
+                            view.explorer_action(ExplorerAction::OpenSource(named.join("edge.py")),ctx);
+                            if view.project.selected_target()!=1 || view.project.busy() {
+                                return Err("Opening named entry did not select its target".into());
+                            }
                             self.phase=12;
                         }
                         12 if view.target_rendered.as_deref()==Some("Edge")=>{
@@ -435,6 +504,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
+                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,"project_switch_decisions_verified":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));

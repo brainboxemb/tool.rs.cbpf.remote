@@ -17,7 +17,6 @@ import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
-from .gui import prepare_assistant_fixture, verify_blocked_assistant
 from .linux_packages import install_packages
 from .reference import ReferenceRefused, reference_call
 from .scope import check_scope
@@ -645,6 +644,8 @@ def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
 def check_assistant_blocked(port: int, token: str, binary: Path, original: str,
                             before: dict, app_env: dict, cwd: Path) -> None:
     """Prove the delivered app cannot launch a peer or change existing CAD."""
+    from .gui import prepare_assistant_fixture, verify_blocked_assistant
+
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
         if document is not None:
@@ -772,6 +773,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                             raise ValueError("WASM engine test must not use a Remote executable")
                         check_wasm_models(cbpf_source, port, token, token_file, original, before, original_geometry)
                         check_scope(port, token, root / "scope")
+                    check_bracket(port, token, binary, token_file, app_env, root)
                         return
                     if binary is None:
                         raise ValueError("Standard product test requires its executable")
@@ -843,7 +845,6 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                                         original, before, app_env, root, parameter_model=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
-                    check_bracket(port, token, binary, token_file, app_env, root)
                 finally:
                     if host.poll() is None:
                         host.terminate()

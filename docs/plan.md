@@ -91,6 +91,18 @@ Maintainer acceptance reported connection discovery, catalog project Run and par
 | I066 | [Shared workbench commands](dhf/changes/0066-workbench-commands.md) | Common owner-side command names, submission IDs, GUI and executable smoke dispatch; no listener yet. |
 | Follow-up | Local MCP and ordinary workflow | Restore the previous authenticated local MCP server as a thin adapter; test actual catalog source/project, parameters, Apply and Communication. Keep test authorization separate from autonomous Assistant grants. |
 
+### Project workflow corrections (12 December 2026)
+
+| Step | Goal | Scope |
+| --- | --- | --- |
+| I100 | [Project pane and Activity Bar](dhf/changes/0100-project-pane.md) | Separate Explorer and Project settings; opening a descriptor must not display an editing dialog. |
+| I101 | [Project association on source open](dhf/changes/0101-project-association.md) | Open descriptors and Python files consistently, select the exact target and preserve source tabs. |
+| I103 | [Single and named targets in one form](dhf/changes/0103-target-form.md) | Display Default without schema conversion; convert only for an explicitly added target. |
+| I102 | [Explicit project switch decisions](dhf/changes/0102-project-switch.md) | Save, Discard or Cancel; keep unsaved settings on failure and preserve source tabs. |
+| Follow-up | [Independent GUI verification ownership](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/274) | Remove GUI startup dependency from the secure engine before narrowing the CI impact. |
+
+Project Run with imports and named targets remains an execution issue (#195, #217); opening and navigating projects does not grant execution authority. The catalog Bracket desktop hole failure (#253) remains separate.
+
 ### Assistant restoration priority (11 December 2026)
 
 Restore the previous Remote's existing authoring workflow rather than introduce a new skills system. Keep two selectable modes: Authoring (proposed default; user initiates isolated Run) and Authoring & Execution (agent may also Run and inspect the exact result). Expose validation as a separate follow-up to authoring; source/model validity is not proof of geometry. The mode must control actual tool capabilities. Reuse the previous role, tool schemas, version-matched catalog and regression cases; adapt their implementation to the current document owner and WASM path. No old Runtime dependency. External provider containment is required in both modes. Keep Assistant launch disabled until the applicable boundary tests pass.

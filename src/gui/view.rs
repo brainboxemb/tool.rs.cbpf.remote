@@ -3,7 +3,7 @@
 use super::editor::{Editor, RunSource};
 use super::commands::WorkbenchCommand;
 use serde_json::{Value,json};
-use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::ProjectPane, theme};
+use super::{diagnostics::{Dock, Tab}, explorer::{Action as ExplorerAction, ExplorerPane}, project::{ProjectPane, display_path}, theme};
 use crate::connection::{BoxResult, Client, Command, Config, Event, Outcome, Snapshot, State};
 use crate::model_run::ModelResult;
 use eframe::egui;
@@ -17,8 +17,64 @@ fn connection_actions(state: State) -> (bool, bool) {
      matches!(state, State::Connected | State::Failed))
 }
 
+// Draw icons with ordinary egui strokes: no font glyph or image dependency.
+fn activity_icon(ui: &mut egui::Ui, name: &str, kind: u8, selected: bool, enabled: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(34.0, 38.0),
+        if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, name));
+    let painter = ui.painter();
+    if selected {
+        painter.rect_filled(rect, egui::CornerRadius::same(3), ui.visuals().selection.bg_fill);
+    } else if enabled && (response.hovered() || response.has_focus()) {
+        painter.rect_filled(rect, egui::CornerRadius::same(3), ui.visuals().widgets.hovered.bg_fill);
+    }
+    let ink = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
+    let stroke = egui::Stroke::new(1.5, ink);
+    let point = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
+    let line = |points: &[(f32, f32)]| {
+        painter.add(egui::Shape::line(points.iter().map(|&(x,y)| point(x,y)).collect(), stroke));
+    };
+    match kind {
+        0 => {
+            line(&[(-10.0,-6.0),(-10.0,-9.0),(-3.0,-9.0),(0.0,-6.0),(10.0,-6.0),(10.0,8.0),(-10.0,8.0),(-10.0,-6.0),(10.0,-6.0)]);
+        }
+        1 => {
+            line(&[(-9.0,-5.0),(0.0,-10.0),(9.0,-5.0),(9.0,5.0),(0.0,10.0),(-9.0,5.0),(-9.0,-5.0),(0.0,0.0),(9.0,-5.0)]);
+            line(&[(0.0,0.0),(0.0,10.0)]);
+        }
+        _ => {
+            for (y, x) in [(-7.0,-4.0),(0.0,4.0),(7.0,-2.0)] {
+                painter.line_segment([point(-10.0,y),point(10.0,y)],stroke);
+                painter.circle_filled(point(x,y),2.8,ink);
+            }
+        }
+    }
+    response.on_hover_text(name)
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
+
+enum ProjectAction {
+    Open(PathBuf),
+    Create(PathBuf),
+    Associate { descriptor: PathBuf, source: PathBuf },
+    Target(PathBuf),
+}
+
+impl ProjectAction {
+    fn destination(&self) -> String {
+        match self {
+            Self::Open(path) => format!("Open project: {}", display_path(path)),
+            Self::Create(path) => format!("Create project for: {}", display_path(path)),
+            Self::Associate { descriptor, .. } => format!("Associate project: {}", display_path(descriptor)),
+            Self::Target(path) => format!("Select target: {}", display_path(path)),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ProjectDecision { Save, Discard, Cancel }
 
 #[derive(Default)]
 pub(super) struct View {
@@ -46,6 +102,10 @@ pub(super) struct View {
     pub(super) recent: super::recent::Recent,
     recent_folder_pending: bool,
     recent_project_pending: bool,
+    source_project_pending: bool,
+    project_switch: Option<ProjectAction>,
+    project_switch_saving: bool,
+    project_switch_error: String,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -81,7 +141,7 @@ impl View {
         use super::recent::Kind;
         match item.kind{
             Kind::File=>match item.path.to_str(){
-                Some(path)=>self.use_path(false,path),
+                Some(path)=>self.open_user_path(false,path,ctx),
                 None=>self.dock.record("Open Recent","Non-UTF-8 source path",true),
             },
             Kind::Folder=>self.workspace_path(WorkspaceDialog::Folder,item.path,ctx),
@@ -161,7 +221,7 @@ impl View {
             }
             _ => {}
         }
-        if client.pending() || self.close_approved || self.close_prompt || self.project.busy() {
+        if client.pending() || self.close_approved || self.close_prompt || self.project.busy() || self.project_switch.is_some() {
             return Err("Finish the pending workbench action first".into());
         }
         // The local connection settings panel may initiate connection actions.
@@ -396,18 +456,38 @@ impl View {
         }
     }
 
-    fn file_action(&mut self, save: bool) {
+    fn file_action(&mut self, save: bool, ctx: &egui::Context) {
         #[cfg(windows)]
         {
             match super::windows::choose_model(save, self.editor.path()) {
-                Ok(Some(path)) => self.use_path(save, &path),
+                Ok(Some(path)) => self.open_user_path(save, &path, ctx),
                 Ok(None) => {},
                 Err(error) => { self.editor.notice = error; self.dock.record("File dialog", &self.editor.notice, true); },
             }
         }
         #[cfg(not(windows))]
         {
+            let _ = ctx;
             self.path_prompt = Some((save, self.editor.path().to_owned()));
+        }
+    }
+
+    /// Ordinary user Open routes descriptors to the project owner and associates
+    /// Python files without running them. Internal entry opens use use_path.
+    fn open_user_path(&mut self, save: bool, path: &str, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
+        if !save && Path::new(path).file_name().and_then(|name| name.to_str()) == Some(crate::project::FILE_NAME) {
+            self.workspace_path(WorkspaceDialog::Project, PathBuf::from(path), ctx);
+            return;
+        }
+        self.use_path(save, path);
+        if save || !self.editor.notice.is_empty() { return; }
+        let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
+        if source.extension().and_then(|ext| ext.to_str()) != Some("py") { return; }
+        match self.project_descriptor() {
+            Ok(Some(descriptor)) => self.request_project_action(ProjectAction::Associate { descriptor, source }, ctx),
+            Ok(None) => {},
+            Err(error) => self.dock.record("Associate project", &error, true),
         }
     }
 
@@ -422,9 +502,9 @@ impl View {
         self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
-    fn save(&mut self) {
+    fn save(&mut self, ctx: &egui::Context) {
         if self.editor.path().is_empty() {
-            self.file_action(true);
+            self.file_action(true, ctx);
         } else {
             self.editor.notice = self.editor.save().err().unwrap_or_default();
             self.file_feedback("Save");
@@ -546,13 +626,13 @@ impl View {
 
     fn project_descriptor(&self) -> Result<Option<PathBuf>, String> {
         let Some(source) = self.editor.identity() else { return Ok(None); };
-        // A loaded named project remains the owner even before its Explorer scan completes.
-        if !self.project.targets().is_empty(){
-            if let Some(path)=self.project.path().filter(|path|path.parent().is_some_and(|root|source.starts_with(root))){
-                return Ok(Some(path.to_owned()));
-            }
-        }
-        crate::project::associated(source, self.explorer.root())
+        // Prefer the nearest descriptor, including a nested project, over a
+        // loaded ancestor. Keep the loaded descriptor as a fail-closed fallback
+        // if it disappeared from disk.
+        let loaded = self.project.path().filter(|path| path.parent().is_some_and(|root| source.starts_with(root)));
+        let boundary = self.explorer.root().filter(|root| source.starts_with(root))
+            .or_else(|| loaded.and_then(Path::parent));
+        Ok(crate::project::associated(source, boundary)?.or_else(|| loaded.map(Path::to_owned)))
     }
 
     pub(super) fn select_project_target(&mut self,index:usize)->Result<(),String>{
@@ -573,7 +653,7 @@ impl View {
         let current=self.project.selected_target();
         self.target_rendered=Some(self.project.targets()[current].name.clone());
         let mut selected=None;
-        ui.add_enabled_ui(enabled&&!self.project.dirty(),|ui|{
+        ui.add_enabled_ui(enabled,|ui|{
             egui::ComboBox::from_id_salt("project-target")
                 .selected_text(format!("{}: {}",if in_project{"Target"}else{"Project target"},self.project.targets()[current].name))
                 .show_ui(ui,|ui|{
@@ -585,14 +665,18 @@ impl View {
                     }
                 }).response.on_hover_text("Select a model entry; no model is run. Named target execution is not yet available.");
         });
-        if let Some(selected)=selected{
-            if let Err(error)=self.select_project_target(selected){self.dock.record("Project target",&error,true);}
+        if let Some(selected)=selected.filter(|index| *index != current) {
+            match self.project.saved_target_source(selected) {
+                Ok(source) => self.request_project_action(ProjectAction::Target(source), &ui.ctx().clone()),
+                Err(error) => self.dock.record("Project target", &error, true),
+            }
         }
     }
 
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
+        if self.project_switch.is_some() { return Err("Finish the pending project decision before Run".into()); }
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
-        if self.project.path() == Some(path.as_path()) && self.project.dirty() {
+        if self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
         }
         let project = crate::project::Project::load(&path)?;
@@ -614,7 +698,94 @@ impl View {
         }
     }
 
+    fn request_project_action(&mut self, action: ProjectAction, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
+        let needs_decision = match &action {
+            ProjectAction::Associate { descriptor, source } => self.project.association_needs_decision(descriptor, source),
+            _ => self.project.dirty(),
+        };
+        if needs_decision {
+            self.project_switch = Some(action);
+            self.project_switch_error.clear();
+        } else {
+            self.perform_project_action(action, ctx);
+        }
+    }
+
+    fn perform_project_action(&mut self, action: ProjectAction, ctx: &egui::Context) {
+        let result = match action {
+            ProjectAction::Open(path) => {
+                let result = self.project.open(path, true, ctx);
+                if result.is_ok() { self.recent_project_pending = true; }
+                result
+            }
+            ProjectAction::Create(source) => self.project.create(source, ctx),
+            ProjectAction::Associate { descriptor, source } => {
+                self.project.associate_source(descriptor, source, ctx).map(|started| {
+                    if started { self.source_project_pending = true; }
+                })
+            }
+            ProjectAction::Target(source) => {
+                match self.project.saved_target_index(&source) {
+                    Some(index) => self.select_project_target(index),
+                    None => Err("The requested target no longer exists in the saved project".into()),
+                }
+            }
+        };
+        if let Err(error) = result { self.dock.record("Project action", &error, true); }
+    }
+
+    pub(super) fn project_switch_pending(&self) -> bool { self.project_switch.is_some() }
+
+    pub(super) fn decide_project_switch(&mut self, decision: ProjectDecision, ctx: &egui::Context) {
+        if self.project_switch.is_none() || self.project.busy() || self.project_switch_saving { return; }
+        self.project_switch_error.clear();
+        match decision {
+            ProjectDecision::Cancel => { self.project_switch = None; }
+            ProjectDecision::Discard => {
+                self.project.revert();
+                if let Some(action) = self.project_switch.take() { self.perform_project_action(action, ctx); }
+            }
+            ProjectDecision::Save => match self.project.save(ctx) {
+                Ok(()) => self.project_switch_saving = true,
+                Err(error) => self.project_switch_error = error,
+            },
+        }
+    }
+
+    fn draw_project_switch(&mut self, ctx: &egui::Context) {
+        let Some(action) = &self.project_switch else { return; };
+        let destination = action.destination();
+        let mut decision = None;
+        let id = egui::Id::new("project-switch-decision");
+        egui::Modal::new(id)
+            .area(egui::Modal::default_area(id).fade_in(false))
+            .show(ctx, |ui| {
+                ui.set_max_width(480.0);
+                ui.heading("Save project settings?");
+                ui.label("The current project has unsaved settings.");
+                if let Some(path) = self.project.path() {
+                    ui.add(egui::Label::new(display_path(path)).wrap());
+                }
+                ui.separator();
+                ui.add(egui::Label::new(&destination).wrap());
+                if !self.project_switch_error.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.project_switch_error);
+                }
+                if self.project_switch_saving { ui.spinner(); }
+                ui.add_enabled_ui(!self.project.busy() && !self.project_switch_saving, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.button("Save").clicked() { decision = Some(ProjectDecision::Save); }
+                        if ui.button("Discard").clicked() { decision = Some(ProjectDecision::Discard); }
+                        if ui.button("Cancel").clicked() { decision = Some(ProjectDecision::Cancel); }
+                    });
+                });
+            });
+        if let Some(decision) = decision { self.decide_project_switch(decision, ctx); }
+    }
+
     pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
         let result = match dialog {
             WorkspaceDialog::Folder => {
                 let result=self.explorer.start(path,ctx);
@@ -622,9 +793,8 @@ impl View {
                 result
             },
             WorkspaceDialog::Project => {
-                let result=self.project.open(path,true,ctx);
-                if result.is_ok(){self.recent_project_pending=true;}
-                result
+                self.request_project_action(ProjectAction::Open(path), ctx);
+                Ok(())
             },
             WorkspaceDialog::ImportFolder(index) => self.project.set_folder(index, &path),
         };
@@ -652,15 +822,25 @@ impl View {
     }
 
     fn create_project(&mut self, ctx: &egui::Context) {
-        let result = if self.editor.path().is_empty() { Err("Save the Python file before creating a project".into()) }
-        else { self.project.create(PathBuf::from(self.editor.path()), ctx) };
-        if let Err(error) = result { self.dock.record("Create project", &error, true); }
+        if self.editor.path().is_empty() {
+            self.dock.record("Create project", "Save the Python file before creating a project", true);
+        } else {
+            self.request_project_action(ProjectAction::Create(PathBuf::from(self.editor.path())), ctx);
+        }
     }
 
-    fn open_project_settings(&mut self, ctx: &egui::Context) {
+    pub(super) fn toggle_explorer(&mut self) {
+        self.explorer.visible = !self.explorer.visible || self.project.visible;
+        self.project.visible = false;
+    }
+
+    pub(super) fn open_project_settings(&mut self, ctx: &egui::Context) {
+        self.explorer.visible = false;
+        self.project.visible = true;
+        if self.project.path().is_some() { return; }
         let result = match self.project_descriptor() {
             Ok(Some(path)) => self.project.open(path, false, ctx),
-            Ok(None) => Err("No proj.yml associated with the selected source".into()),
+            Ok(None) => Ok(()),
             Err(error) => Err(error),
         };
         if let Err(error) = result { self.dock.record("Project settings", &error, true); }
@@ -676,7 +856,24 @@ impl View {
             self.workspace_feedback("Explorer scan", result);
         }
         if let Some(result) = self.project.poll() {
+            if std::mem::take(&mut self.project_switch_saving) {
+                match result {
+                    Ok(_) => {
+                        self.project_switch_error.clear();
+                        let action = self.project_switch.take();
+                        if !self.close_prompt && !self.close_approved {
+                            if let Some(action) = action { self.perform_project_action(action, ctx); }
+                        }
+                    }
+                    Err(error) => {
+                        self.dock.record("Save project settings", &error, true);
+                        self.project_switch_error = error;
+                    }
+                }
+                return;
+            }
             let recent=std::mem::take(&mut self.recent_project_pending);
+            let associated=std::mem::take(&mut self.source_project_pending);
             match result {
                 Ok(entry) => {
                     self.dock.record("Project", "Descriptor loaded or saved", false);
@@ -685,11 +882,13 @@ impl View {
                             self.recent_record(super::recent::Kind::Project,&path);
                         }
                     }
-                    if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
-                        if !self.explorer.busy() {
-                            let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
-                            let result = self.explorer.start(root, ctx);
-                            if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
+                    if !associated {
+                        if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
+                            if !self.explorer.busy() {
+                                let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
+                                let result = self.explorer.start(root, ctx);
+                                if let Err(error) = result { self.dock.record("Explorer scan", &error, true); }
+                            }
                         }
                     }
                     if !self.close_prompt && !self.close_approved {
@@ -715,14 +914,15 @@ impl View {
             }
             ExplorerAction::OpenSource(path) => {
                 match self.explorer.source_path(&path).and_then(|path| path.to_str().map(str::to_owned).ok_or("Non-UTF-8 source path".into())) {
-                    Ok(path) => self.use_path(false, &path),
+                    Ok(path) => self.open_user_path(false, &path, ctx),
                     Err(error) => self.dock.record("Open source", &error, true),
                 }
             }
             ExplorerAction::OpenProject(path) => {
-                let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, false, ctx));
-                if result.is_ok(){self.recent_project_pending=true;}
-                if let Err(error) = result { self.dock.record("Open project", &error, true); }
+                match self.explorer.project_path(&path) {
+                    Ok(path) => self.request_project_action(ProjectAction::Open(path), ctx),
+                    Err(error) => self.dock.record("Open project", &error, true),
+                }
             }
         }
     }
@@ -730,7 +930,7 @@ impl View {
     fn modal_open(&self) -> bool {
         #[cfg(not(windows))]
         if self.path_prompt.is_some() || self.workspace_prompt.is_some() { return true; }
-        self.close_prompt || self.settings_open || self.tab_close_prompt.is_some()
+        self.close_prompt || self.settings_open || self.tab_close_prompt.is_some() || self.project_switch.is_some()
     }
 
     #[cfg(any(target_os="linux",windows))]
@@ -814,9 +1014,9 @@ impl View {
 
         if self.can_edit(client) {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) { self.new_file(); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true); }
-            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) { self.file_action(false, &ctx); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) { self.file_action(true, &ctx); }
+            else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) { self.save(&ctx); }
             else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) { self.close_file(); }
         }
 
@@ -829,13 +1029,13 @@ impl View {
                 ui.menu_button("File", |ui| {
                     ui.add_enabled_ui(self.can_edit(client), |ui| {
                         if ui.add(egui::Button::new("New").shortcut_text("Ctrl+N")).clicked() { ui.close(); self.new_file(); }
-                        if ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O")).clicked() { ui.close(); self.file_action(false); }
+                        if ui.add(egui::Button::new("Open…").shortcut_text("Ctrl+O")).clicked() { ui.close(); self.file_action(false, &ctx); }
                         if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
                         if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
                         self.recent_menu(ui,&ctx);
                         if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
-                        if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(); }
-                        if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.file_action(true); }
+                        if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(&ctx); }
+                        if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.file_action(true, &ctx); }
                         if ui.add_enabled(self.editor.dirty(), egui::Button::new("Discard changes")).clicked() {
                             self.editor.discard(); self.editor.notice.clear(); ui.close();
                         }
@@ -860,7 +1060,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     #[cfg(any(target_os="linux",windows))]
                     if ui.button("Assistant…").clicked() { self.assistant.open(); ui.close(); }
-                    if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
+                    if ui.add_enabled(self.project_switch.is_none(), egui::Button::new("Toggle Explorer")).clicked() { self.toggle_explorer(); ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
@@ -890,8 +1090,8 @@ impl View {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.add_enabled_ui(self.can_edit(client), |ui| {
                     if ui.add(theme::secondary_button("New")).on_hover_text("New source (Ctrl+N)").clicked() { self.new_file(); }
-                    if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked() { self.file_action(false); }
-                    if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked() { self.save(); }
+                    if ui.add(theme::secondary_button("Open…")).on_hover_text("Open source (Ctrl+O)").clicked() { self.file_action(false, &ctx); }
+                    if ui.add(theme::secondary_button("Save")).on_hover_text("Save source (Ctrl+S)").clicked() { self.save(&ctx); }
                 });
                 ui.separator();
                 let state = client.state();
@@ -936,14 +1136,33 @@ impl View {
                 }
                 ui.separator();
                 if ui.add(theme::secondary_button(format!("Problems ({})", self.dock.problem_count()))).clicked() { self.dock.select(Tab::Problems); }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("v{} · Preview", env!("CARGO_PKG_VERSION")));
-                });
             });
         });
         let active = self.editor.identity().map(Path::to_owned);
         let can_edit = self.can_edit(client);
-        if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) { self.explorer_action(action, &ctx); }
+        egui::Panel::left("activity-bar").resizable(false).exact_size(48.0).show(root, |ui| {
+            if activity_icon(ui, "Explorer", 0, self.explorer.visible && !self.project.visible, self.project_switch.is_none()).clicked() {
+                self.toggle_explorer();
+            }
+            if activity_icon(ui, "Project", 1, self.project.visible, self.project_switch.is_none() && !self.project.busy()).clicked() {
+                if self.project.visible { self.project.visible = false; }
+                else { self.open_project_settings(&ctx); }
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                if activity_icon(ui, "Connection settings", 2, self.settings_open, !self.modal_open()).clicked() {
+                    self.settings_open = true;
+                }
+            });
+        });
+        if self.project.visible {
+            match self.project.draw(root, can_edit) {
+                Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
+                Ok(None) => {},
+                Err(error) => self.dock.record("Project settings", &error, true),
+            }
+        } else if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) {
+            self.explorer_action(action, &ctx);
+        }
         let expanded = self.dock.expanded;
         let maximum=(root.available_height()-150.0).max(155.0);
         let height=self.dock.height(maximum);
@@ -1047,13 +1266,8 @@ impl View {
         if !self.close_prompt && !client.pending() && !self.project.busy() {
             self.draw_tab_close_prompt(&ctx);
         }
+        if !self.close_prompt && !client.pending() { self.draw_project_switch(&ctx); }
 
-        let project_enabled = self.can_edit(client);
-        match self.project.draw(&ctx, project_enabled) {
-            Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
-            Ok(None) => {},
-            Err(error) => self.dock.record("Project settings", &error, true),
-        }
         #[cfg(not(windows))]
         if let Some((dialog, mut path)) = self.workspace_prompt.take() {
             let mut open = true;
@@ -1085,7 +1299,7 @@ impl View {
             egui::Window::new(if save { "Save model as" } else { "Open model" })
                 .id(egui::Id::new("model-path-dialog")).open(&mut open).collapsible(false)
                 .show(&ctx, |ui| {
-                    ui.label("Enter the full Python filename");
+                    ui.label(if save { "Enter the full Python filename" } else { "Enter a Python filename or proj.yml" });
                     ui.text_edit_singleline(&mut path);
                     accepted = ui.add_enabled(!self.close_prompt && !client.pending() && !path.trim().is_empty(),
                         egui::Button::new(if save { "Save" } else { "Open" })).clicked();
@@ -1094,7 +1308,7 @@ impl View {
                 if save && PathBuf::from(&path).exists() && path != self.editor.path() {
                     self.editor.notice = "Choose a new filename; use Save for the current file".into();
                     self.file_feedback("Save As");
-                } else { self.use_path(save, &path); }
+                } else { self.open_user_path(save, &path, &ctx); }
             } else if open { self.path_prompt = Some((save, path)); }
         }
         #[cfg(any(target_os="linux",windows))]
@@ -1262,6 +1476,8 @@ mod project_target_tests{
             assert!(start.elapsed()<std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
         assert_eq!(view.project.selected_target(),0);
         assert_eq!(view.editor.identity(),Some(root.join("center/model.py").as_path()));
         view.editor.set_text("# unsaved center".into());
@@ -1331,6 +1547,7 @@ mod recent_tests {
         assert_eq!(view.recent.workspace()[0].path,second.join("proj.yml"));
         let item=Item{kind:Kind::File,path:source.clone()};
         view.recent_open(item.clone(),&ctx);
+        settle(&mut view,&ctx);
         assert_eq!(view.editor.text(),"# unsaved first model");
         assert_eq!(view.recent.files()[0],item);
         view.recent_open(Item{kind:Kind::Folder,path:first.clone()},&ctx);
@@ -1349,6 +1566,8 @@ mod recent_tests {
         assert!(view.project.dirty());
         assert_eq!(view.project.path(),Some(first.join("proj.yml").as_path()));
         assert_eq!(view.recent.workspace(),before);
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
         let files=view.recent.files().to_vec();
         view.recent_open(Item{kind:Kind::File,path:root.join("missing.py")},&ctx);
         assert!(!view.editor.notice.is_empty());
@@ -1358,5 +1577,288 @@ mod recent_tests {
         assert!(warning.is_none());
         assert_eq!(reopened.files(),view.recent.files());
         assert_eq!(reopened.workspace(),view.recent.workspace());
+    }
+}
+
+#[cfg(test)]
+mod source_project_association_tests {
+    use super::*;
+    use super::super::recent::{Item, Kind};
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.explorer.busy() || view.project.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn write_project(root: &Path, descriptor: &str, entries: &[&str]) {
+        std::fs::create_dir_all(root).unwrap();
+        std::fs::write(root.join("proj.yml"), descriptor).unwrap();
+        for entry in entries {
+            let path = root.join(entry);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "# saved").unwrap();
+        }
+    }
+
+    #[test]
+    fn ordinary_open_routes_project_and_selects_exact_target_without_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let single = root.join("single");
+        let multi = root.join("multi");
+        let single_yaml = "schema: 1\nentry: model.py\n";
+        let multi_yaml = "schema: 2\ntargets:\n  - {name: Center, entry: center/model.py}\n  - {name: Edge, entry: edge/model.py}\n";
+        write_project(&single, single_yaml, &["model.py"]);
+        write_project(&multi, multi_yaml, &["center/model.py", "edge/model.py", "helper.py"]);
+        let standalone = root.join("standalone.py");
+        std::fs::write(&standalone, "# saved standalone").unwrap();
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+
+        view.open_user_path(false, standalone.to_str().unwrap(), &ctx);
+        assert!(view.project.path().is_none());
+        assert!(!view.project.busy());
+        view.editor.set_text("# unsaved standalone".into());
+
+        let model = single.join("model.py");
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(single.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
+        assert!(view.explorer.root().is_none());
+
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        let edge = multi.join("edge/model.py");
+        view.explorer_action(ExplorerAction::OpenSource(edge.clone()), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(multi.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(edge.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
+        view.editor.set_text("# unsaved edge".into());
+
+        let helper = multi.join("helper.py");
+        view.explorer_action(ExplorerAction::OpenSource(helper.clone()), &ctx);
+        assert!(!view.project.busy());
+        assert_eq!(view.editor.identity(), Some(helper.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        view.editor.set_text("# unsaved helper".into());
+
+        let center = multi.join("center/model.py");
+        view.recent_open(Item { kind: Kind::File, path: center.clone() }, &ctx);
+        assert!(!view.project.busy());
+        assert_eq!(view.project.selected_target(), 0);
+        view.recent_open(Item { kind: Kind::File, path: edge.clone() }, &ctx);
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.editor.text(), "# unsaved edge");
+
+        // A genuine unsaved project draft blocks switching target or project,
+        // but does not lose the source tab or silently rewrite YAML.
+        view.project.set_folder(None, &multi).unwrap();
+        view.open_user_path(false, center.to_str().unwrap(), &ctx);
+        assert_eq!(view.editor.identity(), Some(center.as_path()));
+        assert_eq!(view.project.selected_target(), 1);
+        assert!(view.project.dirty());
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        view.open_user_path(false, model.to_str().unwrap(), &ctx);
+        assert_eq!(view.project.path(), Some(multi.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(model.as_path()));
+        assert!(view.project.dirty());
+        assert!(view.project_run_ready().is_err());
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert!(view.editor.contains_dirty_source("# unsaved standalone"));
+        assert!(view.editor.contains_dirty_source("# unsaved edge"));
+        assert!(view.editor.contains_dirty_source("# unsaved helper"));
+        assert_eq!(std::fs::read_to_string(single.join("proj.yml")).unwrap(), single_yaml);
+        assert_eq!(std::fs::read_to_string(multi.join("proj.yml")).unwrap(), multi_yaml);
+
+        // A direct descriptor open follows the project action, not the editor.
+        let mut fresh = View::default();
+        fresh.open_user_path(false, single.join("proj.yml").to_str().unwrap(), &ctx);
+        settle(&mut fresh, &ctx);
+        assert_eq!(fresh.editor.identity(), Some(model.as_path()));
+        assert_eq!(fresh.editor.tab_count(), 1);
+        assert_eq!(fresh.project.path(), Some(single.join("proj.yml").as_path()));
+        assert!(!fresh.project.dirty());
+    }
+
+    #[test]
+    fn nearest_nested_project_and_bad_or_missing_descriptor_never_silently_run_standalone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let outer = root.join("outer");
+        let inner = outer.join("inner");
+        write_project(&outer, "schema: 1\nentry: model.py\n", &["model.py"]);
+        write_project(&inner, "schema: 1\nentry: model.py\n", &["model.py"]);
+        let bad = outer.join("bad");
+        write_project(&bad, "schema: 999\nentry: model.py\n", &["model.py"]);
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.open_user_path(false, outer.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(outer.join("proj.yml").as_path()));
+        // The loaded project root is the search boundary even without Explorer.
+        view.open_user_path(false, inner.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(inner.join("proj.yml").as_path()));
+        view.open_user_path(false, bad.join("model.py").to_str().unwrap(), &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(inner.join("proj.yml").as_path()));
+        assert_eq!(view.editor.identity(), Some(bad.join("model.py").as_path()));
+        assert!(view.project_run_ready().is_err());
+        view.open_user_path(false, inner.join("model.py").to_str().unwrap(), &ctx);
+        std::fs::remove_file(inner.join("proj.yml")).unwrap();
+        assert!(view.project_run_ready().is_err());
+    }
+}
+
+#[cfg(test)]
+mod project_switch_tests {
+    use super::*;
+    use std::fs;
+
+    const SINGLE: &str = "schema: 1\nentry: model.py\n";
+
+    fn project(root: &Path) -> PathBuf {
+        fs::create_dir_all(root).unwrap();
+        fs::write(root.join("model.py"), "# saved source").unwrap();
+        fs::write(root.join("helper.py"), "# helper").unwrap();
+        let descriptor = root.join("proj.yml");
+        fs::write(&descriptor, SINGLE).unwrap();
+        descriptor
+    }
+
+    fn settle(view: &mut View, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while view.project.busy() || view.explorer.busy() {
+            view.poll_workspace(ctx);
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn dirty_open_cancel_discard_and_save_preserve_sources_and_recent_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let first = project(&root.join("first"));
+        let second = project(&root.join("second"));
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Folder, root.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.editor.set_text("# unsaved first model".into());
+        view.project.set_folder(None, first.parent().unwrap()).unwrap();
+        let recent = view.recent.workspace().to_vec();
+
+        view.workspace_path(WorkspaceDialog::Project, second.clone(), &ctx);
+        assert!(view.modal_open());
+        assert!(!view.project.busy());
+        assert!(view.project_run_ready().is_err());
+        assert_eq!(view.recent.workspace(), recent);
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        // Another action cannot replace the decision.
+        view.workspace_path(WorkspaceDialog::Folder, second.parent().unwrap().to_owned(), &ctx);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert!(!view.modal_open());
+        assert!(view.project.dirty());
+        assert_eq!(fs::read_to_string(&first).unwrap(), SINGLE);
+
+        view.workspace_path(WorkspaceDialog::Project, second.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Discard, &ctx);
+        settle(&mut view, &ctx);
+        assert_eq!(view.project.path(), Some(second.as_path()));
+        assert!(!view.project.dirty());
+        assert_eq!(fs::read_to_string(&first).unwrap(), SINGLE);
+        assert!(view.editor.contains_dirty_source("# unsaved first model"));
+
+        view.project.set_folder(None, second.parent().unwrap()).unwrap();
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        assert!(view.project_switch_saving);
+        assert!(view.modal_open());
+        settle(&mut view, &ctx);
+        assert!(!view.modal_open());
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        assert_eq!(view.editor.text(), "# unsaved first model");
+        assert_eq!(crate::project::Project::load(&second).unwrap().settings.import_paths, ["."]);
+        assert_eq!(view.explorer.root(), Some(root.as_path()));
+        assert_eq!(fs::read_to_string(first.parent().unwrap().join("model.py")).unwrap(), "# saved source");
+    }
+
+    #[test]
+    fn failed_save_keeps_decision_draft_and_external_descriptor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let first = project(&root.join("first"));
+        let second = project(&root.join("second"));
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Project, first.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.project.set_folder(None, first.parent().unwrap()).unwrap();
+        let external = format!("# external change\n{SINGLE}");
+        fs::write(&first, &external).unwrap();
+        view.workspace_path(WorkspaceDialog::Project, second, &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        settle(&mut view, &ctx);
+        assert!(view.modal_open());
+        assert!(!view.project_switch_saving);
+        assert!(view.project_switch_error.contains("changed on disk"));
+        assert!(view.project.dirty());
+        assert_eq!(view.project.path(), Some(first.as_path()));
+        assert_eq!(fs::read_to_string(&first).unwrap(), external);
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert!(view.project.dirty());
+        assert!(!view.modal_open());
+    }
+
+    #[test]
+    fn helper_and_current_entry_do_not_prompt_but_new_target_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let descriptor = root.join("proj.yml");
+        fs::write(&descriptor, "schema: 2\ntargets:\n  - {name: First, entry: first.py}\n  - {name: Second, entry: second.py}\n").unwrap();
+        for path in ["first.py", "second.py", "helper.py"] {
+            fs::write(root.join(path), "# source").unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut view = View::default();
+        view.workspace_path(WorkspaceDialog::Project, descriptor.clone(), &ctx);
+        settle(&mut view, &ctx);
+        view.project.set_folder(None, &root).unwrap();
+        view.open_user_path(false, root.join("helper.py").to_str().unwrap(), &ctx);
+        assert!(!view.modal_open());
+        view.open_user_path(false, root.join("first.py").to_str().unwrap(), &ctx);
+        assert!(!view.modal_open());
+        assert!(view.project.dirty());
+        view.open_user_path(false, root.join("second.py").to_str().unwrap(), &ctx);
+        assert!(view.modal_open());
+        assert_eq!(view.project.selected_target(), 0);
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
+        assert_eq!(view.editor.identity(), Some(root.join("second.py").as_path()));
+        assert_eq!(view.project.selected_target(), 0);
+        assert!(view.project.dirty());
+        view.request_project_action(ProjectAction::Target(root.join("second.py")), &ctx);
+        view.decide_project_switch(ProjectDecision::Save, &ctx);
+        settle(&mut view, &ctx);
+        assert!(!view.modal_open());
+        assert_eq!(view.project.selected_target(), 1);
+        assert_eq!(view.editor.identity(), Some(root.join("second.py").as_path()));
+        assert!(!view.project.dirty());
     }
 }

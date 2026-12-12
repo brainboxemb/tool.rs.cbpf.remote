@@ -16,10 +16,9 @@ from cbpf_remote_build.build import EVIDENCE, build, measured, performance, targ
 from cbpf_remote_verification.product import test
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
-from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve, track_tasks
+from .config import APP_DEPENDENT_TASKS, full_test_scope, matrix, read_config, resolve, track_tasks
 from cbpf_remote_verification.control import control, control_settings, wasm_control
 from .event import hosted_context
-from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
 from cbpf_remote_verification.wasm import validation as wasm_validation
 
@@ -97,7 +96,7 @@ def main():
     if not branch:
         branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
     target = os.getenv("GITHUB_BASE_REF", "") if args.ci else ""
-    event, base, paths = hosted_context(head) if args.ci else ("local", None, None)
+    event, base, paths, manual_scope = hosted_context(head) if args.ci else ("local", None, None, None)
     plan = {
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
@@ -109,10 +108,10 @@ def main():
     try:
         config = read_config(Path.cwd())
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
-                           event=event, paths=paths, full=args.full,
+                           event=event, paths=paths, full=args.full, manual_scope=manual_scope,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+        plan.update(resolved, modules=config["modules"], full_scope=full_test_scope(config["tasks"], tasks))
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
@@ -125,7 +124,7 @@ def main():
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
         "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules",
-        "prepared_image"
+        "prepared_image", "manual_scope"
     )}
     if args.plan:
         runners = matrix(config, resolved)
@@ -149,13 +148,12 @@ def main():
         track = "secure-engine" if tasks == ["wasm"] else "standard"
     plan["requested_tasks"] = tasks
     tasks = track_tasks(tasks, track)
-    plan.update(track=track, tasks=tasks, full_scope=tasks == track_tasks(config["tasks"], track))
+    plan.update(track=track, tasks=tasks, full_scope=full_test_scope(config["tasks"], tasks, track))
     write_json("build-plan.json", plan)
     print("Build track:", track, "| Tasks:", ", ".join(tasks) or "module tests", flush=True)
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
-    gui_config = gui_settings(dependencies["mesa"])
     control_config = control_settings(dependencies["solidcraft"])
 
     def record_rustc():
@@ -195,8 +193,14 @@ def main():
     def get_gui():
         nonlocal prepared_gui
         if prepared_gui is None:
-            prepared_gui = resources.enter_context(prepare_gui(gui_config, binary, args.ci))
+            from cbpf_remote_verification.gui import gui_settings, prepare_gui
+            settings = gui_settings(dependencies["mesa"])
+            prepared_gui = resources.enter_context(prepare_gui(settings, binary, args.ci))
         return prepared_gui
+
+    def verify_gui():
+        from cbpf_remote_verification.gui import gui, gui_settings
+        gui(gui_settings(dependencies["mesa"]), binary, args.ci, get_gui())
 
     def verify_cbpf_source():
         record_rustc()
@@ -215,7 +219,7 @@ def main():
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
-        "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
+        "gui": verify_gui,
         "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
                                    rustpython_revision=dependencies["rustpython"]["revision"]),
