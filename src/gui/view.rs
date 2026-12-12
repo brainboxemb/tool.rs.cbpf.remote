@@ -55,6 +55,27 @@ fn activity_icon(ui: &mut egui::Ui, name: &str, kind: u8, selected: bool, enable
 #[derive(Clone, Copy)]
 pub(super) enum WorkspaceDialog { Folder, Project, ImportFolder(Option<usize>) }
 
+enum ProjectAction {
+    Open(PathBuf),
+    Create(PathBuf),
+    Associate { descriptor: PathBuf, source: PathBuf },
+    Target(PathBuf),
+}
+
+impl ProjectAction {
+    fn destination(&self) -> String {
+        match self {
+            Self::Open(path) => format!("Open project: {}", path.display()),
+            Self::Create(path) => format!("Create project for: {}", path.display()),
+            Self::Associate { descriptor, .. } => format!("Associate project: {}", descriptor.display()),
+            Self::Target(path) => format!("Select target: {}", path.display()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ProjectDecision { Save, Discard, Cancel }
+
 #[derive(Default)]
 pub(super) struct View {
     #[cfg(any(target_os="linux",windows))]
@@ -82,6 +103,9 @@ pub(super) struct View {
     recent_folder_pending: bool,
     recent_project_pending: bool,
     source_project_pending: bool,
+    project_switch: Option<ProjectAction>,
+    project_switch_saving: bool,
+    project_switch_error: String,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -197,7 +221,7 @@ impl View {
             }
             _ => {}
         }
-        if client.pending() || self.close_approved || self.close_prompt || self.project.busy() {
+        if client.pending() || self.close_approved || self.close_prompt || self.project.busy() || self.project_switch.is_some() {
             return Err("Finish the pending workbench action first".into());
         }
         // The local connection settings panel may initiate connection actions.
@@ -451,6 +475,7 @@ impl View {
     /// Ordinary user Open routes descriptors to the project owner and associates
     /// Python files without running them. Internal entry opens use use_path.
     fn open_user_path(&mut self, save: bool, path: &str, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
         if !save && Path::new(path).file_name().and_then(|name| name.to_str()) == Some(crate::project::FILE_NAME) {
             self.workspace_path(WorkspaceDialog::Project, PathBuf::from(path), ctx);
             return;
@@ -460,11 +485,7 @@ impl View {
         let Some(source) = self.editor.identity().map(Path::to_owned) else { return; };
         if source.extension().and_then(|ext| ext.to_str()) != Some("py") { return; }
         match self.project_descriptor() {
-            Ok(Some(descriptor)) => match self.project.associate_source(descriptor, source, ctx) {
-                Ok(true) => self.source_project_pending = true,
-                Ok(false) => {},
-                Err(error) => self.dock.record("Associate project", &error, true),
-            },
+            Ok(Some(descriptor)) => self.request_project_action(ProjectAction::Associate { descriptor, source }, ctx),
             Ok(None) => {},
             Err(error) => self.dock.record("Associate project", &error, true),
         }
@@ -632,7 +653,7 @@ impl View {
         let current=self.project.selected_target();
         self.target_rendered=Some(self.project.targets()[current].name.clone());
         let mut selected=None;
-        ui.add_enabled_ui(enabled&&!self.project.dirty(),|ui|{
+        ui.add_enabled_ui(enabled,|ui|{
             egui::ComboBox::from_id_salt("project-target")
                 .selected_text(format!("{}: {}",if in_project{"Target"}else{"Project target"},self.project.targets()[current].name))
                 .show_ui(ui,|ui|{
@@ -644,12 +665,16 @@ impl View {
                     }
                 }).response.on_hover_text("Select a model entry; no model is run. Named target execution is not yet available.");
         });
-        if let Some(selected)=selected{
-            if let Err(error)=self.select_project_target(selected){self.dock.record("Project target",&error,true);}
+        if let Some(selected)=selected.filter(|index| *index != current) {
+            match self.project.saved_target_source(selected) {
+                Ok(source) => self.request_project_action(ProjectAction::Target(source), &ui.ctx().clone()),
+                Err(error) => self.dock.record("Project target", &error, true),
+            }
         }
     }
 
     pub(super) fn project_run_ready(&self) -> Result<(), String> {
+        if self.project_switch.is_some() { return Err("Finish the pending project decision before Run".into()); }
         let Some(path) = self.project_descriptor()? else { return Ok(()); };
         if self.project.dirty() {
             return Err("Save or revert the project settings before Run".into());
@@ -673,7 +698,86 @@ impl View {
         }
     }
 
+    fn request_project_action(&mut self, action: ProjectAction, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
+        let needs_decision = match &action {
+            ProjectAction::Associate { descriptor, source } => self.project.association_needs_decision(descriptor, source),
+            _ => self.project.dirty(),
+        };
+        if needs_decision {
+            self.project_switch = Some(action);
+            self.project_switch_error.clear();
+        } else {
+            self.perform_project_action(action, ctx);
+        }
+    }
+
+    fn perform_project_action(&mut self, action: ProjectAction, ctx: &egui::Context) {
+        let result = match action {
+            ProjectAction::Open(path) => {
+                let result = self.project.open(path, true, ctx);
+                if result.is_ok() { self.recent_project_pending = true; }
+                result
+            }
+            ProjectAction::Create(source) => self.project.create(source, ctx),
+            ProjectAction::Associate { descriptor, source } => {
+                self.project.associate_source(descriptor, source, ctx).map(|started| {
+                    if started { self.source_project_pending = true; }
+                })
+            }
+            ProjectAction::Target(source) => {
+                match self.project.saved_target_index(&source) {
+                    Some(index) => self.select_project_target(index),
+                    None => Err("The requested target no longer exists in the saved project".into()),
+                }
+            }
+        };
+        if let Err(error) = result { self.dock.record("Project action", &error, true); }
+    }
+
+    fn decide_project_switch(&mut self, decision: ProjectDecision, ctx: &egui::Context) {
+        if self.project_switch.is_none() || self.project.busy() || self.project_switch_saving { return; }
+        self.project_switch_error.clear();
+        match decision {
+            ProjectDecision::Cancel => { self.project_switch = None; }
+            ProjectDecision::Discard => {
+                self.project.revert();
+                if let Some(action) = self.project_switch.take() { self.perform_project_action(action, ctx); }
+            }
+            ProjectDecision::Save => match self.project.save(ctx) {
+                Ok(()) => self.project_switch_saving = true,
+                Err(error) => self.project_switch_error = error,
+            },
+        }
+    }
+
+    fn draw_project_switch(&mut self, ctx: &egui::Context) {
+        let Some(action) = &self.project_switch else { return; };
+        let destination = action.destination();
+        let mut decision = None;
+        egui::Window::new("Save project settings?")
+            .id(egui::Id::new("project-switch-decision"))
+            .collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.label("The current project has unsaved settings.");
+                if let Some(path) = self.project.path() { ui.label(path.display().to_string()); }
+                ui.label(&destination);
+                if !self.project_switch_error.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.project_switch_error);
+                }
+                if self.project_switch_saving { ui.spinner(); }
+                ui.add_enabled_ui(!self.project.busy() && !self.project_switch_saving, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.button("Save").clicked() { decision = Some(ProjectDecision::Save); }
+                        if ui.button("Discard").clicked() { decision = Some(ProjectDecision::Discard); }
+                        if ui.button("Cancel").clicked() { decision = Some(ProjectDecision::Cancel); }
+                    });
+                });
+            });
+        if let Some(decision) = decision { self.decide_project_switch(decision, ctx); }
+    }
+
     pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
+        if self.project_switch.is_some() || self.project.busy() { return; }
         let result = match dialog {
             WorkspaceDialog::Folder => {
                 let result=self.explorer.start(path,ctx);
@@ -681,9 +785,8 @@ impl View {
                 result
             },
             WorkspaceDialog::Project => {
-                let result=self.project.open(path,true,ctx);
-                if result.is_ok(){self.recent_project_pending=true;}
-                result
+                self.request_project_action(ProjectAction::Open(path), ctx);
+                Ok(())
             },
             WorkspaceDialog::ImportFolder(index) => self.project.set_folder(index, &path),
         };
@@ -711,9 +814,11 @@ impl View {
     }
 
     fn create_project(&mut self, ctx: &egui::Context) {
-        let result = if self.editor.path().is_empty() { Err("Save the Python file before creating a project".into()) }
-        else { self.project.create(PathBuf::from(self.editor.path()), ctx) };
-        if let Err(error) = result { self.dock.record("Create project", &error, true); }
+        if self.editor.path().is_empty() {
+            self.dock.record("Create project", "Save the Python file before creating a project", true);
+        } else {
+            self.request_project_action(ProjectAction::Create(PathBuf::from(self.editor.path())), ctx);
+        }
     }
 
     pub(super) fn toggle_explorer(&mut self) {
@@ -743,6 +848,21 @@ impl View {
             self.workspace_feedback("Explorer scan", result);
         }
         if let Some(result) = self.project.poll() {
+            if std::mem::take(&mut self.project_switch_saving) {
+                match result {
+                    Ok(_) => {
+                        self.project_switch_error.clear();
+                        if !self.close_prompt && !self.close_approved {
+                            if let Some(action) = self.project_switch.take() { self.perform_project_action(action, ctx); }
+                        }
+                    }
+                    Err(error) => {
+                        self.dock.record("Save project settings", &error, true);
+                        self.project_switch_error = error;
+                    }
+                }
+                return;
+            }
             let recent=std::mem::take(&mut self.recent_project_pending);
             let associated=std::mem::take(&mut self.source_project_pending);
             match result {
@@ -790,9 +910,10 @@ impl View {
                 }
             }
             ExplorerAction::OpenProject(path) => {
-                let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, true, ctx));
-                if result.is_ok(){self.recent_project_pending=true;}
-                if let Err(error) = result { self.dock.record("Open project", &error, true); }
+                match self.explorer.project_path(&path) {
+                    Ok(path) => self.request_project_action(ProjectAction::Open(path), ctx),
+                    Err(error) => self.dock.record("Open project", &error, true),
+                }
             }
         }
     }
@@ -800,7 +921,7 @@ impl View {
     fn modal_open(&self) -> bool {
         #[cfg(not(windows))]
         if self.path_prompt.is_some() || self.workspace_prompt.is_some() { return true; }
-        self.close_prompt || self.settings_open || self.tab_close_prompt.is_some()
+        self.close_prompt || self.settings_open || self.tab_close_prompt.is_some() || self.project_switch.is_some()
     }
 
     #[cfg(any(target_os="linux",windows))]
@@ -1011,10 +1132,10 @@ impl View {
         let active = self.editor.identity().map(Path::to_owned);
         let can_edit = self.can_edit(client);
         egui::Panel::left("activity-bar").resizable(false).exact_size(48.0).show(root, |ui| {
-            if activity_icon(ui, "Explorer", 0, self.explorer.visible && !self.project.visible, true).clicked() {
+            if activity_icon(ui, "Explorer", 0, self.explorer.visible && !self.project.visible, self.project_switch.is_none()).clicked() {
                 self.toggle_explorer();
             }
-            if activity_icon(ui, "Project", 1, self.project.visible, true).clicked() {
+            if activity_icon(ui, "Project", 1, self.project.visible, self.project_switch.is_none() && !self.project.busy()).clicked() {
                 if self.project.visible { self.project.visible = false; }
                 else { self.open_project_settings(&ctx); }
             }
@@ -1136,6 +1257,7 @@ impl View {
         if !self.close_prompt && !client.pending() && !self.project.busy() {
             self.draw_tab_close_prompt(&ctx);
         }
+        if !self.close_prompt && !client.pending() { self.draw_project_switch(&ctx); }
 
         #[cfg(not(windows))]
         if let Some((dialog, mut path)) = self.workspace_prompt.take() {
@@ -1434,6 +1556,8 @@ mod recent_tests {
         assert!(view.project.dirty());
         assert_eq!(view.project.path(),Some(first.join("proj.yml").as_path()));
         assert_eq!(view.recent.workspace(),before);
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
         let files=view.recent.files().to_vec();
         view.recent_open(Item{kind:Kind::File,path:root.join("missing.py")},&ctx);
         assert!(!view.editor.notice.is_empty());
@@ -1534,12 +1658,15 @@ mod source_project_association_tests {
         assert_eq!(view.editor.identity(), Some(center.as_path()));
         assert_eq!(view.project.selected_target(), 1);
         assert!(view.project.dirty());
-        assert!(view.dock.problem_text().contains("Save or revert"));
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
         view.open_user_path(false, model.to_str().unwrap(), &ctx);
         assert_eq!(view.project.path(), Some(multi.join("proj.yml").as_path()));
         assert_eq!(view.editor.identity(), Some(model.as_path()));
         assert!(view.project.dirty());
         assert!(view.project_run_ready().is_err());
+        assert!(view.project_switch.is_some());
+        view.decide_project_switch(ProjectDecision::Cancel, &ctx);
         assert!(view.editor.contains_dirty_source("# unsaved standalone"));
         assert!(view.editor.contains_dirty_source("# unsaved edge"));
         assert!(view.editor.contains_dirty_source("# unsaved helper"));
