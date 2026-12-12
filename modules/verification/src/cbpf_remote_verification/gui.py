@@ -189,7 +189,7 @@ def gui(settings: dict, binary: Path, ci: bool, prepared: Path | None = None) ->
         if (project["named_source_tabs"] != 7 or project["named_dirty_tabs"] != 4
                 or not all(project[key] is True for key in ("named_targets_verified","named_target_dropdown_rendered",
                     "named_dirty_tabs_preserved","named_target_run_refused","named_no_cad",
-                    "automatic_source_association_verified","project_panel_switch_verified","project_switch_decisions_verified","yaml_editor_verified"))):
+                    "automatic_source_association_verified","existing_tab_association_verified","project_panel_switch_verified","project_switch_decisions_verified","yaml_editor_verified"))):
             raise ValueError("Named project target GUI acceptance failed")
         if any((named / name).read_bytes() != content for name, content in named_files.items()):
             raise ValueError("Named project source or descriptor changed")

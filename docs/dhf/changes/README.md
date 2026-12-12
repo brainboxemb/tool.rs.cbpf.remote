@@ -183,6 +183,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
+| I093 | [Standard third-party license evidence](0093-license-evidence.md) |
+
 | I094 | [Window version placement](0094-window-version.md) |
 | I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
 
@@ -201,7 +203,9 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I105 | [YAML editor and project activation](0105-yaml-editor.md) |
 
-| I093 | [Standard third-party license evidence](0093-license-evidence.md) |
+| I106 | [Project association on editor tab selection](0106-tab-association.md) |
+
+| I107 | [Project report evidence](0107-project-report-evidence.md) |
 
 ## Evidence
 

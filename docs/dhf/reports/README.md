@@ -241,6 +241,8 @@ Write a report after every work session. A report records results, not intended 
 | [I105-01](I105-01.md) | YAML editor implementation and Linux verification |
 | [I105-02](I105-02.md) | Windows tests, DEV merge and Bracket diagnostic follow-up |
 
+| [I106-01](I106-01.md) | Tab association merged; both permanent platforms passed; ray parity and license/report follow-up |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

@@ -3,6 +3,9 @@
 pub(super) use crate::document::{Editor, RunSource};
 use eframe::egui;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TabAction { Select(u64), Close(u64) }
+
 impl Editor {
     pub(super) fn widget_id(&self) -> egui::Id { egui::Id::new(("source-editor", self.active_id())) }
 
@@ -56,7 +59,7 @@ impl Editor {
             |text|self.update_agent_model(id,revision,&text))
     }
 
-    pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<u64> {
+    pub(super) fn draw_source(&mut self, ui: &mut egui::Ui) -> Option<TabAction> {
         let selected = self.active_id();
         let mut requested = None;
         let mut close_requested = None;
@@ -89,7 +92,7 @@ impl Editor {
                 }
             });
         });
-        if let Some(id) = requested { let _ = self.select(id); }
+        // The View owns project association and dirty-switch decisions.
         ui.separator();
         if !self.path().is_empty() {
             let path=std::path::Path::new(self.path());
@@ -141,7 +144,7 @@ impl Editor {
                 });
             });
         });
-        close_requested
+        close_requested.map(TabAction::Close).or_else(|| requested.map(TabAction::Select))
     }
 }
 
@@ -363,12 +366,60 @@ mod tests {
                 });
                 output.textures_delta.clear();
             }
-            assert_eq!(requested, Some(first));
+            assert_eq!(requested, Some(TabAction::Close(first)));
             assert_eq!(editor.active_id(), active);
-            editor.close_tab(requested.unwrap(), false).unwrap();
+            editor.close_tab(first, false).unwrap();
             assert_eq!(editor.tab_count(), 1);
             assert_eq!(editor.active_id(), active);
         }
+    }
+
+    #[test]
+    fn rendered_tab_click_reports_selection_to_view_without_changing_buffer() {
+        fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == label =>
+                    Some(text.pos + text.galley.size() / 2.0),
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, label)),
+                _ => None,
+            }
+        }
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("first.py");
+        std::fs::write(&file, "# first").unwrap();
+        let mut editor = Editor::default();
+        editor.open_path(file.to_str().unwrap()).unwrap();
+        let first = editor.active_id();
+        editor.set_text("# unsaved first".into());
+        editor.new_buffer().unwrap();
+        let active = editor.active_id();
+        editor.set_text("# unsaved second".into());
+        let mut action = None;
+        let mut frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_max_width(360.0); ui.set_max_height(300.0);
+            action = editor.draw_source(ui);
+        });
+        frame.textures_delta.clear();
+        let pos = frame.shapes.iter().find_map(|s| find(&s.shape, "first.py *")).unwrap();
+        assert!(action.is_none());
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                events: vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.set_max_width(360.0); ui.set_max_height(300.0);
+                action = editor.draw_source(ui);
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(action, Some(TabAction::Select(first)));
+        assert_eq!(editor.active_id(), active);
+        assert_eq!(editor.text(), "# unsaved second");
+        assert!(editor.contains_dirty_source("# unsaved first"));
     }
 
     #[test]

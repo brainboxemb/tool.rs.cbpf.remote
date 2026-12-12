@@ -497,7 +497,10 @@ impl Smoke {
                             if view.editor.identity()!=Some(root.join("named/edge.py").as_path()){
                                 return Err("Named target did not open expected editor".into());
                             }
-                            view.select_project_target(0)?;
+                            let center = root.join("named/center.py");
+                            let id = view.editor.tabs().iter().find(|tab| std::path::Path::new(tab.path()) == center.as_path())
+                                .map(|tab| tab.id()).ok_or("Missing existing center source tab")?;
+                            view.select_source_tab(id, ctx)?;
                             self.phase=13;
                         }
                         13 if view.target_rendered.as_deref()==Some("Center")=>{
@@ -517,7 +520,7 @@ impl Smoke {
                                 "recent_order_verified":true,"recent_reopen_verified":true,"recent_reload_verified":true,
                                 "recent_clear_verified":true,"recent_no_cad":true,
                                 "named_targets_verified":true,"named_target_dropdown_rendered":true,
-                                "automatic_source_association_verified":true,"project_panel_switch_verified":true,"project_switch_decisions_verified":true,
+                                "automatic_source_association_verified":true,"existing_tab_association_verified":true,"project_panel_switch_verified":true,"project_switch_decisions_verified":true,
                                 "named_dirty_tabs_preserved":true,"named_target_run_refused":true,
                                 "named_no_cad":true,"named_source_tabs":view.editor.tab_count(),
                                 "named_dirty_tabs":view.editor.dirty_count()}));
