@@ -776,7 +776,7 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         return
                     if binary is None:
                         raise ValueError("Standard product test requires its executable")
-                    from .ray_parity import observe_desktop, verify_parity
+                    from .ray_parity import observe_desktop, parity_outcomes
                     observe_desktop(port, token, original, original_geometry, active=True)
                     result = measured_control_check("Direct control check", "direct-control-error", token,
                                       [str(binary), "--solidcraft-check", str(port), str(token_file)],
@@ -847,8 +847,9 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
                     observe_desktop(port, token, original, original_geometry, active=False)
+                    outcomes = parity_outcomes()
                     check_bracket(port, token, binary, token_file, app_env, root)
-                    verify_parity()
+                    assert all(outcomes.values()), outcomes
                 finally:
                     if host.poll() is None:
                         host.terminate()

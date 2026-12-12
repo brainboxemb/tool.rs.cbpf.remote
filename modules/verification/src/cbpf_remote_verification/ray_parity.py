@@ -19,7 +19,7 @@ CLI_ASSETS = {
     "posix": ("solidcraft-cli-0.62.0-linux-x86_64.tar.gz",
               "95b8edbcf85d2e3674d302a0110df48987f32159c89395dffd6dd4b6f1bdb464"),
     "nt": ("solidcraft-cli-0.62.0-windows-x64.zip",
-           "c4447929eb7e680148969f44b36f92b8e975cda500cfa592ea7ccb37"),
+           "c4447929eb7e680148969f44b36f92b8e975d8e7f6a31ca500cfa592ea7ccb37"),
 }
 
 
@@ -116,8 +116,8 @@ def same_hit(actual, expected):
     return "depth" in actual and math.isclose(actual["depth"], expected["depth"], rel_tol=0, abs_tol=1e-9)
 
 
-def verify_parity():
-    """Called after the original Bracket acceptance, never instead of it."""
+def parity_outcomes():
+    """Retain the independent comparison even if Bracket subsequently fails."""
     headless = json.loads((EVIDENCE / "ray-headless.json").read_text(encoding="utf-8"))["reply"]
     outcomes = {}
     for mode in ("active", "background"):
@@ -129,4 +129,4 @@ def verify_parity():
                           and len(hits) == len(headless["hits"])
                           and all(same_hit(a, b) for a, b in zip(hits, headless["hits"], strict=True)))
     write_evidence("ray-parity.json", outcomes)
-    assert all(outcomes.values()), outcomes
+    return outcomes
