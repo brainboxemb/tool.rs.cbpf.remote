@@ -171,6 +171,9 @@ def product_scope(path):
     if path == "modules/verification/src/cbpf_remote_verification/wasm.py":
         return {"wasm"}, True
 
+    if path == "modules/verification/src/cbpf_remote_verification/gui.py":
+        return {"build", "test", "gui", "control"}, True
+
     if path.startswith(("src/", "tests/")):
         tasks = {"build", "test"}
         if path.startswith("src/gui/") or path in ("src/gui.rs", "src/main.rs") or windows:
