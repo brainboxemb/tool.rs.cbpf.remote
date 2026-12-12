@@ -658,6 +658,9 @@ impl View {
     }
 
     fn open_project_settings(&mut self, ctx: &egui::Context) {
+        self.explorer.visible = false;
+        self.project.visible = true;
+        if self.project.path().is_some() { return; }
         let result = match self.project_descriptor() {
             Ok(Some(path)) => self.project.open(path, false, ctx),
             Ok(None) => Err("No proj.yml associated with the selected source".into()),
@@ -720,7 +723,7 @@ impl View {
                 }
             }
             ExplorerAction::OpenProject(path) => {
-                let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, false, ctx));
+                let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, true, ctx));
                 if result.is_ok(){self.recent_project_pending=true;}
                 if let Err(error) = result { self.dock.record("Open project", &error, true); }
             }
@@ -860,7 +863,7 @@ impl View {
                 ui.menu_button("View", |ui| {
                     #[cfg(any(target_os="linux",windows))]
                     if ui.button("Assistant…").clicked() { self.assistant.open(); ui.close(); }
-                    if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; ui.close(); }
+                    if ui.button("Toggle Explorer").clicked() { self.explorer.visible = !self.explorer.visible; if self.explorer.visible { self.project.visible = false; } ui.close(); }
                     if ui.add_enabled(self.can_edit(client), egui::Button::new("Project Settings…")).clicked() { self.open_project_settings(&ctx); ui.close(); }
                     for (label, tab) in [("Problems", Tab::Problems), ("Output", Tab::Output), ("Communication", Tab::Communication), ("Parameters", Tab::Parameters), ("Runs", Tab::Runs)] {
                         if ui.button(label).clicked() { self.dock.select(tab); ui.close(); }
@@ -940,7 +943,30 @@ impl View {
         });
         let active = self.editor.identity().map(Path::to_owned);
         let can_edit = self.can_edit(client);
-        if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) { self.explorer_action(action, &ctx); }
+        egui::Panel::left("activity-bar").resizable(false).exact_size(48.0).show(root, |ui| {
+            if ui.selectable_label(self.explorer.visible && !self.project.visible, "Files").on_hover_text("Explorer").clicked() {
+                self.explorer.visible = !self.explorer.visible || self.project.visible;
+                self.project.visible = false;
+            }
+            if ui.selectable_label(self.project.visible, "Proj").on_hover_text("Project settings").clicked() {
+                if self.project.visible { self.project.visible = false; }
+                else { self.open_project_settings(&ctx); }
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                if ui.add_enabled(!self.modal_open(), egui::Button::new("Setup")).on_hover_text("Connection settings").clicked() {
+                    self.settings_open = true;
+                }
+            });
+        });
+        if self.project.visible {
+            match self.project.draw(root, can_edit) {
+                Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
+                Ok(None) => {},
+                Err(error) => self.dock.record("Project settings", &error, true),
+            }
+        } else if let Some(action) = self.explorer.draw(root, active.as_deref(), can_edit) {
+            self.explorer_action(action, &ctx);
+        }
         let expanded = self.dock.expanded;
         let maximum=(root.available_height()-150.0).max(155.0);
         let height=self.dock.height(maximum);
@@ -1045,12 +1071,6 @@ impl View {
             self.draw_tab_close_prompt(&ctx);
         }
 
-        let project_enabled = self.can_edit(client);
-        match self.project.draw(&ctx, project_enabled) {
-            Ok(Some(index)) => self.workspace_dialog(WorkspaceDialog::ImportFolder(index), &ctx),
-            Ok(None) => {},
-            Err(error) => self.dock.record("Project settings", &error, true),
-        }
         #[cfg(not(windows))]
         if let Some((dialog, mut path)) = self.workspace_prompt.take() {
             let mut open = true;
@@ -1259,6 +1279,8 @@ mod project_target_tests{
             assert!(start.elapsed()<std::time::Duration::from_secs(5));
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert!(!view.project.visible);
+        assert!(!view.project.dirty());
         assert_eq!(view.project.selected_target(),0);
         assert_eq!(view.editor.identity(),Some(root.join("center/model.py").as_path()));
         view.editor.set_text("# unsaved center".into());
