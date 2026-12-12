@@ -60,3 +60,37 @@ Tests A04 and A15 require the reviewed trusted acquisition mechanism; a fixture-
 ## Status
 
 Proposal only. I073 #203 and I082 #218 remain draft pending the decision. No permission, dependency, runtime, release or source change is authorized by this document.
+
+
+## Concrete decision for the first Standard release — 2026-12-12
+
+The ordinary workbench is intended to edit and run local Python projects, including the 33 descriptors now in catalog DEV (51 published targets; eight import sibling components). The existing strict authorship/provenance rule and unrestricted ordinary editing are not simultaneously implementable by checking filenames, hashes or a human clicking Run. Those checks cannot establish whether a Python file was produced by an agent outside Remote. Do not silently classify that source as human-authored.
+
+### Recommended policy to review (choice B, not yet approved)
+
+Standard is an explicitly user-operated local Python application, not an isolation boundary. The user selects a local workspace or standalone file and intentionally starts Run/Apply. Opening a file, selecting a target, saving, pasting, or accepting Assistant text does not start execution. Source whose origin is known to be Agent in Remote remains denied on Standard; the application must not claim that a local file with unverified authorship has proven human origin. The user is responsible for trusting the local Python and all its helpers before running it.
+
+This would be an explicit amendment of I045's denial of every Unknown source, not a way of satisfying that requirement by relabeling Unknown. A local agent with OS-level access cannot be reliably distinguished from a human by a path, CLI invocation or same-user process token. Standard must never be marketed as protecting against that threat. Keep external Assistant launch/approval and autonomous execution disabled. The opt-in existing local MCP adapter retains only its current seven connection/inspection tools; no model.run, parameters.apply, source edit or arbitrary engine command through it. A caller cannot turn a source path or JSON flag into permission to use a future isolated capability.
+
+If the maintainer instead retains the strict rule, use choice A: verify a reviewed trusted publisher/source acquisition mechanism for the exact entry, descriptor and every helper, with no arbitrary local edits admitted in Standard. A pinned Git revision or content hash alone is identity, not proof of authorship. Unknown/Agent source must use the separately verified isolated product (choice C). This limits ordinary Standard editing until that product exists.
+
+### Implementation work common to either decision
+
+- Reuse the refreshed I082 branch for the project target binding and I084 for actual catalog CAD checks; do not merge them as a permission change. Their current private helper staging occurs inside the embedded Python worker. It is an identity check before model callbacks, not proof of provenance before interpreter startup.
+- Capture the selected source and descriptor revision once, resolve the ordered workspace import directories and capture helper bytes with the configured bounds. Keep the existing CBPF import API for loading the approved snapshot. Do not let a descriptor enlarge the selected workspace. Record the exact identity, not a mutable trusted flag.
+- I096 moves source validation before the existing Apply pre-read. The final admission boundary must also check the whole project snapshot before CAD traffic. Keep stale source/target/helper and parameter revision checks, and use the exact admitted snapshot for evaluation.
+- Review CLI and internal worker separately. The current `--internal-model` accepts a generic source frame; a private argument is not an authorization boundary. Under strict A the evaluator must verify the admission proof itself, and fixed test fixtures must not provide a generic escape. Under proposed B, define the local CLI/internal worker threat model explicitly; arbitrary same-user program launch is outside Standard isolation claims, not evidence that agents have been contained. Never expose the worker as an external MCP/Assistant execution tool.
+
+### Decision-specific acceptance
+
+| Case | Strict A (current) | Proposed B (requires explicit approval) |
+| --- | --- | --- |
+| Local file, ordinary edits, no proven authorship | Deny before interpreter and CAD | User-initiated local Run only, no claim of verified authorship |
+| Local project with exact helper snapshot | Admit only if all origins verified | User-initiated local Run with bounded workspace snapshot; known Agent helper denied |
+| Accepted Assistant replacement or known Agent buffer | Deny | Deny |
+| Open, save, switch target, external MCP request | No execution | No execution |
+| Changed target, descriptor, helper or stale Apply | Deny stale operation | Deny stale operation |
+| Missing isolated guest / failed isolated run | No Standard fallback | No Standard fallback |
+| Actual HUB75 named project Run / Apply | Verified source acquisition needed | Exact reviewed local test inputs after policy amendment |
+
+Neither option changes geometry verification or the source license. Review and record the selected rule in I045, AGENTS.md and the executable-specific acceptance tests before merging changes that widen ordinary source execution. No new permission is authorized by this proposal.

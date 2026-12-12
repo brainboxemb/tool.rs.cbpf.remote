@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/213-i080-project-targets
+branch: issue/241-i088-model-filename
 modules: all
-tasks: [build, test, gui]
+tasks: [wasm]
 platforms: [linux, windows]
