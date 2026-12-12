@@ -121,9 +121,13 @@ class WasmFixtureTests(unittest.TestCase):
         def write_result(*args, **kwargs):
             (self.evidence / "wasm-real-cad.json").write_text(json.dumps(evidence), encoding="utf-8")
 
-        with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):
-            result = real_cad_fixture(self.root, 12345, self.root / "token")
-        self.assertEqual(result["guest_sha256"], self.identity["sha256"])
+        for platform, timeout in (("linux", 120), ("win32", 180)):
+            with self.subTest(platform=platform), \
+                 patch("cbpf_remote_verification.wasm.sys.platform", platform), \
+                 patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result) as cargo:
+                result = real_cad_fixture(self.root, 12345, self.root / "token")
+                self.assertEqual(cargo.call_args.kwargs["timeout"], timeout)
+                self.assertEqual(result["guest_sha256"], self.identity["sha256"])
 
         evidence["generic"]["models"]["parameter_box"]["requests"].pop()
         with patch("cbpf_remote_verification.wasm.cargo_command", side_effect=write_result):

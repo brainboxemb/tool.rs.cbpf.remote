@@ -145,7 +145,7 @@ def real_cad_fixture(source: Path, port: int, token_file: Path) -> dict:
                CBPF_WASM_CAD_TOKEN_FILE=str(token_file))
     (EVIDENCE / "wasm-real-cad.json").unlink(missing_ok=True)
     cargo_command("WASM live CAD fixture", [*REAL_CAD_COMMAND, REAL_CAD_TEST, "--", "--ignored", "--nocapture"],
-                  "wasm-real-cad", env=env, timeout=120)
+                  "wasm-real-cad", env=env, timeout=180 if sys.platform == "win32" else 120)
     evidence = json.loads((EVIDENCE / "wasm-real-cad.json").read_text(encoding="utf-8"))
     if (evidence.get("real_solidcraft") is not True
             or evidence.get("explicit_empty_folder_scope") is not True

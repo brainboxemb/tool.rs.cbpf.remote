@@ -178,6 +178,7 @@ fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut
     let mut execution=Execution::new(guest).unwrap();
     let mut models=serde_json::Map::new();
     for (name,count,body_count) in [("parameter_box",6,1),("sketch_plate",6,0),("independent_bodies",2,2)]{
+        let case_started=Instant::now();
         let directory=root.join("examples").join(name);
         let path=directory.join("model.py");
         let bytes=std::fs::read(&path).unwrap();
@@ -243,8 +244,10 @@ fn verify_generic_models(root:&Path,guest:&[u8],port:u16,token:&str,inspect:&mut
         }
         assert_eq!(std::fs::read(&path).unwrap(),bytes);
         models.insert(name.into(),detail);
+        eprintln!("I030S_CAD_PROGRESS generic/{name} {:.3} ms",case_started.elapsed().as_secs_f64()*1000.0);
     }
 
+    let negative_started=Instant::now();
     let before=snapshot(inspect);
     let invalid="model = (";
     let (report,target,requests,responses)=generic_run(&mut execution,port,token,&before,invalid);
@@ -282,6 +285,7 @@ model = Box(60,40,10)"#;
     let after=snapshot(inspect);
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,-5.],[30.,20.,5.],24000.);
+    eprintln!("I030S_CAD_PROGRESS generic/negative {:.3} ms",negative_started.elapsed().as_secs_f64()*1000.0);
     json!({"models":models,"invalid_source_no_cad":true,"load_callback_no_cad":true,
         "forbidden_after_write_sticky":true,"partial_stage_not_published":true})
 }
@@ -307,6 +311,7 @@ fn verify_document_local_models(root:&Path,guest:&[u8],port:u16,token:&str,inspe
         ("sheet_blank",6400.,&["sheet.rules","sheet.manage_rules","sheet.flange"][..]),
         ("presentation",1000.,&["material.list","material.create","material.assign","appearance.assign"][..]),
     ]{
+        let case_started=Instant::now();
         let path=root.join("examples").join(name).join("model.py");
         let bytes=std::fs::read(&path).unwrap();
         let source=std::str::from_utf8(&bytes).unwrap();
@@ -378,6 +383,7 @@ fn verify_document_local_models(root:&Path,guest:&[u8],port:u16,token:&str,inspe
             "previous_revisions_and_geometry_preserved":true,"original_local_state_preserved":true,
             "active_document_preserved":true,"unsaved_stage":true,"source_file_unchanged":true}));
         before=after;
+        eprintln!("I030S_CAD_PROGRESS document_local/{name} {:.3} ms",case_started.elapsed().as_secs_f64()*1000.0);
     }
     Value::Object(models)
 }
@@ -389,6 +395,7 @@ fn actual_wasm_cad_fixture(){
     let guest=std::fs::read(std::env::var_os("CBPF_WASM_EXECUTION_GUEST").unwrap()).unwrap();
     let port=std::env::var("CBPF_WASM_CAD_PORT").unwrap().parse::<u16>().unwrap();
     let token=std::fs::read_to_string(std::env::var_os("CBPF_WASM_CAD_TOKEN_FILE").unwrap()).unwrap().trim().to_owned();
+    let fixture_started=Instant::now();
     let mut probe=ExecutionProbe::new(&guest).unwrap();
     let mut inspect=Connection::connect(port,token.clone()).unwrap();
     let (box_source,box_request)=expected_request(&root,"absolute_box");
@@ -407,12 +414,14 @@ fn actual_wasm_cad_fixture(){
         assert!(target.is_none()&&native.is_none());
         preserve(&before,&snapshot(&mut inspect),None);
     }
+    eprintln!("I030S_CAD_PROGRESS primitive/initial_negative {:.3} ms",fixture_started.elapsed().as_secs_f64()*1000.0);
     let mut models=serde_json::Map::new();
     for (label,source,request,min,max,volume) in [
         ("absolute_box",box_source.as_str(),box_request.clone(),[-30.,-20.,20.],[30.,20.,30.],24000.),
         ("cylinder_z",cylinder_source.as_str(),cylinder_request,[-5.,-5.,-10.],[5.,5.,10.],500.*std::f64::consts::PI),
         ("plate",plate_source,plate_request,[-20.,-20.,-2.5],[20.,20.,2.5],2000.*std::f64::consts::PI),
     ]{
+        let case_started=Instant::now();
         let before=snapshot(&mut inspect);
         let (observed,target,native)=run(&mut probe,port,&token,&before,source,request);
         assert_eq!((observed.attempts,observed.accepted),(1,1),"{observed:?}");
@@ -432,8 +441,10 @@ fn actual_wasm_cad_fixture(){
             "previous_revisions_and_geometry_preserved":true,
             "active_document_preserved":true,"unsaved_stage":true
         }));
+        eprintln!("I030S_CAD_PROGRESS primitive/{label} {:.3} ms",case_started.elapsed().as_secs_f64()*1000.0);
     }
     // A repeat after a real write is a failed staged run, never publication.
+    let repeat_started=Instant::now();
     let duplicate=format!(r#"from cbpf.backend.solidcraft import EmbeddedConnector
 old_call = EmbeddedConnector.call
 def duplicate(self, name, arguments):
@@ -455,6 +466,7 @@ EmbeddedConnector.call = duplicate
     let after=snapshot(&mut inspect);
     preserve(&before,&after,Some(&target));
     measure(&after,&target,[-30.,-20.,20.],[30.,20.,30.],24000.);
+    eprintln!("I030S_CAD_PROGRESS primitive/repeat_refusal {:.3} ms",repeat_started.elapsed().as_secs_f64()*1000.0);
     let generic=verify_generic_models(&root,&guest,port,&token,&mut inspect);
     let document_local=verify_document_local_models(&root,&guest,port,&token,&mut inspect);
     let evidence=json!({"models":models,"generic":generic,"document_local":document_local,"guest_bytes":guest.len(),"real_solidcraft":true,"explicit_empty_folder_scope":true,
