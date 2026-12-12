@@ -17,7 +17,6 @@ import zipfile
 
 from cbpf_remote_build.build import EVIDENCE, measured, record
 from .portable import isolated_environment
-from .gui import prepare_assistant_fixture, verify_blocked_assistant
 from .linux_packages import install_packages
 from .reference import ReferenceRefused, reference_call
 from .scope import check_scope
@@ -578,6 +577,8 @@ def expected_box_feedback(geometry: dict, table: dict, diagnostic: str) -> dict:
 def check_assistant_blocked(port: int, token: str, binary: Path, original: str,
                             before: dict, app_env: dict, cwd: Path) -> None:
     """Prove the delivered app cannot launch a peer or change existing CAD."""
+    from .gui import prepare_assistant_fixture, verify_blocked_assistant
+
     def execute(command, params, document=None):
         request = {"command": command, "params": params}
         if document is not None:

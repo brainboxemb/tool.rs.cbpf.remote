@@ -82,6 +82,12 @@ impl Settings {
     }
 }
 
+/// Save the explicitly edited descriptor text, including comments and invalid
+/// intermediate YAML. Project loading still validates the complete document.
+pub(crate) fn save_text_descriptor(path: &Path, source: &str, overwrite: bool) -> Result<(), String> {
+    document_io::save(path, source, overwrite)
+}
+
 impl Project {
     /// Explicit local creation for a saved Python script. Never overwrite an existing descriptor.
     pub fn create(script: &Path) -> Result<Self, String> {
@@ -153,6 +159,17 @@ impl Project {
             return Err("Project entry is not a regular file within the project".into());
         }
         Ok(resolved)
+    }
+
+    /// Match an already canonical editor identity against the validated entries.
+    /// Helpers and files from another project have no target index.
+    pub fn target_index(&self, source: &Path) -> Option<usize> {
+        let root = self.path.parent()?;
+        if self.settings.schema == 1 {
+            (root.join(&self.settings.entry) == source).then_some(0)
+        } else {
+            self.settings.targets.iter().position(|target| root.join(&target.entry) == source)
+        }
     }
 
     fn validate_entries(&self)->Result<(),String>{

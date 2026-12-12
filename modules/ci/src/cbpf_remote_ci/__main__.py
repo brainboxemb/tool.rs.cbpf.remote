@@ -12,21 +12,31 @@ import sys
 import time
 from pathlib import Path
 
-from cbpf_remote_build.build import EVIDENCE, build, measured, performance, target_directory, verify_reference
+from cbpf_remote_build.build import EVIDENCE, build, measured, performance, record, target_directory, verify_reference
 from cbpf_remote_verification.product import test
-from cbpf_remote_verification.license_evidence import collect_license_evidence
 from cbpf_remote_verification.execution import execution, cbpf_source
 from cbpf_remote_verification.package import transport
-from .config import APP_DEPENDENT_TASKS, matrix, read_config, resolve, track_tasks
+from .config import APP_DEPENDENT_TASKS, full_test_scope, matrix, read_config, resolve, track_tasks
 from cbpf_remote_verification.control import control, control_settings, wasm_control
 from .event import hosted_context
-from cbpf_remote_verification.gui import gui, gui_settings, prepare_gui
 from cbpf_remote_verification.report import generate
 from cbpf_remote_verification.wasm import validation as wasm_validation
 
 
 def write_json(name, value):
     (EVIDENCE / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def collect_standard_inventory(compiler: Path, binary: Path) -> None:
+    # Only the Standard build owner imports the inventory collector.
+    from cbpf_remote_verification.license_evidence import collect_license_evidence
+    started = time.monotonic()
+    try:
+        collect_license_evidence(compiler, binary, EVIDENCE / "license-evidence", Path.cwd())
+    except Exception:
+        record("Standard license evidence", time.monotonic() - started, 1)
+        raise
+    record("Standard license evidence", time.monotonic() - started)
 
 
 def execute(tasks, all_tasks, runners, *, module_tests=None, on_result=lambda result: None):
@@ -76,6 +86,14 @@ def main():
     if args.ci and (args.tasks is not None or args.full):
         parser.error("Use workflow_dispatch for a hosted full run")
     EVIDENCE.mkdir(exist_ok=True)
+    license_output = EVIDENCE / "license-evidence"
+    # This directory is generated evidence, never input to a different build.
+    if license_output.is_symlink():
+        license_output.unlink()
+    elif license_output.is_dir():
+        shutil.rmtree(license_output)
+    elif license_output.exists():
+        raise ValueError("Unexpected license evidence output")
     for name in ("build-plan.json", "task-results.json", "timings.txt", "cargo-timing.html",
                  "cargo-tree.txt", "transport-cargo-tree.txt", "execution-cargo-tree.txt", "cbpf-source-cargo-tree.txt", "gui-out.txt", "gui-error.txt", "control-check.json", "box-check.json", "model-check.json", "mcp-connection-check.json", "gui-model-check.json", "gui-model-out.txt", "gui-model-error.txt",
                  "gui-parameter-check.json", "gui-parameter-out.txt", "gui-parameter-error.txt",
@@ -98,7 +116,7 @@ def main():
     if not branch:
         branch = subprocess.check_output(["git", "branch", "--show-current"], text=True).strip()
     target = os.getenv("GITHUB_BASE_REF", "") if args.ci else ""
-    event, base, paths = hosted_context(head) if args.ci else ("local", None, None)
+    event, base, paths, manual_scope = hosted_context(head) if args.ci else ("local", None, None, None)
     plan = {
         "branch": branch, "checkout_sha": head, "target": target,
         "event": event, "base_sha": base, "changed_paths": paths,
@@ -110,10 +128,10 @@ def main():
     try:
         config = read_config(Path.cwd())
         resolved = resolve(Path.cwd(), config, branch, target, hosted=args.ci,
-                           event=event, paths=paths, full=args.full,
+                           event=event, paths=paths, full=args.full, manual_scope=manual_scope,
                            explicit=args.tasks.split(",") if args.tasks is not None else None)
         tasks = resolved["tasks"]
-        plan.update(resolved, modules=config["modules"], full_scope=tasks == config["tasks"])
+        plan.update(resolved, modules=config["modules"], full_scope=full_test_scope(config["tasks"], tasks))
     except Exception as error:
         plan.update(error=str(error))
         write_json("build-plan.json", plan)
@@ -126,7 +144,7 @@ def main():
     # information (Python version, cache, platform) intentionally is not compared.
     binding = {key: plan[key] for key in (
         "checkout_sha", "base_sha", "event", "branch", "target", "tasks", "platforms", "module_tests", "modules",
-        "prepared_image"
+        "prepared_image", "manual_scope"
     )}
     if args.plan:
         runners = matrix(config, resolved)
@@ -150,13 +168,12 @@ def main():
         track = "secure-engine" if tasks == ["wasm"] else "standard"
     plan["requested_tasks"] = tasks
     tasks = track_tasks(tasks, track)
-    plan.update(track=track, tasks=tasks, full_scope=tasks == track_tasks(config["tasks"], track))
+    plan.update(track=track, tasks=tasks, full_scope=full_test_scope(config["tasks"], tasks, track))
     write_json("build-plan.json", plan)
     print("Build track:", track, "| Tasks:", ", ".join(tasks) or "module tests", flush=True)
     binary = (target_directory() / "debug" /
               ("cbpf-remote.exe" if os.name == "nt" else "cbpf-remote")).resolve()
     dependencies = config["dependencies"]
-    gui_config = gui_settings(dependencies["mesa"])
     control_config = control_settings(dependencies["solidcraft"])
 
     def record_rustc():
@@ -170,11 +187,12 @@ def main():
         revision = verify_reference(Path.cwd(), dependencies["cbpf"]["revision"])
         os.environ["CBPF_REFERENCE_REVISION"] = revision
         build("performance" in tasks)
+        if "performance" not in tasks:
+            collect_standard_inventory(EVIDENCE / "build-compiler.json", binary)
 
-    def verify_product():
-        compiler = EVIDENCE / ("restored-compiler.json" if "performance" in tasks else "build-compiler.json")
-        collect_license_evidence(compiler, binary, EVIDENCE / "license-evidence", Path.cwd())
-        test(binary, args.ci)
+    def verify_performance():
+        performance()
+        collect_standard_inventory(EVIDENCE / "restored-compiler.json", binary)
 
     def verify_transport():
         record_rustc()
@@ -201,8 +219,14 @@ def main():
     def get_gui():
         nonlocal prepared_gui
         if prepared_gui is None:
-            prepared_gui = resources.enter_context(prepare_gui(gui_config, binary, args.ci))
+            from cbpf_remote_verification.gui import gui_settings, prepare_gui
+            settings = gui_settings(dependencies["mesa"])
+            prepared_gui = resources.enter_context(prepare_gui(settings, binary, args.ci))
         return prepared_gui
+
+    def verify_gui():
+        from cbpf_remote_verification.gui import gui, gui_settings
+        gui(gui_settings(dependencies["mesa"]), binary, args.ci, get_gui())
 
     def verify_cbpf_source():
         record_rustc()
@@ -217,16 +241,16 @@ def main():
 
     runners = {
         "build": compile_product,
-        "test": verify_product,
+        "test": lambda: test(binary, args.ci),
         "transport": verify_transport,
         "execution": verify_execution,
         "cbpf-source": verify_cbpf_source,
-        "gui": lambda: gui(gui_config, binary, args.ci, get_gui()),
+        "gui": verify_gui,
         "control": lambda: control(control_config, binary, args.ci, get_source(),
                                    get_gui() if "gui" in tasks else None,
                                    rustpython_revision=dependencies["rustpython"]["revision"]),
         "wasm": verify_wasm,
-        "performance": performance,
+        "performance": verify_performance,
     }
     def unit():
         failed = []

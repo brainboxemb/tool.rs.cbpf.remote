@@ -6,6 +6,17 @@ on:
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Verification scope (performance is explicit)
+        type: choice
+        required: true
+        default: standard
+        options:
+          - standard
+          - secure-engine
+          - all
+          - performance
 
 permissions:
   contents: read

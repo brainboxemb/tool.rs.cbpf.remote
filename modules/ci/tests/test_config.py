@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cbpf_remote_ci.config import matrix, read_config, resolve, track_tasks
-from cbpf_remote_ci.event import changed_paths, event_base
+from cbpf_remote_ci.config import full_test_scope, matrix, read_config, resolve, track_tasks
+from cbpf_remote_ci.event import changed_paths, event_base, dispatch_scope
 from cbpf_remote_ci.__main__ import execute
 
 
@@ -32,9 +32,9 @@ class ConfigTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def hosted(self, paths, branch="issue/1", target="dev", event="pull_request"):
+    def hosted(self, paths, branch="issue/1", target="dev", event="pull_request", manual_scope=None):
         return resolve(self.root, self.config, branch, target,
-                       hosted=True, paths=paths, event=event)
+                       hosted=True, paths=paths, event=event, manual_scope=manual_scope)
 
     def test_local_default(self):
         self.assertEqual(resolve(self.root, self.config, "issue/1")["tasks"], ["build", "test", "transport"])
@@ -71,12 +71,89 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="dev",
                                      target="", event="push")["tasks"], ["build", "test"])
 
-    def test_main_promotion_and_manual(self):
-        self.select("[build]")
-        self.assertEqual(self.hosted(["docs/plan.md"], target="main")["tasks"], self.full)
-        self.assertEqual(self.hosted(["src/solidcraft.rs"], branch="main",
-                                     target="", event="push")["tasks"], self.full)
-        self.assertEqual(self.hosted(None, event="workflow_dispatch")["tasks"], self.full)
+    def test_stable_affected_tracks(self):
+        standard = track_tasks(self.product, "standard")
+        for branch, target, event in (("dev", "main", "pull_request"), ("main", "", "push")):
+            for paths, expected, tracks in (
+                (["src/gui/window.rs"], standard, ["standard"]),
+                (["src/project/mod.rs"], standard, ["standard"]),
+                (["crates/model-guest/src/lib.rs"], ["wasm"], ["secure-engine"]),
+                (["crates/model-execution/src/wasm.rs"], ["wasm"], ["secure-engine"]),
+                (["crates/control/src/lib.rs"], self.product, ["standard", "secure-engine"]),
+                (["crates/model-execution/src/strict_json.rs"], self.product, ["standard", "secure-engine"]),
+                (["crates/model-execution/src/model_validation.rs"], self.product, ["standard", "secure-engine"]),
+                (["src/gui/window.rs", "crates/model-guest/src/lib.rs"], self.product, ["standard", "secure-engine"]),
+                (["Cargo.lock"], self.product, ["standard", "secure-engine"]),
+                (None, self.product, ["standard", "secure-engine"]),
+            ):
+                with self.subTest(paths=paths, event=event):
+                    result = self.hosted(paths, branch=branch, target=target, event=event)
+                    self.assertEqual(result["tasks"], expected)
+                    self.assertEqual(result["platforms"], ["linux", "windows"])
+                    rows = matrix(self.config, result)
+                    self.assertEqual([(r["track"], r["platform"]) for r in rows],
+                                     [(track, platform) for track in tracks for platform in ("linux", "windows")])
+                    self.assertTrue(all(bool(r["binary"]) == (r["track"] == "standard") for r in rows))
+            for paths, tests in ((["docs/plan.md"], False), (["modules/ci/tests/test_config.py"], True)):
+                result = self.hosted(paths, branch=branch, target=target, event=event)
+                self.assertEqual(result["tasks"], [])
+                self.assertEqual(result["module_tests"], tests)
+                self.assertEqual(len(matrix(self.config, result)), int(tests))
+
+    def test_gui_verifier_is_standard_only(self):
+        gui = "modules/verification/src/cbpf_remote_verification/gui.py"
+        guest = "crates/model-guest/src/lib.rs"
+        for branch, target, event in (("issue/1", "dev", "pull_request"),
+                                      ("dev", "", "push"),
+                                      ("dev", "main", "pull_request"),
+                                      ("main", "", "push")):
+            with self.subTest(branch=branch, target=target, event=event):
+                result = self.hosted([gui], branch=branch, target=target, event=event)
+                expected = (track_tasks(self.product, "standard") if target == "main" or branch == "main"
+                            else ["build", "test", "gui", "control"])
+                self.assertEqual(result["tasks"], expected)
+                self.assertEqual([(row["track"], row["platform"]) for row in matrix(self.config, result)],
+                                 [("standard", "linux"), ("standard", "windows")])
+                combined = self.hosted([gui, guest], branch=branch, target=target, event=event)
+                self.assertIn("wasm", combined["tasks"])
+                self.assertEqual({row["track"] for row in matrix(self.config, combined)},
+                                 {"standard", "secure-engine"})
+
+    def test_manual_scopes_ignore_temporary_selection(self):
+        self.select("[wasm, build, performance]", platforms="[linux]")
+        standard = track_tasks(self.product, "standard")
+        for scope, tasks, tracks in (
+            ("standard", standard, ["standard"]),
+            ("secure-engine", ["wasm"], ["secure-engine"]),
+            ("all", self.product, ["standard", "secure-engine"]),
+            ("performance", track_tasks(self.full, "standard"), ["standard"]),
+        ):
+            with self.subTest(scope=scope):
+                result = self.hosted(None, event="workflow_dispatch", manual_scope=scope)
+                self.assertEqual(result["tasks"], tasks)
+                self.assertEqual(result["manual_scope"], scope)
+                self.assertEqual(result["platforms"], ["linux", "windows"])
+                self.assertEqual([r["track"] for r in matrix(self.config, result)],
+                                 [track for track in tracks for _ in range(2)])
+        for scope in (None, "", "unknown", ["standard"]):
+            with self.assertRaises(ValueError):
+                self.hosted(None, event="workflow_dispatch", manual_scope=scope)
+        with self.assertRaises(ValueError):
+            self.hosted(["src/main.rs"], manual_scope="standard")
+
+    def test_full_scope_evidence_does_not_require_performance(self):
+        standard = track_tasks(self.product, "standard")
+        self.assertTrue(full_test_scope(self.full, standard, "standard"))
+        self.assertFalse(full_test_scope(self.full, standard))
+        self.assertTrue(full_test_scope(self.full, ["wasm"], "secure-engine"))
+        self.assertFalse(full_test_scope(self.full, ["build", "test"], "standard"))
+        self.assertTrue(full_test_scope(self.full, self.product))
+        self.assertTrue(full_test_scope(self.full, self.full))
+
+    def test_explicit_temporary_benchmark_is_not_dropped(self):
+        self.select("[build, performance]")
+        result = self.hosted(["src/gui/window.rs"], target="main")
+        self.assertEqual(result["tasks"], track_tasks(self.full, "standard"))
 
     def test_docs_only(self):
         for branch in ("issue/1", "dev", "main"):
@@ -122,7 +199,7 @@ class ConfigTests(unittest.TestCase):
             ("modules/ci/tests/test_packages.py", []),
             ("modules/build/tests/test_build.py", []),
             ("modules/verification/tests/test_control.py", []),
-            ("modules/verification/src/cbpf_remote_verification/gui.py", self.product),
+            ("modules/verification/src/cbpf_remote_verification/gui.py", ["build", "test", "gui", "control"]),
             ("modules/verification/src/cbpf_remote_verification/control.py", self.product),
             ("modules/verification/src/cbpf_remote_verification/execution.py", self.product),
             ("src/connection/mod.rs", ["build", "test", "control"]),
@@ -172,8 +249,8 @@ class ConfigTests(unittest.TestCase):
         for path in ("src/windows.rs", "src/platform/windows.rs", "Cargo.lock", "unknown.txt"):
             self.assertEqual(self.hosted([path])["platforms"], ["linux", "windows"])
         self.assertEqual(self.hosted(None)["platforms"], ["linux", "windows"])
-        self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux", "windows"])
-        self.assertEqual(self.hosted(None, event="workflow_dispatch")["platforms"], ["linux", "windows"])
+        self.assertEqual(self.hosted(["docs/plan.md"], target="main")["platforms"], ["linux"])
+        self.assertEqual(self.hosted(None, event="workflow_dispatch", manual_scope="standard")["platforms"], ["linux", "windows"])
 
     def test_transport_scope(self):
         result = self.hosted(["crates/control/src/lib.rs"])
@@ -311,6 +388,14 @@ class EventTests(unittest.TestCase):
         self.assertEqual(event_base("pull_request", {"pull_request": {"base": {"sha": "base"}}}), "base")
         self.assertEqual(event_base("push", {"before": "old"}), "old")
         self.assertIsNone(event_base("workflow_dispatch", {}))
+
+    def test_dispatch_scope_from_event_payload(self):
+        for scope in ("standard", "secure-engine", "all", "performance"):
+            self.assertEqual(dispatch_scope("workflow_dispatch", {"inputs": {"scope": scope}}), scope)
+        for payload in (None, {}, {"inputs": {}}, {"inputs": {"scope": "invalid"}}, {"inputs": {"scope": ["standard"]}}):
+            with self.assertRaises(ValueError):
+                dispatch_scope("workflow_dispatch", payload)
+        self.assertIsNone(dispatch_scope("pull_request", {"inputs": {"scope": "standard"}}))
 
     def test_missing_base(self):
         self.assertIsNone(changed_paths("0" * 40, "head"))

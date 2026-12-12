@@ -183,8 +183,25 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
-| I093 | [Third-party license evidence](0093-license-evidence.md) |
 | I094 | [Window version placement](0094-window-version.md) |
+| I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
+
+| I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
+| I099 | [Independent stable and release CI scopes](0099-independent-ci.md) |
+
+| I100 | [Project pane and Activity Bar](0100-project-pane.md) |
+
+| I101 | [Project association on source open](0101-project-association.md) |
+
+| I103 | [Single and named targets in one form](0103-target-form.md) |
+
+| I102 | [Explicit project switch decisions](0102-project-switch.md) |
+
+| I104 | [Independent GUI verification ownership](0104-gui-ci-ownership.md) |
+
+| I105 | [YAML editor and project activation](0105-yaml-editor.md) |
+
+| I093 | [Standard third-party license evidence](0093-license-evidence.md) |
 
 ## Evidence
 
