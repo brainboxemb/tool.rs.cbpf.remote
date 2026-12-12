@@ -183,6 +183,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
+| I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.

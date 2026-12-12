@@ -120,3 +120,86 @@ fn named_targets_order_roundtrip_and_reject_invalid_entries(){
     fs::remove_file(root.join("center/model.py")).unwrap();
     assert!(Project::load(&descriptor).is_err());
 }
+
+#[test]
+fn actual_catalog_descriptors_match_published_targets_and_workspace_paths() {
+    // These are exact catalog configuration files, not executable model fixtures.
+    // Placeholder entries are only used by Project::load to check path handling.
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../modules/verification/fixtures/catalog_projects.json")).unwrap();
+    assert_eq!(fixture["catalog_revision"], "29b0c24dc9df69b8c6af7ec986594387285cd944");
+    let rows = fixture["projects"].as_array().unwrap();
+    assert_eq!(rows.len(), 33);
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut descriptors = std::collections::BTreeSet::new();
+    for row in rows {
+        let path = row["path"].as_str().unwrap();
+        assert!(descriptors.insert(path), "Duplicate descriptor: {path}");
+        let descriptor = root.join(path);
+        assert!(descriptor.starts_with(&root));
+        let folder = descriptor.parent().unwrap();
+        fs::create_dir_all(folder).unwrap();
+        fs::write(&descriptor, row["descriptor"].as_str().unwrap()).unwrap();
+        for entry in row["entries"].as_array().unwrap() {
+            let path = folder.join(entry.as_str().unwrap());
+            assert!(path.starts_with(&root));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "# Descriptor-only test; do not execute.\n").unwrap();
+        }
+        for import in row["imports"].as_array().unwrap() {
+            let path = root.join(import.as_str().unwrap());
+            assert!(path.starts_with(&root));
+            fs::create_dir_all(path).unwrap();
+        }
+    }
+
+    let mut targets = 0;
+    let mut cross_project_imports = 0;
+    for row in rows {
+        let path = row["path"].as_str().unwrap();
+        let descriptor = root.join(path);
+        let source = row["descriptor"].as_str().unwrap();
+        let settings = Settings::parse(source).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let project = Project::load(&descriptor).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(project.settings, settings, "{path}");
+        assert_eq!(project.source, source, "{path}");
+        assert_eq!(Settings::parse(&settings.to_yaml().unwrap()).unwrap(), settings, "{path}");
+        let ci: serde_yaml_ng::Value = serde_yaml_ng::from_str(row["ci"].as_str().unwrap()).unwrap();
+        // Qualification-only variants are not published model targets.
+        let published: Vec<&str> = match ci["variants"].as_sequence() {
+            Some(variants) => variants.iter().map(|variant| variant["source"].as_str().unwrap()).collect(),
+            None => vec![ci["source"].as_str().unwrap()],
+        };
+        let expected: Vec<&str> = published.iter().map(|source| source.strip_prefix("cbpf/").unwrap()).collect();
+        let recorded: Vec<&str> = row["entries"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(recorded, expected, "{path}: catalog CI target order");
+        assert_eq!(settings.schema, if expected.len() == 1 { 1 } else { 2 }, "{path}");
+        let entries = if settings.schema == 1 { vec![settings.entry.as_str()] }
+            else { settings.targets.iter().map(|target| target.entry.as_str()).collect() };
+        assert_eq!(entries, expected, "{path}: Remote descriptor target order");
+        let folder = project.path.parent().unwrap();
+        for (index, entry) in expected.iter().enumerate() {
+            let resolved = project.target_entry(index).unwrap();
+            assert_eq!(resolved, folder.join(entry).canonicalize().unwrap(), "{path}");
+            assert!(resolved.starts_with(folder), "{path}");
+        }
+        assert!(project.target_entry(expected.len()).is_err(), "{path}");
+        targets += expected.len();
+        let imports = row["imports"].as_array().unwrap();
+        assert_eq!(settings.import_paths.len(), imports.len(), "{path}");
+        let mut external_to_project = false;
+        for (pattern, observed) in settings.import_paths.iter().zip(imports) {
+            let resolved = folder.join(pattern).canonicalize().unwrap();
+            let expected = root.join(observed.as_str().unwrap()).canonicalize().unwrap();
+            assert!(resolved.is_dir() && resolved.starts_with(&root), "{path}");
+            assert_eq!(resolved, expected, "{path}: ordered import path");
+            external_to_project |= !resolved.starts_with(folder);
+        }
+        cross_project_imports += usize::from(external_to_project);
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), source, "{path}: read must not modify descriptor");
+    }
+    assert_eq!(targets, 51);
+    assert_eq!(cross_project_imports, 8);
+    println!("Catalog project configuration: 33 descriptors, 51 published targets, 8 projects with cross-component imports");
+}

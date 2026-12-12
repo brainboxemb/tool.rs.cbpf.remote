@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/241-i088-model-filename
+branch: issue/261-i097-catalog-descriptors
 modules: all
-tasks: [wasm]
+tasks: [build, test]
 platforms: [linux, windows]
