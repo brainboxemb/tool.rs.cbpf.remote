@@ -82,6 +82,12 @@ impl Settings {
     }
 }
 
+/// Save the explicitly edited descriptor text, including comments and invalid
+/// intermediate YAML. Project loading still validates the complete document.
+pub(crate) fn save_text_descriptor(path: &Path, source: &str, overwrite: bool) -> Result<(), String> {
+    document_io::save(path, source, overwrite)
+}
+
 impl Project {
     /// Explicit local creation for a saved Python script. Never overwrite an existing descriptor.
     pub fn create(script: &Path) -> Result<Self, String> {

@@ -8,9 +8,9 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
 pub(super) fn choose_model(save: bool, current: &str) -> Result<Option<String>, String> {
-    let filter = if save { "Python source (*.py)\0*.py\0All files (*.*)\0*.*\0\0" }
-        else { "Python source and CBPF project\0*.py;proj.yml\0Python source (*.py)\0*.py\0CBPF project (proj.yml)\0proj.yml\0All files (*.*)\0*.*\0\0" };
-    choose_file(save, current, filter, "py\0")
+    let filter = "Python and YAML files\0*.py;*.yml;*.yaml\0Python source (*.py)\0*.py\0YAML (*.yml;*.yaml)\0*.yml;*.yaml\0All files (*.*)\0*.*\0\0";
+    let extension = if current.ends_with(".yml") { "yml\0" } else if current.ends_with(".yaml") { "yaml\0" } else { "py\0" };
+    choose_file(save, current, filter, extension)
 }
 
 pub(super) fn choose_project() -> Result<Option<String>, String> {
