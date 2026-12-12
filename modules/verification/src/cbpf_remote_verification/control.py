@@ -776,6 +776,8 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                         return
                     if binary is None:
                         raise ValueError("Standard product test requires its executable")
+                    from .ray_parity import observe_desktop, verify_parity
+                    observe_desktop(port, token, original, original_geometry, active=True)
                     result = measured_control_check("Direct control check", "direct-control-error", token,
                                       [str(binary), "--solidcraft-check", str(port), str(token_file)],
                                       timeout=15)
@@ -844,7 +846,9 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                                         original, before, app_env, root, parameter_model=True)
                         check_assistant_blocked(port, token, gui_binary, original, before, app_env, root)
                     check_scope(port, token, root / "scope")
+                    observe_desktop(port, token, original, original_geometry, active=False)
                     check_bracket(port, token, binary, token_file, app_env, root)
+                    verify_parity()
                 finally:
                     if host.poll() is None:
                         host.terminate()
@@ -936,6 +940,9 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         desktop = os.environ.get("SOLIDCRAFT_DESKTOP")
         if not desktop:
             raise ValueError("Set SOLIDCRAFT_DESKTOP to the installed desktop executable")
+        if not wasm_cad:
+            from .ray_parity import headless_reference
+            headless_reference(settings, ci=False)
         fixture(Path(desktop).resolve(), binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
         return
     asset = settings["windows" if os.name == "nt" else "linux"]
@@ -964,6 +971,9 @@ def _control_desktop(settings: dict, binary: Path | None, ci: bool, cbpf_source:
         if os.name != "nt":
             desktop.chmod(0o755)
         record("SolidCraft package setup", time.monotonic() - started)
+        if not wasm_cad:
+            from .ray_parity import headless_reference
+            headless_reference(settings, ci=True)
         if os.name == "nt":
             fixture(desktop, binary, cbpf_source, gui_binary, wasm_cad=wasm_cad)
         else:
