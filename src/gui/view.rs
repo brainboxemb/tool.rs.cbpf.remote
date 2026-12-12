@@ -36,6 +36,9 @@ pub(super) struct View {
     pub(super) dock: Dock,
     pub(super) explorer: ExplorerPane,
     pub(super) project: ProjectPane,
+    recent: super::recent::Recent,
+    recent_folder_pending: bool,
+    recent_project_pending: bool,
     #[cfg(not(windows))]
     workspace_prompt: Option<(WorkspaceDialog, String)>,
     pub(super) dark: bool,
@@ -59,6 +62,49 @@ pub(super) struct View {
 }
 
 impl View {
+    pub(super) fn load_recent(&mut self){
+        let (history,warning)=super::recent::Recent::local();
+        self.recent=history;
+        if let Some(warning)=warning{self.dock.record("Open Recent",&warning,true);}
+    }
+    fn recent_record(&mut self,kind:super::recent::Kind,path:&Path){
+        if let Err(error)=self.recent.record(kind,path){self.dock.record("Open Recent",&error,true);}
+    }
+    fn recent_open(&mut self,item:super::recent::Item,ctx:&egui::Context){
+        use super::recent::Kind;
+        match item.kind{
+            Kind::File=>match item.path.to_str(){
+                Some(path)=>self.use_path(false,path),
+                None=>self.dock.record("Open Recent","Non-UTF-8 source path",true),
+            },
+            Kind::Folder=>self.workspace_path(WorkspaceDialog::Folder,item.path,ctx),
+            Kind::Project=>self.workspace_path(WorkspaceDialog::Project,item.path,ctx),
+        }
+    }
+    fn recent_menu(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
+        let mut selected=None;
+        let mut remove=None;
+        let mut clear=false;
+        ui.menu_button("Open Recent",|ui|{
+            if self.recent.workspace().is_empty()&&self.recent.files().is_empty(){ui.label("No recent items");}
+            for (heading,items) in [("Projects and folders",self.recent.workspace()),("Files",self.recent.files())]{
+                if items.is_empty(){continue;}
+                ui.strong(heading);
+                for item in items{
+                    ui.horizontal(|ui|{
+                        let path=item.path.display().to_string();
+                        if ui.button(&path).on_hover_text(&path).clicked(){selected=Some(item.clone());ui.close();}
+                        if ui.small_button("×").on_hover_text("Remove from recent items").clicked(){remove=Some(item.clone());}
+                    });
+                }
+                ui.separator();
+            }
+            clear=ui.button("Clear Recently Opened").clicked();
+        });
+        if let Some(item)=selected{self.recent_open(item,ctx);}
+        let result=if clear{self.recent.clear()}else if let Some(item)=remove{self.recent.remove(&item)}else{Ok(())};
+        if let Err(error)=result{self.dock.record("Open Recent",&error,true);}
+    }
     /// Dispatch the same workbench action for the UI and executable checks.
     /// No external caller is authorized by this internal method.
     pub(super) fn dispatch_workbench(&mut self, client:&mut Client, name:&str, args:&Value)
@@ -356,6 +402,11 @@ impl View {
     fn use_path(&mut self, save: bool, path: &str) {
         self.editor.notice = if save { self.editor.save_path(path) }
             else { self.editor.open_path(path) }.err().unwrap_or_default();
+        if !save && self.editor.notice.is_empty(){
+            if let Some(path)=self.editor.identity().map(Path::to_owned){
+                self.recent_record(super::recent::Kind::File,&path);
+            }
+        }
         self.file_feedback(if save { "Save As" } else { "Open" });
     }
 
@@ -509,8 +560,16 @@ impl View {
 
     pub(super) fn workspace_path(&mut self, dialog: WorkspaceDialog, path: PathBuf, ctx: &egui::Context) {
         let result = match dialog {
-            WorkspaceDialog::Folder => self.explorer.start(path, ctx),
-            WorkspaceDialog::Project => self.project.open(path, true, ctx),
+            WorkspaceDialog::Folder => {
+                let result=self.explorer.start(path,ctx);
+                if result.is_ok(){self.recent_folder_pending=true;}
+                result
+            },
+            WorkspaceDialog::Project => {
+                let result=self.project.open(path,true,ctx);
+                if result.is_ok(){self.recent_project_pending=true;}
+                result
+            },
             WorkspaceDialog::ImportFolder(index) => self.project.set_folder(index, &path),
         };
         if let Err(error) = result { self.dock.record("Workspace", &error, true); }
@@ -552,11 +611,24 @@ impl View {
     }
 
     fn poll_workspace(&mut self, ctx: &egui::Context) {
-        if let Some(result) = self.explorer.poll() { self.workspace_feedback("Explorer scan", result); }
+        if let Some(result) = self.explorer.poll() {
+            if std::mem::take(&mut self.recent_folder_pending)&&result.is_ok(){
+                if let Some(path)=self.explorer.root().map(Path::to_owned){
+                    self.recent_record(super::recent::Kind::Folder,&path);
+                }
+            }
+            self.workspace_feedback("Explorer scan", result);
+        }
         if let Some(result) = self.project.poll() {
+            let recent=std::mem::take(&mut self.recent_project_pending);
             match result {
                 Ok(entry) => {
                     self.dock.record("Project", "Descriptor loaded or saved", false);
+                    if recent{
+                        if let Some(path)=self.project.path().map(Path::to_owned){
+                            self.recent_record(super::recent::Kind::Project,&path);
+                        }
+                    }
                     if let Some(folder) = self.project.path().and_then(Path::parent).map(Path::to_owned) {
                         if !self.explorer.busy() {
                             let root = self.explorer.root().filter(|root| folder.starts_with(root)).map(Path::to_owned).unwrap_or(folder);
@@ -593,6 +665,7 @@ impl View {
             }
             ExplorerAction::OpenProject(path) => {
                 let result = self.explorer.project_path(&path).and_then(|path| self.project.open(path, false, ctx));
+                if result.is_ok(){self.recent_project_pending=true;}
                 if let Err(error) = result { self.dock.record("Open project", &error, true); }
             }
         }
@@ -703,6 +776,7 @@ impl View {
                         if ui.button("Open…     Ctrl+O").clicked() { ui.close(); self.file_action(false); }
                         if ui.add_enabled(!self.explorer.busy(), egui::Button::new("Open Folder…")).clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Folder, &ctx); }
                         if ui.button("Open Project…").clicked() { ui.close(); self.workspace_dialog(WorkspaceDialog::Project, &ctx); }
+                        self.recent_menu(ui,&ctx);
                         if ui.add_enabled(!self.editor.path().is_empty(), egui::Button::new("Create Project…")).clicked() { ui.close(); self.create_project(&ctx); }
                         if ui.button("Save     Ctrl+S").clicked() { ui.close(); self.save(); }
                         if ui.button("Save As…").clicked() { ui.close(); self.file_action(true); }

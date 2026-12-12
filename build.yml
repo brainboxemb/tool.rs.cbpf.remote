@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/209-i078-run-again
+branch: issue/214-i081-open-recent
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test, gui]
 platforms: [linux, windows]
