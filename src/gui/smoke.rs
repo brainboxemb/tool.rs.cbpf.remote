@@ -498,7 +498,7 @@ impl Smoke {
                                 return Err("Named target did not open expected editor".into());
                             }
                             let center = root.join("named/center.py");
-                            let id = view.editor.tabs().iter().find(|tab| Path::new(tab.path()) == center.as_path())
+                            let id = view.editor.tabs().iter().find(|tab| std::path::Path::new(tab.path()) == center.as_path())
                                 .map(|tab| tab.id()).ok_or("Missing existing center source tab")?;
                             view.select_source_tab(id, ctx)?;
                             self.phase=13;
