@@ -25,6 +25,10 @@ class SecureStartupTests(unittest.TestCase):
 
                     # A clean interpreter: reject GUI imports, including indirect imports.
                     sys.modules["cbpf_remote_verification.gui"] = None
+                    sys.modules["cbpf_remote_verification.license_evidence"] = None
+                    stale = Path("evidence/license-evidence")
+                    stale.mkdir(parents=True)
+                    (stale / "inventory.json").write_text("stale", encoding="utf-8")
                     from cbpf_remote_ci import __main__ as ci
 
                     source = Path("vendor/cbpf").resolve()
@@ -69,6 +73,8 @@ class SecureStartupTests(unittest.TestCase):
                     assert results["wasm"]["status"] == "passed", results
                     assert results["gui"]["status"] == "skipped", results
                     assert sys.modules["cbpf_remote_verification.gui"] is None
+                    assert sys.modules["cbpf_remote_verification.license_evidence"] is None
+                    assert not stale.exists()
                 """)],
                 cwd=directory, env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

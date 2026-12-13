@@ -40,3 +40,7 @@ evidence only; the generic ray contract remains unresolved separately.
   is not proof of ray parity or Boss support.
 - Draft only, no integration or release until the applicable Remote
   owner review and complete tests. No new milestone or runtime upgrade.
+
+## S154 follow-up (2026-12-13)
+
+The original diagnostic candidate 94c951e3d8d816091a77b5824528a0e676df3050 passed both real desktop platforms in 49023048535. CBPF #963 was closed after that evidence; the independent exact ray parity issue remains. Repeat the identical Bracket and control checks against the latest accepted S154 source and the I108 candidate 13eaf3d3f38e733242c19b7f9d31646839b47bbc, including I093. The fixture and control implementation remain byte-identical to the previous diagnostic. This is a separate draft, not a second production dependency update. Do not merge this diagnostic or assert a release result before the I108 integration and the applicable production regression checks.
