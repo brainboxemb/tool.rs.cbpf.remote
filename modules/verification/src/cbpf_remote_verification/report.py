@@ -52,7 +52,7 @@ def observed_summary(identifier, observed):
                 f"diameter edit: {volume(edits.get('hole_diameter_mm', {}))} mm³; "
                 f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}; "
                 f"source unchanged: {observed.get('source_unchanged', '?')}.")
-    if identifier == "CAD-015":
+    if identifier in ("CAD-015", "CAD-016"):
         def volume(stage):
             bodies = stage.get("geometry", {}).get("bodies", [])
             return bodies[0].get("volume_mm3", "?") if len(bodies) == 1 else "?"
@@ -130,7 +130,7 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
-    if identifier == "CAD-015":
+    if identifier in ("CAD-015", "CAD-016"):
         return "I112"
     if identifier == "CAD-014":
         return "I095a / I110"
@@ -392,29 +392,39 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
 
     draft = read("draft-desktop.json")
 
-    def draft_geometry(stage, angle):
+    def draft_geometry(stage, angle, *, profile=False):
         geometry = stage.get("geometry", {})
         bodies = geometry.get("bodies", [])
         body = bodies[0] if len(bodies) == 1 else {}
         bounds = body.get("bbox", {})
         factor = math.tan(math.radians(angle))
-        volume = 20 * 6 * (12 - 20 * factor)
-        outer = max(6, 6 - 20 * factor)
+        if profile:
+            slope = math.sqrt(1.25) * factor
+            volume = 12 * 54 - 12 * 12 * 6 * slope
+            outer = max(6, 6 - 12 * slope)
+            minimum, maximum = [12, -outer, 0], [24, outer, 6]
+        else:
+            volume = 20 * 6 * (12 - 20 * factor)
+            outer = max(6, 6 - 20 * factor)
+            minimum, maximum = [-10, -outer, -3], [10, outer, 3]
         def coordinates(actual, expected):
             return isinstance(actual, list) and len(actual) == len(expected) and all(
                 near(x, y, .0001) for x, y in zip(actual, expected))
         if not (geometry.get("body_count") == 1 and body.get("closed") is True
                 and near(body.get("volume_mm3"), volume, .01)
                 and near(stage.get("expected_volume_mm3"), volume, .01)
-                and coordinates(bounds.get("min"), [-10, -outer, -3])
-                and coordinates(bounds.get("max"), [10, outer, 3])):
+                and coordinates(bounds.get("min"), minimum)
+                and coordinates(bounds.get("max"), maximum)):
             return False
         points = []
-        for x in (-8, 0, 8):
-            half_width = 6 - (x + 10) * factor
+        stations = ((x, z) for x in (13, 18, 23) for z in (1, 3, 5)) if profile else (
+            (x, 0) for x in (-8, 0, 8))
+        for x, z in stations:
+            half_width = (6 - .5 * z - (24 - x) * slope if profile
+                          else 6 - (x + 10) * factor)
             for sign in (-1, 1):
-                points.extend([[x, sign * (half_width - .25), 0],
-                               [x, sign * (half_width + .25), 0]])
+                points.extend([[x, sign * (half_width - .25), z],
+                               [x, sign * (half_width + .25), z]])
         observed_points = stage.get("points", [])
         classification = stage.get("point_classes", {})
         row = stage.get("angle", {})
@@ -423,7 +433,7 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
                 and classification.get("body") == body.get("name")
                 and not classification.get("param_warnings")
                 and [item.get("class") for item in classification.get("results", [])] ==
-                    ["inside", "outside"] * 6
+                    ["inside", "outside"] * (len(points) // 2)
                 and row.get("name") == "draft_deg" and row.get("unit") == "deg"
                 and row.get("error", "missing") is None and near(row.get("value"), angle, .0001))
 
@@ -435,6 +445,16 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and all(draft_geometry(draft.get(stage, {}), angle) for stage, angle in (
              ("initial", 5), ("reopened", 5), ("edited", -5), ("edited_reopened", -5))),
          "draft-desktop.json", "control")
+
+    profile_draft = read("draft-profile-desktop.json")
+    case("CAD-016", "Named inclined flanks on offset negative extrusion: signed Draft, analytic volume and bounds, 36 interior/exterior probes, saved reopens and preserved source and documents.",
+         profile_draft, profile_draft.get("source_blob") == "1674895ae781570efec2cf6492890adff6268110"
+         and all(profile_draft.get(k) is True for k in ("passed", "new_tab_unsaved", "source_unchanged",
+                                                        "previous_documents_preserved"))
+         and profile_draft.get("measurement") == profile_draft.get("initial", {}).get("geometry")
+         and all(draft_geometry(profile_draft.get(stage, {}), angle, profile=True) for stage, angle in (
+             ("initial", 5), ("reopened", 5), ("edited", -5), ("edited_reopened", -5))),
+         "draft-profile-desktop.json", "control")
 
     mcp = read("mcp-connection-check.json")
     mcp_observation = mcp.get("observation", {})

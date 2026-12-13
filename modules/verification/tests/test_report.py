@@ -107,20 +107,29 @@ class ReportTests(unittest.TestCase):
                        "edits": {"width_mm": bracket_stage(70, 8), "hole_diameter_mm": bracket_stage(70, 10)}}
             bracket["measurement"] = bracket["initial"]["geometry"]
             write("bracket-desktop-delegated.json", bracket)
-            def draft_stage(angle):
+            def draft_stage(angle, *, profile=False):
                 factor = math.tan(math.radians(angle))
-                volume = 20 * 6 * (12 - 20 * factor)
-                outer = max(6, 6 - 20 * factor)
-                geometry = model(volume, [-10, -outer, -3], [10, outer, 3])["measurement"]
+                if profile:
+                    slope = math.sqrt(1.25) * factor
+                    volume = 12 * 54 - 12 * 12 * 6 * slope
+                    outer = max(6, 6 - 12 * slope)
+                    geometry = model(volume, [12, -outer, 0], [24, outer, 6])["measurement"]
+                else:
+                    volume = 20 * 6 * (12 - 20 * factor)
+                    outer = max(6, 6 - 20 * factor)
+                    geometry = model(volume, [-10, -outer, -3], [10, outer, 3])["measurement"]
                 points = []
-                for x in (-8, 0, 8):
-                    half_width = 6 - (x + 10) * factor
+                stations = ((x, z) for x in (13, 18, 23) for z in (1, 3, 5)) if profile else (
+                    (x, 0) for x in (-8, 0, 8))
+                for x, z in stations:
+                    half_width = (6 - .5 * z - (24 - x) * slope if profile
+                                  else 6 - (x + 10) * factor)
                     for sign in (-1, 1):
-                        points.extend([[x, sign * (half_width - .25), 0],
-                                       [x, sign * (half_width + .25), 0]])
+                        points.extend([[x, sign * (half_width - .25), z],
+                                       [x, sign * (half_width + .25), z]])
                 return {"geometry": geometry, "expected_volume_mm3": volume, "points": points,
                         "point_classes": {"body": "Body", "results": [
-                            {"class": c} for c in ["inside", "outside"] * 6]},
+                            {"class": c} for c in ["inside", "outside"] * (len(points) // 2)]},
                         "angle": {"name": "draft_deg", "unit": "deg", "value": angle, "error": None}}
             draft = {"source_blob": "e5687d63fd4062d30b7badfbcf5b17af5995cb78", "passed": True, "new_tab_unsaved": True,
                      "source_unchanged": True, "previous_documents_preserved": True,
@@ -128,6 +137,11 @@ class ReportTests(unittest.TestCase):
                      "edited": draft_stage(-5), "edited_reopened": draft_stage(-5)}
             draft["measurement"] = draft["initial"]["geometry"]
             write("draft-desktop.json", draft)
+            profile_draft = dict(draft, source_blob="1674895ae781570efec2cf6492890adff6268110",
+                                 initial=draft_stage(5, profile=True), reopened=draft_stage(5, profile=True),
+                                 edited=draft_stage(-5, profile=True), edited_reopened=draft_stage(-5, profile=True))
+            profile_draft["measurement"] = profile_draft["initial"]["geometry"]
+            write("draft-profile-desktop.json", profile_draft)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "large_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -251,7 +265,7 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 50)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 51)
             def draft_status():
                 result = generate(root, {}, tasks)
                 return next(row["status"] for row in result["cases"] if row["id"] == "CAD-015")
@@ -273,6 +287,27 @@ class ReportTests(unittest.TestCase):
                 write("draft-desktop.json", damaged)
                 self.assertEqual(draft_status(), "FAIL", path)
             write("draft-desktop.json", draft)
+            def profile_draft_status():
+                result = generate(root, {}, tasks)
+                return next(row["status"] for row in result["cases"] if row["id"] == "CAD-016")
+            (root / "draft-profile-desktop.json").unlink()
+            self.assertEqual(profile_draft_status(), "NOT RUN / NO EVIDENCE")
+            for path, invalid in (
+                (("source_blob",), "wrong"),
+                (("initial", "geometry", "bodies", 0, "volume_mm3"), 648),
+                (("reopened", "point_classes", "results", 1, "class"), "inside"),
+                (("edited", "angle", "value"), 5),
+                (("edited_reopened", "points"), []),
+                (("previous_documents_preserved",), False),
+            ):
+                damaged = copy.deepcopy(profile_draft)
+                item = damaged
+                for part in path[:-1]:
+                    item = item[part]
+                item[path[-1]] = invalid
+                write("draft-profile-desktop.json", damaged)
+                self.assertEqual(profile_draft_status(), "FAIL", path)
+            write("draft-profile-desktop.json", profile_draft)
             def bracket_status():
                 result = generate(root, {}, tasks)
                 return next(row["status"] for row in result["cases"] if row["id"] == "CAD-014")

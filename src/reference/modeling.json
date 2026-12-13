@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0155",
+  "step": "step0156",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -19711,11 +19711,15 @@
       "name": "draft",
       "form": "method",
       "summary": "Tilt selected planar faces around a neutral plane.",
-      "description": "Apply a signed draft angle to selected planar faces of a solid. The neutral plane fixes the section where the original dimensions are retained. The selected faces lean inward for a positive angle and outward for a negative angle along the pull direction.\n\nSelect distinct cardinal faces in the owning component's coordinates. Each selection must identify one actual planar face. Use a standard or translated standard plane; the plane position may depend on parameters. The pull direction defaults to the normal of the neutral plane, or may be reversed. Angles must be finite, nonzero and strictly between -90 and 90 degrees. SolidCraft may refuse geometry that cannot be built. Raw points, inclined profile face selection, rotated neutral planes and applied Draft repetition are not supported.\n",
+      "description": "Apply a signed draft angle to selected planar faces of a solid. The neutral plane fixes the section where the original dimensions are retained. The selected faces lean inward for a positive angle and outward for a negative angle along the pull direction.\n\nSelect distinct cardinal faces in the owning component's coordinates, or use body.segments[\"name\"] to select the side face made by a straight profile segment. The latter is supported on a direct one-sided extrusion of one straight, unrounded contour on a standard or offset sketch plane. A segment reference must belong to that original contour. Each selection must identify one actual planar face; selecting the same face twice is rejected.\n\nUse a standard or translated standard neutral plane; the plane position may depend on parameters. The pull direction defaults to the plane normal, or may be reversed. Angles must be finite, nonzero and strictly between -90 and 90 degrees. SolidCraft may refuse geometry that cannot be built. Named segment selection after other body operations, curved or rounded contours, multiple regions, patterned or constrained sketches, raw points, rotated neutral planes and applied Draft repetition are not supported.\n",
       "usage": [
         {
           "description": "Narrow the two side faces of a rectangular block.",
           "code": "from cbpf import Axis, Box, Faces, Plane\n\nmodel = Box(20, 12, 6, name=\"Slide\").draft(\n    angle_deg=5,\n    faces=(Faces.FRONT, Faces.BACK),\n    neutral_plane=Plane.YZ.move(x=-10),\n    pull=Axis.X,\n)\n"
+        },
+        {
+          "description": "Widen only the inclined flanks of a trapezoid toward negative X.",
+          "code": "from cbpf import Axis, Direction, Plane, Polygon2D, Sketch\n\nwith Sketch(\"Section\", plane=Plane.YZ, offset=24) as section:\n    Polygon2D(\n        [\n            (\"bottom\", (-6, 0)),\n            (\"right_flank\", (6, 0)),\n            (\"top\", (3, 6)),\n            (\"left_flank\", (-3, 6)),\n        ]\n    )\nbody = section.extrude(12, dir=Direction.NEGATIVE, name=\"Slide\")\nmodel = body.draft(\n    angle_deg=-5,\n    faces=(body.segments[\"left_flank\"], body.segments[\"right_flank\"]),\n    neutral_plane=Plane.YZ.move(x=24),\n    pull=-Axis.X,\n)\n"
         }
       ],
       "parameters": [
@@ -19726,9 +19730,9 @@
         },
         {
           "name": "faces",
-          "type": "Faces | list[Faces] | tuple[Faces, ...]",
+          "type": "Faces | SegmentReference | list[Faces | SegmentReference] | tuple[Faces | SegmentReference, ...]",
           "kind": "keyword-only",
-          "description": "Distinct cardinal planar face selections."
+          "description": "Distinct cardinal faces or original straight profile segment references."
         },
         {
           "name": "neutral_plane",
@@ -19802,6 +19806,128 @@
               }
             ]
           }
+        },
+        {
+          "name": "Inclined profile flank Draft",
+          "file": "examples/draft_profile/model.py",
+          "expected_file": "examples/draft_profile/expected-ir.yml",
+          "code": "from cbpf import Axis, Direction, Plane, Polygon2D, Sketch\n\nwith Sketch(\"Section\", plane=Plane.YZ, offset=24) as section:\n    Polygon2D(\n        [\n            (\"bottom\", (-6, 0)),\n            (\"right_flank\", (6, 0)),\n            (\"top\", (3, 6)),\n            (\"left_flank\", (-3, 6)),\n        ]\n    )\nbody = section.extrude(12, dir=Direction.NEGATIVE, name=\"Slide\")\nmodel = body.draft(\n    angle_deg=-5,\n    faces=(body.segments[\"left_flank\"], body.segments[\"right_flank\"]),\n    neutral_plane=Plane.YZ.move(x=24),\n    pull=-Axis.X,\n)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "draft",
+                  "source": {
+                    "geometry": {
+                      "type": "extrude",
+                      "source": {
+                        "type": "sketch",
+                        "name": "Section",
+                        "plane": "YZ",
+                        "entities": [
+                          {
+                            "type": "contour",
+                            "vertices": [
+                              {
+                                "point": [
+                                  -6,
+                                  0
+                                ],
+                                "name": "bottom"
+                              },
+                              {
+                                "point": [
+                                  6,
+                                  0
+                                ],
+                                "name": "right_flank"
+                              },
+                              {
+                                "point": [
+                                  3,
+                                  6
+                                ],
+                                "name": "top"
+                              },
+                              {
+                                "point": [
+                                  -3,
+                                  6
+                                ],
+                                "name": "left_flank"
+                              }
+                            ],
+                            "segments": [
+                              {
+                                "type": "line",
+                                "name": "bottom"
+                              },
+                              {
+                                "type": "line",
+                                "name": "right_flank"
+                              },
+                              {
+                                "type": "line",
+                                "name": "top"
+                              },
+                              {
+                                "type": "line",
+                                "name": "left_flank"
+                              }
+                            ],
+                            "position": [
+                              0,
+                              0
+                            ]
+                          }
+                        ],
+                        "offset": 24
+                      },
+                      "distance": 12,
+                      "direction": "negative"
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Slide"
+                  },
+                  "angle_deg": -5,
+                  "faces": [
+                    {
+                      "segment": "left_flank"
+                    },
+                    {
+                      "segment": "right_flank"
+                    }
+                  ],
+                  "neutral_plane": {
+                    "type": "construction_plane",
+                    "base": "YZ",
+                    "origin": [
+                      24,
+                      0,
+                      0
+                    ],
+                    "rotations": []
+                  },
+                  "pull": [
+                    -1,
+                    0,
+                    0
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Slide"
+              }
+            ]
+          }
         }
       ],
       "categories": [
@@ -19822,7 +19948,8 @@
         "ir_evidence": "../examples/draft_box/ir.json",
         "execution_evidence": "../examples/draft_box/execution.json",
         "verification_evidence": "../examples/draft_box/verification.json",
-        "example_1_ir": "../api-examples/features.draft/1.json"
+        "example_1_ir": "../api-examples/features.draft/1.json",
+        "example_2_ir": "../api-examples/features.draft/2.json"
       },
       "implementation": [
         {
@@ -21610,7 +21737,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 905
+          "line": 935
         }
       ]
     },
@@ -21796,7 +21923,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.fold",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 847
+          "line": 877
         }
       ]
     },
@@ -21960,7 +22087,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.hem",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 945
+          "line": 975
         }
       ]
     },
@@ -22354,7 +22481,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.path_flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 979
+          "line": 1009
         }
       ]
     },
@@ -22505,7 +22632,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.perforate",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 1024
+          "line": 1054
         }
       ]
     },
@@ -24523,7 +24650,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.shell",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 813
+          "line": 843
         }
       ]
     },
@@ -28219,7 +28346,7 @@
       "name": "segments",
       "form": "property",
       "summary": "Read the names and references of original profile segments.",
-      "description": "Read an ordered, read-only collection of the named segments in the body's original contour. Use body.segments.names to list the names, or body.segments[\"name\"] to obtain a segment reference for an edge selector.\n\nThe collection describes the original contour, not the current SolidCraft edge list. A segment can remain listed even if its corresponding edge was removed by a later operation. Such an edge may no longer be selectable.\n",
+      "description": "Read an ordered, read-only collection of the named segments in the body's original contour. Use body.segments.names to list the names, or body.segments[\"name\"] to obtain a segment reference for an edge selector or for Draft on a supported direct contour extrusion.\n\nThe collection describes the original contour, not the current SolidCraft edge list. A segment can remain listed even if its corresponding edge was removed by a later operation. Such an edge may no longer be selectable.\n",
       "usage": [
         {
           "description": "Inspect named geometry.",
