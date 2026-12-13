@@ -41,6 +41,17 @@ def observed_summary(identifier, observed):
                 f"{observed.get('wrong_token_refused', '?')}; closed host refused: "
                 f"{observed.get('closed_desktop_refused', '?')}; previous geometry preserved: "
                 f"{observed.get('original_geometry_preserved', '?')}.")
+    if identifier == "CAD-014":
+        def volume(stage):
+            bodies = stage.get("geometry", {}).get("bodies", [])
+            return bodies[0].get("volume_mm3", "?") if len(bodies) == 1 else "?"
+        edits = observed.get("edits", {})
+        return (f"Initial: {volume(observed.get('initial', {}))} mm³; "
+                f"reopened: {volume(observed.get('reopened', {}))} mm³; "
+                f"width edit: {volume(edits.get('width_mm', {}))} mm³; "
+                f"diameter edit: {volume(edits.get('hole_diameter_mm', {}))} mm³; "
+                f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}; "
+                f"source unchanged: {observed.get('source_unchanged', '?')}.")
     if identifier.startswith("CAD-") or identifier == "GUI-001":
         geometry = observed.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
@@ -110,6 +121,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier == "CAD-014":
+        return "I095a / I110"
     if identifier == "CAD-013":
         return "I070"
     if identifier in ("PY-010", "CAD-010", "CAD-011"):
@@ -299,6 +312,72 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and {row.get("name"): (row.get("value"), row.get("unit")) for row in flange_rows} == expected_flange
          and all(row.get("error", "missing") is None for row in flange_rows),
          "representative-models.json", "control")
+
+    bracket = read("bracket-desktop-delegated.json")
+
+    def bracket_geometry(stage, width, diameter):
+        geometry = stage.get("geometry", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        volume = (6 * (40 + 30 - 6) - 4 * (1 - math.pi / 4)) * width
+        volume -= 2 * math.pi * (diameter / 2) ** 2 * 6
+        def coordinates(actual, expected):
+            return isinstance(actual, list) and len(actual) == len(expected) and all(
+                near(x, y, .0001) for x, y in zip(actual, expected))
+        if not (geometry.get("body_count") == 1 and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, .01)
+                and near(stage.get("expected_volume_mm3"), volume, .01)
+                and coordinates(bounds.get("min"), [0, -width / 2, -30])
+                and coordinates(bounds.get("max"), [40, width / 2, 0])):
+            return False
+        centers = [(25, -(width / 2 - 15)), (25, width / 2 - 15)]
+        bores = stage.get("bores", [])
+        if not isinstance(bores, list) or not bores:
+            return False
+        matches = []
+        for bore in bores:
+            origin, axis = bore.get("origin"), bore.get("axis")
+            if not (isinstance(origin, list) and len(origin) == 3
+                    and isinstance(axis, list) and len(axis) == 3
+                    and near(axis[0], 0, .0001) and near(axis[1], 0, .0001)
+                    and (near(axis[2], 1, .0001) or near(axis[2], -1, .0001))
+                    and near(bore.get("radius"), diameter / 2, .0001)):
+                return False
+            matched = [center for center in centers if coordinates(origin[:2], center)]
+            if len(matched) != 1:
+                return False
+            matches.extend(matched)
+        if set(matches) != set(centers):
+            return False
+        void = [[x, y, z] for x, y in centers for z in (0, -3, -6)]
+        material = [[x + dx, y, -3] for x, y in centers
+                    for dx in (-(diameter / 2 + 1), diameter / 2 + 1)]
+        classification = stage.get("point_classes", {})
+        parameters = stage.get("parameters", {}).get("parameters", [])
+        values = {row.get("name"): row.get("value") for row in parameters}
+        return (stage.get("points") == void + material
+                and classification.get("body") == body.get("name")
+                and not classification.get("param_warnings")
+                and [row.get("class") for row in classification.get("results", [])] ==
+                    ["outside"] * len(void) + ["inside"] * len(material)
+                and near(values.get("width_mm"), width, .0001)
+                and near(values.get("hole_diameter_mm"), diameter, .0001)
+                and all(row.get("error", "missing") is None for row in parameters))
+
+    bracket_edits = bracket.get("edits", {})
+    case("CAD-014", "Exact catalog Bracket: one closed body, two through bores, saved reopen, width and diameter edits; source and earlier CAD documents preserved.",
+         bracket, bracket.get("catalog_source_blob") == "add45b8c4f874012148e0a9455dcd1916db3d7fd"
+         and bracket.get("new_documents") == 1
+         and all(bracket.get(k) is True for k in ("passed", "source_unchanged", "stage_active",
+                 "new_tab_unsaved", "previous_documents_preserved"))
+         and bracket.get("measurement") == bracket.get("initial", {}).get("geometry")
+         and set(bracket_edits) == {"width_mm", "hole_diameter_mm"}
+         and all(bracket_geometry(stage, width, diameter) for stage, width, diameter in (
+             (bracket.get("initial", {}), 60, 8), (bracket.get("reopened", {}), 60, 8),
+             (bracket_edits.get("width_mm", {}), 70, 8),
+             (bracket_edits.get("hole_diameter_mm", {}), 70, 10))),
+         "bracket-desktop-delegated.json", "control")
 
     mcp = read("mcp-connection-check.json")
     mcp_observation = mcp.get("observation", {})

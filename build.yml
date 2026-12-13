@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/284-i108-cbpf-s153
+branch: issue/288-i110-bracket-regression
 modules: all
-tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
+tasks: [build, test, transport, execution, cbpf-source, gui, control]
 platforms: [linux, windows]
