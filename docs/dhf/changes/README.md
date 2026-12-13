@@ -213,6 +213,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I110 | [Permanent Bracket desktop regression](0110-bracket-regression.md) |
 
+| I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
+
 | I112 | [Update embedded CBPF to S156](0112-cbpf-s155.md) |
 
 ## Evidence
