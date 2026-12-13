@@ -87,7 +87,7 @@ Source impact uses the existing Rust responsibilities rather than a list of indi
 
 | Change or event | Required tasks |
 | --- | --- |
-| Documentation only (docs/**, AGENTS.md, README.md) | No product or module tests |
+| Documentation only (docs/**, AGENTS.md, README.md, CHANGELOG.md) | No product or module tests |
 | build.yml only, module tests only, independent image maintenance helpers | Module tests; no product tasks |
 | Ordinary application source/tests | build, test |
 | Transport crate production | build, test, transport, control; separate wasm job |

@@ -165,6 +165,26 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result["tasks"], [])
         self.assertTrue(result["module_tests"])
 
+    def test_changelog_scope(self):
+        for branch, target, event in (("issue/1", "dev", "pull_request"),
+                                      ("dev", "", "push"),
+                                      ("dev", "main", "pull_request"),
+                                      ("main", "", "push")):
+            with self.subTest(branch=branch, target=target, event=event):
+                result = self.hosted(["CHANGELOG.md"], branch=branch, target=target, event=event)
+                self.assertEqual(result["tasks"], [])
+                self.assertFalse(result["module_tests"])
+                self.assertEqual(matrix(self.config, result), [])
+                for path in ("src/gui/window.rs", "crates/model-guest/src/lib.rs", "unknown.txt"):
+                    expected = self.hosted([path], branch=branch, target=target, event=event)
+                    combined = self.hosted(["CHANGELOG.md", path], branch=branch, target=target, event=event)
+                    self.assertEqual(combined["tasks"], expected["tasks"])
+                    self.assertEqual(combined["platforms"], expected["platforms"])
+                    self.assertEqual(combined["module_tests"], expected["module_tests"])
+        self.assertEqual(self.hosted(["unknown.md"])["tasks"], self.product)
+        self.select("[build, test]")
+        self.assertEqual(self.hosted(["CHANGELOG.md"])["tasks"], ["build", "test"])
+
     def test_docs_explicit_work(self):
         self.select("[build, test]")
         self.assertEqual(self.hosted(["docs/plan.md"])["tasks"], ["build", "test"])
