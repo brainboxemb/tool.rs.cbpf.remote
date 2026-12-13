@@ -195,7 +195,7 @@ def required_scope(config, paths):
     platforms = {"linux"}
     module_tests = False
     for path in paths:
-        if path.startswith("docs/") or path in ("AGENTS.md", "README.md"):
+        if path.startswith("docs/") or path in ("AGENTS.md", "README.md", "CHANGELOG.md"):
             continue
         module_tests = True
         owners = [item for item in config["module_items"].values()

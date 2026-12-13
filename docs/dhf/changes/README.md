@@ -213,6 +213,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I110 | [Permanent Bracket desktop regression](0110-bracket-regression.md) |
 
+| I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
