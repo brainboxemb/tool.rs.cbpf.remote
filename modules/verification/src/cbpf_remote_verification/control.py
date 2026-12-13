@@ -525,7 +525,6 @@ def check_draft(port: int, token: str, binary: Path, token_file: Path,
     original = inventory["active_document_id"]
     previous = geometry_baseline(execute, inventory, None)
     evidence = {"source_blob": blob, "passed": False}
-    design = cwd / "draft-box.sc"
 
     def verify(target, angle):
         geometry = execute("inspect.measure", {}, target)
@@ -558,7 +557,8 @@ def check_draft(port: int, token: str, binary: Path, token_file: Path,
         return {"geometry": geometry, "expected_volume_mm3": volume,
                 "points": points, "point_classes": classification, "angle": row}
 
-    def reopen(target):
+    def reopen(target, name):
+        design = cwd / name
         execute("file.save_as", {"path": str(design.resolve())}, target)
         assert design.is_file()
         execute("document.close", {"document_id": target, "then_activate": original})
@@ -586,12 +586,12 @@ def check_draft(port: int, token: str, binary: Path, token_file: Path,
         evidence["measurement"] = observed["measurement"]
         assert evidence["measurement"] == evidence["initial"]["geometry"]
         evidence["new_tab_unsaved"] = True
-        target = reopen(target)
+        target = reopen(target, "draft-box-positive.sc")
         evidence["reopened"] = verify(target, 5)
         edit = execute("parameters.change", {"name": "draft_deg", "expression": "-5 deg"}, target)
         assert edit["errors"] == [], edit
         evidence["edited"] = verify(target, -5)
-        target = reopen(target)
+        target = reopen(target, "draft-box-negative.sc")
         evidence["edited_reopened"] = verify(target, -5)
         verify_preserved_geometry(execute, previous)
         assert path.read_bytes() == saved
