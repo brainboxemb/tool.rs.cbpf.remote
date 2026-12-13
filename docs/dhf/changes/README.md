@@ -215,6 +215,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
 
+| I112 | [Update embedded CBPF to S156](0112-cbpf-s155.md) |
+
 | I113 | [Desktop reference timing](0113-reference-timing.md) |
 
 ## Evidence
