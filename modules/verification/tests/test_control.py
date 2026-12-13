@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import json
 import subprocess
 import tempfile
@@ -23,6 +25,36 @@ class ReferenceTests(unittest.TestCase):
         sock.settimeout.assert_called_once_with(10)
         sock.sendall.assert_called_once()
         self.assertEqual(json.loads(sock.sendall.call_args.args[0])["method"], "document.revision")
+
+    @patch("cbpf_remote_verification.reference.socket.create_connection")
+    def test_reference_timing_phases_and_redaction(self, connect):
+        sock = connect.return_value.__enter__.return_value
+        stream = sock.makefile.return_value.__enter__.return_value
+        for refused, response in (
+            (False, {"id": 1, "ok": True, "result": {"revision": 7}}),
+            (True, {"id": 1, "ok": False, "error": self.token}),
+        ):
+            with self.subTest(refused=refused):
+                connect.reset_mock()
+                stream.readline.return_value = json.dumps(response).encode() + b"\n"
+                output = io.StringIO()
+                with patch("cbpf_remote_verification.reference.time.monotonic",
+                           side_effect=[0, .125, .25, .75, .875, 1]), redirect_stdout(output):
+                    if refused:
+                        with self.assertRaises(ReferenceRefused):
+                            reference_call(1234, self.token, "document.revision", {})
+                    else:
+                        self.assertEqual(reference_call(1234, self.token, "document.revision", {}),
+                                         {"revision": 7})
+                line = output.getvalue()
+                self.assertIn("Reference document.revision: " +
+                              ("refused in " if refused else "") + "1.000 s", line)
+                self.assertIn("connect 0.125 s; send 0.125 s; reply wait 0.500 s; "
+                              "decode 0.125 s; cleanup 0.125 s", line)
+                self.assertNotIn(self.token, line)
+                connect.assert_called_once_with(("127.0.0.1", 1234), timeout=2)
+                sock.sendall.assert_called_once()
+                stream.readline.assert_called_once_with(1024 * 1024)
 
     @patch("cbpf_remote_verification.reference.socket.create_connection")
     def test_timeout_does_not_retry_write(self, connect):

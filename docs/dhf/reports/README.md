@@ -252,6 +252,8 @@ Write a report after every work session. A report records results, not intended 
 
 | [I112-02](I112-02.md) | S156 named-profile Draft, Bracket closure and Desktop latency investigation |
 
+| [I115-01](I115-01.md) | S156 and I086 integrated, S157 initial full pass, reference timing and exact license evidence |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
