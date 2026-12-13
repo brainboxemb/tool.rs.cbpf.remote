@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/290-i111-changelog-ci
+branch: issue/294-i113-reference-timing
 modules: all
-tasks: []
-platforms: [linux]
+tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
+platforms: [linux, windows]
