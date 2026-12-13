@@ -2,6 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import shutil
 import unittest
 
 from cbpf_remote_verification.license_evidence import collect_license_evidence
@@ -27,16 +28,16 @@ class LicenseEvidenceTests(unittest.TestCase):
                     "manifest_path": str(self.project / "Cargo.toml"),
                     "workspace": True, "executable": str(self.binary)}
 
-    def dependency(self, name, fields, files=()):
+    def dependency(self, name, fields, files=(), *, version="1.0.0", registry="https://example.org/index"):
         root = self.root / name
         root.mkdir()
         (root / "Cargo.toml").write_text(
-            f'[package]\nname="{name}"\nversion="1.0.0"\n' + fields, encoding="utf-8")
+            f'[package]\nname="{name}"\nversion="{version}"\n' + fields, encoding="utf-8")
         for path, data in files:
             dest = root / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
-        return {"package_id": f"registry+https://example.org/index#{name}@1.0.0",
+        return {"package_id": f"registry+{registry}#{name}@{version}",
                 "manifest_path": str(root / "Cargo.toml"), "workspace": False}
 
     def write(self, rows, **overrides):
@@ -85,6 +86,46 @@ class LicenseEvidenceTests(unittest.TestCase):
         self.assertIn("No manifest license or license-file declaration", rows["undeclared"]["review"])
         self.assertFalse(list(self.output.rglob("secret.txt")))
         self.assertEqual(rows["bad"]["files"], [])
+
+    def test_exact_bundled_font_notice_paths(self):
+        notices = ("fonts/Hack-Regular.txt", "fonts/OFL.txt", "fonts/UFL.txt",
+                   "fonts/egui-icons.txt", "fonts/emoji-icon-font-mit-license.txt")
+        contents = {path: (path + "\r\n").encode() for path in notices}
+        dep = self.dependency(
+            "epaint_default_fonts", 'license="(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0"\n',
+            [("LICENSE-MIT", b"Top-level license"), *contents.items(),
+             ("fonts/Hack-Regular.ttf", b"not a notice"), ("fonts/unreviewed.txt", b"not reviewed")],
+            version="0.37.0", registry="https://github.com/rust-lang/crates.io-index")
+        self.write([self.app, dep])
+        row = next(r for r in self.collect()["packages"] if r["name"] == "epaint_default_fonts")
+        self.assertEqual(row["review"], [])
+        self.assertEqual({f["path"] for f in row["files"]}, {"LICENSE-MIT", *notices})
+        for item in row["files"]:
+            if item["path"] in contents:
+                collected = self.output / row["folder"] / item["path"]
+                self.assertEqual(collected.read_bytes(), contents[item["path"]])
+                self.assertEqual(item["sha256"], hashlib.sha256(contents[item["path"]]).hexdigest())
+        self.assertFalse(list(self.output.rglob("*.ttf")))
+        self.assertFalse(list(self.output.rglob("unreviewed.txt")))
+        (self.root / "epaint_default_fonts" / "fonts/OFL.txt").unlink()
+        (self.root / "epaint_default_fonts" / "LICENSE-MIT").unlink()
+        row = next(r for r in self.collect()["packages"] if r["name"] == "epaint_default_fonts")
+        self.assertIn("Embedded font notice missing or unreadable: fonts/OFL.txt", row["review"])
+        self.assertIn("No package-local license text collected", row["review"])
+        self.assertEqual({f["path"] for f in row["files"]}, set(notices) - {"fonts/OFL.txt"})
+
+    def test_unreviewed_font_version_or_registry_is_not_guessed(self):
+        for version, registry in (("0.38.0", "https://github.com/rust-lang/crates.io-index"),
+                                  ("0.37.0", "https://example.org/index")):
+            with self.subTest(version=version, registry=registry):
+                dep = self.dependency("epaint_default_fonts", 'license="MIT"\n',
+                                      [("LICENSE", b"Top-level"), ("fonts/OFL.txt", b"Nested")],
+                                      version=version, registry=registry)
+                self.write([self.app, dep])
+                row = next(r for r in self.collect()["packages"] if r["name"] == "epaint_default_fonts")
+                self.assertIn("Embedded font notice paths require source/version review", row["review"])
+                self.assertEqual({f["path"] for f in row["files"]}, {"LICENSE"})
+                shutil.rmtree(self.root / "epaint_default_fonts")
 
     def test_workspace_inheritance_and_no_absolute_identity(self):
         root = self.project / "crates" / "control"

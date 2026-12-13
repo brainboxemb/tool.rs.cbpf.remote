@@ -10,6 +10,18 @@ import tempfile
 import tomllib
 
 
+# Reviewed package-local resource notice paths, not a claim that every
+# optional font is linked into the executable. Never collect font binaries.
+FONT_NOTICE_PACKAGE = "registry+https://github.com/rust-lang/crates.io-index#epaint_default_fonts@0.37.0"
+FONT_NOTICE_PATHS = (
+    "fonts/Hack-Regular.txt",
+    "fonts/OFL.txt",
+    "fonts/UFL.txt",
+    "fonts/egui-icons.txt",
+    "fonts/emoji-icon-font-mit-license.txt",
+)
+
+
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -130,6 +142,16 @@ def package_notice(identity: str, manifest_path: Path, workspace: bool, project:
             files.append(row)
     if not files:
         review.append("No package-local license text collected")
+    if name == "epaint_default_fonts":
+        if identity != FONT_NOTICE_PACKAGE or version != "0.37.0":
+            review.append("Embedded font notice paths require source/version review")
+        else:
+            for relative in FONT_NOTICE_PATHS:
+                row = copy_notice(root / relative, root, destination, review)
+                if row is None:
+                    review.append(f"Embedded font notice missing or unreadable: {relative}")
+                elif row not in files:
+                    files.append(row)
     return {"package_id": identifier, "name": name, "version": version,
             "license": license_value, "license_file_declared": bool(declared),
             "workspace": workspace, "files": sorted(files, key=lambda row: row["path"]),
