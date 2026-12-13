@@ -48,6 +48,24 @@ class LicenseEvidenceTests(unittest.TestCase):
     def collect(self):
         return collect_license_evidence(self.compiler, self.binary, self.output, self.project)
 
+    def test_pinned_upstream_notice_checkout_bytes(self):
+        # These Git blob IDs identify the upstream text, including line endings.
+        # Windows checkout must not turn LF into CRLF before evidence collection.
+        notices = {
+            "cbpf-MIT.txt": "599e487a1e6d892b5cc14ad74132d10e7b12e7f8",
+            "rustpython-MIT.txt": "78442e7c9b2f57070949964a025e7d9ad39e637b",
+            "python-PSF-LICENSE.txt": "1afbedba92b33c6b418c343f7b4c6948318eb197",
+            "egui-MIT.txt": "673ea5f0505d6fa65c6a2b6a753c93b8e19d11b9",
+            "egui-APACHE-2.0.txt": "11069edd79019f7dafbe3138841cf289209270dd",
+        }
+        directory = Path(__file__).resolve().parents[3] / "LICENSES"
+        for name, expected in notices.items():
+            with self.subTest(name=name):
+                data = (directory / name).read_bytes()
+                blob = b"blob " + str(len(data)).encode("ascii") + b"\0" + data
+                self.assertEqual(hashlib.sha1(blob, usedforsecurity=False).hexdigest(),
+                                 expected)
+
     def test_exact_package_identity_deduplication_and_notice_bytes(self):
         dep = self.dependency("example", 'license="MIT OR Apache-2.0"\nlicense-file="legal/copy.txt"\n',
                               [("legal/copy.txt", b"License\r\n"), ("NOTICE", b"Notices\n")])

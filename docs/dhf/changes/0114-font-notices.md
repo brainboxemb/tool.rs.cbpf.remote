@@ -20,3 +20,7 @@ Cargo.lock registry package checksum: `cfc1cc505827f4c23eedc297975a0fd038268d412
 ## Actual package observation and notice correction
 
 Linux artifact 16666358156 from 49090523136 contains all five exact nested notice texts, independently rehashed. The installed registry package lacks top-level crate license text. The generic missing-package-local wording is now misleading once the nested notices exist: retain a specific top-level-text review item instead. Add the exact MIT and Apache license texts from the pinned egui 0.37.0 source commit 841a328ba2dd8f6996beb7189ebb7fc00e668a2a to the existing project notice directory, with verified Git blob identities and provenance. Do not treat these as files actually present in the registry package or remove the package-level review item. No font files or legal clearance.
+
+### Exact checkout bytes
+
+The recorded upstream Git blobs identify exact bytes, not just text normalized to LF. Preserve `LICENSES/*.txt` without Git text conversion on every platform. Verification must compare the five pinned upstream notice checkout files against their recorded Git blob IDs. The collector continues to hash and copy the actual bytes and retain unresolved review items.
