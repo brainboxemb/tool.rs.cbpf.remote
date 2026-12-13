@@ -101,7 +101,7 @@ Maintainer acceptance reported connection discovery, catalog project Run and par
 | I102 | [Explicit project switch decisions](dhf/changes/0102-project-switch.md) | Save, Discard or Cancel; keep unsaved settings on failure and preserve source tabs. |
 | Follow-up | [Independent GUI verification ownership](https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/274) | Remove GUI startup dependency from the secure engine before narrowing the CI impact. |
 
-Project Run with imports and named targets remains an execution issue (#195, #217); opening and navigating projects does not grant execution authority. The catalog Bracket desktop hole failure (#253) remains separate.
+Project Run with imports and named targets remains an execution issue (#195, #217); opening and navigating projects does not grant execution authority. The original catalog Bracket desktop hole failure (#253) is resolved by S154, with I110 permanent CAD-014 coverage on Linux and Windows. Exact world-ray parity remains separate. I112 updates the accepted CBPF dependency and adds CAD-015/CAD-016 coverage for cardinal and named-profile Draft; integration requires the exact passing Remote candidate.
 
 ### Assistant restoration priority (11 December 2026)
 

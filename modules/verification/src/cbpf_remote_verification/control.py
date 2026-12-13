@@ -507,6 +507,114 @@ def check_bracket(port: int, token: str, binary: Path, token_file: Path,
     print("BRACKET_DELEGATED_EVIDENCE", json.dumps(evidence), flush=True)
 
 
+def check_draft(port: int, token: str, binary: Path, token_file: Path,
+                app_env: dict, cwd: Path, *, profile: bool = False) -> None:
+    """Check selected-face Draft through the actual Standard executable."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    stem = "draft-profile" if profile else "draft-box"
+    path = Path(__file__).resolve().parents[2] / "fixtures" / (stem.replace("-", "_") + ".py")
+    saved = path.read_bytes()
+    normalized = path.read_text(encoding="utf-8").encode("utf-8")
+    blob = hashlib.sha1(f"blob {len(normalized)}\0".encode("ascii") + normalized).hexdigest()
+    expected_blob = "1674895ae781570efec2cf6492890adff6268110" if profile else "e5687d63fd4062d30b7badfbcf5b17af5995cb78"
+    assert blob == expected_blob, blob
+    inventory = execute("document.list", {})
+    original = inventory["active_document_id"]
+    previous = geometry_baseline(execute, inventory, None)
+    evidence = {"source_blob": blob, "passed": False}
+
+    def verify(target, angle):
+        geometry = execute("inspect.measure", {}, target)
+        assert geometry["body_count"] == 1, geometry
+        body = geometry["bodies"][0]
+        factor = math.tan(math.radians(angle))
+        if profile:
+            # The authored trapezoid has area 54 mm²; a flank offset
+            # normal to the inclined edge changes its width by sqrt(1.25).
+            slope = math.sqrt(1.25) * factor
+            volume = 12 * 54 - 12 * 12 * 6 * slope
+            outer = max(6, 6 - 12 * slope)
+            bounds = (("min", (12, -outer, 0)), ("max", (24, outer, 6)))
+        else:
+            volume = 20 * 6 * (12 - 20 * factor)
+            outer = max(6, 6 - 20 * factor)
+            bounds = (("min", (-10, -outer, -3)), ("max", (10, outer, 3)))
+        assert body["closed"] is True and abs(body["volume_mm3"] - volume) <= .01, body
+        for key, bound in bounds:
+            assert all(abs(a - b) <= .0001 for a, b in zip(body["bbox"][key], bound, strict=True)), body
+        # Probe both tapered faces at three interior stations. The probes
+        # are separated from the predicted boundary by 0.25 mm.
+        points = []
+        classes = []
+        stations = ((x, z) for x in (13, 18, 23) for z in (1, 3, 5)) if profile else (
+            (x, 0) for x in (-8, 0, 8))
+        for x, z in stations:
+            half_width = (6 - .5 * z - (24 - x) * slope if profile
+                          else 6 - (x + 10) * factor)
+            for sign in (-1, 1):
+                points.extend([[x, sign * (half_width - .25), z],
+                               [x, sign * (half_width + .25), z]])
+                classes.extend(["inside", "outside"])
+        classification = execute("inspect.classify_points",
+                                 {"body": body["name"], "points": points}, target)
+        assert classification["body"] == body["name"] and not classification.get("param_warnings")
+        assert [row["class"] for row in classification["results"]] == classes, classification
+        table = execute("parameters.list", {"filter": "user"}, target)
+        row = next(row for row in table["parameters"] if row["name"] == "draft_deg")
+        assert row["error"] is None and row["unit"] == "deg"
+        assert abs(row["value"] - angle) <= .0001, row
+        return {"geometry": geometry, "expected_volume_mm3": volume,
+                "points": points, "point_classes": classification, "angle": row}
+
+    def reopen(target, name):
+        design = cwd / name
+        execute("file.save_as", {"path": str(design.resolve())}, target)
+        assert design.is_file()
+        execute("document.close", {"document_id": target, "then_activate": original})
+        assert {row["document_id"] for row in execute("document.list", {})["documents"]} == set(previous)
+        execute("doc.open", {"path": str(design.resolve()), "new_tab": True})
+        opened = execute("document.list", {})
+        new = [row for row in opened["documents"] if row["document_id"] not in previous]
+        assert len(new) == 1 and opened["active_document_id"] == new[0]["document_id"]
+        assert Path(new[0]["path"]).resolve() == design.resolve()
+        return new[0]["document_id"]
+
+    try:
+        result = measured_control_check("Actual named-profile Draft" if profile else "Actual selected-face Draft", stem, token,
+                                        [str(binary), "--run-model", str(port),
+                                         str(token_file), str(path)],
+                                        timeout=45, env=app_env, cwd=cwd)
+        observed = json.loads(result.stdout)
+        after = execute("document.list", {})
+        new = [row for row in after["documents"] if row["document_id"] not in previous]
+        assert len(new) == 1, new
+        target = new[0]["document_id"]
+        assert target == observed["document_id"] == after["active_document_id"]
+        assert new[0]["path"] is None and observed["design"]["backend"] == "solidcraft"
+        evidence["initial"] = verify(target, 5)
+        evidence["measurement"] = observed["measurement"]
+        assert evidence["measurement"] == evidence["initial"]["geometry"]
+        evidence["new_tab_unsaved"] = True
+        target = reopen(target, stem + "-positive.sc")
+        evidence["reopened"] = verify(target, 5)
+        edit = execute("parameters.change", {"name": "draft_deg", "expression": "-5 deg"}, target)
+        assert edit["errors"] == [], edit
+        evidence["edited"] = verify(target, -5)
+        target = reopen(target, stem + "-negative.sc")
+        evidence["edited_reopened"] = verify(target, -5)
+        verify_preserved_geometry(execute, previous)
+        assert path.read_bytes() == saved
+        evidence.update(passed=True, previous_documents_preserved=True, source_unchanged=True)
+    finally:
+        (EVIDENCE / ("draft-profile-desktop.json" if profile else "draft-desktop.json")).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print("DRAFT_PROFILE_DESKTOP_EVIDENCE" if profile else "DRAFT_DESKTOP_EVIDENCE", json.dumps(evidence), flush=True)
+
+
 def check_mcp_connection(port, token, binary, app_env, cwd):
     """Actual Remote window and local HTTP client; independent SolidCraft observation."""
     def execute(command, params, document=None):
@@ -890,6 +998,8 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                                 original_geometry, app_env, root)
                     observed["model_check_completed"] = True
                     check_bracket(port, token, binary, token_file, app_env, root)
+                    check_draft(port, token, binary, token_file, app_env, root)
+                    check_draft(port, token, binary, token_file, app_env, root, profile=True)
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
