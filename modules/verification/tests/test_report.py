@@ -142,6 +142,42 @@ class ReportTests(unittest.TestCase):
                                  edited=draft_stage(-5, profile=True), edited_reopened=draft_stage(-5, profile=True))
             profile_draft["measurement"] = profile_draft["initial"]["geometry"]
             write("draft-profile-desktop.json", profile_draft)
+            def repeat_stage(count, *, cut):
+                factor = math.tan(math.radians(3))
+                delta = 20 * (6 if cut else 5) * (8 - 20 * factor)
+                volume = 44 * 60 * 12 + (-2 if cut else 1) * count * delta
+                geometry = model(volume, [-22, -30, 0], [22, 30, 12 if cut else 17])["measurement"]
+                geometry["bodies"][0]["name"] = "Stock"
+                points, classes = [], []
+                half = 4 - 10 * factor
+                z = 7 if cut else 14
+                for x in ((12, -12) if cut else (12,)):
+                    for station in range(count):
+                        y = -15 + 15 * station
+                        for sign in (-1, 1):
+                            points.extend([[x, y + sign * (half - .25), z],
+                                           [x, y + sign * (half + .25), z]])
+                            classes.extend(["outside", "inside"] if cut else ["inside", "outside"])
+                    if count == 2:
+                        points.append([x, 15, z])
+                        classes.append("inside" if cut else "outside")
+                return {"geometry": geometry, "expected_volume_mm3": volume, "points": points,
+                        "point_classes": {"body": "Stock", "results": [{"class": c} for c in classes]},
+                        "repeat_count": {"name": "repeat_count", "unit": "", "value": count, "error": None},
+                        "angle": {"name": "draft_deg", "unit": "deg", "value": 3, "error": None}}
+            repeat_fixtures = {}
+            for identifier, stem, source_blob, cut in (
+                ("CAD-017", "draft-join-row", "8675168fa2dd287ab0ab58638335fc3c978f32e1", False),
+                ("CAD-018", "draft-cut-row-mirror", "c941085b0e09fb0f3af60a6b22a5b773a181921a", True),
+            ):
+                repeated = {"source_blob": source_blob, "passed": True, "new_tab_unsaved": True,
+                            "source_unchanged": True, "previous_documents_preserved": True,
+                            "initial": repeat_stage(3, cut=cut), "edited": repeat_stage(2, cut=cut),
+                            "edited_reopened": repeat_stage(2, cut=cut)}
+                repeated["measurement"] = repeated["initial"]["geometry"]
+                filename = stem + "-desktop.json"
+                repeat_fixtures[identifier] = (filename, repeated)
+                write(filename, repeated)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "large_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -265,7 +301,35 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 51)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 53)
+            for identifier, (filename, repeated) in repeat_fixtures.items():
+                def repeat_status():
+                    result = generate(root, {}, tasks)
+                    return next(row["status"] for row in result["cases"] if row["id"] == identifier)
+                (root / filename).unlink()
+                self.assertEqual(repeat_status(), "NOT RUN / NO EVIDENCE")
+                for path, invalid in (
+                    (("source_blob",), "wrong"),
+                    (("initial", "geometry", "bodies", 0, "volume_mm3"), 31680),
+                    (("edited", "repeat_count", "value"), 3),
+                    (("edited_reopened", "point_classes", "results"), []),
+                    (("edited_reopened", "points"), []),
+                    (("previous_documents_preserved",), False),
+                ):
+                    damaged = copy.deepcopy(repeated)
+                    item = damaged
+                    for part in path[:-1]:
+                        item = item[part]
+                    item[path[-1]] = invalid
+                    write(filename, damaged)
+                    self.assertEqual(repeat_status(), "FAIL", (identifier, path))
+                damaged = copy.deepcopy(repeated)
+                # Retaining the removed third member is a real geometry error.
+                last = damaged["edited"]["point_classes"]["results"][-1]
+                last["class"] = "inside" if last["class"] == "outside" else "outside"
+                write(filename, damaged)
+                self.assertEqual(repeat_status(), "FAIL", identifier)
+                write(filename, repeated)
             def draft_status():
                 result = generate(root, {}, tasks)
                 return next(row["status"] for row in result["cases"] if row["id"] == "CAD-015")

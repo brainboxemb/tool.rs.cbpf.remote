@@ -615,6 +615,104 @@ def check_draft(port: int, token: str, binary: Path, token_file: Path,
     print("DRAFT_PROFILE_DESKTOP_EVIDENCE" if profile else "DRAFT_DESKTOP_EVIDENCE", json.dumps(evidence), flush=True)
 
 
+def check_draft_repeat(port: int, token: str, binary: Path, token_file: Path,
+                       app_env: dict, cwd: Path, *, cut: bool) -> None:
+    """Verify one applied row through the actual executable, not the CBPF test backend."""
+    def execute(command, params, document=None):
+        request = {"command": command, "params": params}
+        if document is not None:
+            request["document"] = document
+        return reference_call(port, token, "engine.execute", request)
+
+    stem = "draft-cut-row-mirror" if cut else "draft-join-row"
+    path = Path(__file__).resolve().parents[2] / "fixtures" / (stem.replace("-", "_") + ".py")
+    saved = path.read_bytes()
+    normalized = path.read_text(encoding="utf-8").encode("utf-8")
+    blob = hashlib.sha1(f"blob {len(normalized)}\0".encode("ascii") + normalized).hexdigest()
+    expected_blob = ("c941085b0e09fb0f3af60a6b22a5b773a181921a" if cut
+                     else "8675168fa2dd287ab0ab58638335fc3c978f32e1")
+    assert blob == expected_blob, blob
+    inventory = execute("document.list", {})
+    original = inventory["active_document_id"]
+    previous = geometry_baseline(execute, inventory, None)
+    evidence = {"source_blob": blob, "passed": False}
+    design = cwd / (stem + ".sc")
+
+    def verify(target, count):
+        geometry = execute("inspect.measure", {}, target)
+        assert geometry["body_count"] == 1 and len(geometry["bodies"]) == 1, geometry
+        body = geometry["bodies"][0]
+        factor = math.tan(math.radians(3))
+        delta = 20 * (6 if cut else 5) * (8 - 20 * factor)
+        volume = 44 * 60 * 12 + (-2 if cut else 1) * count * delta
+        assert body["name"] == "Stock" and body["closed"] is True, body
+        assert abs(body["volume_mm3"] - volume) <= .01, body
+        for key, bound in (("min", (-22, -30, 0)), ("max", (22, 30, 12 if cut else 17))):
+            assert all(abs(a - b) <= .0001 for a, b in zip(body["bbox"][key], bound, strict=True)), body
+        # Probe both sides of each authored row member and both mirrored rows.
+        # Also test the removed final member after changing the pattern count.
+        points, classes = [], []
+        half = 4 - 10 * factor
+        z = 7 if cut else 14
+        for x in ((12, -12) if cut else (12,)):
+            for station in range(count):
+                y = -15 + 15 * station
+                for sign in (-1, 1):
+                    points.extend([[x, y + sign * (half - .25), z],
+                                   [x, y + sign * (half + .25), z]])
+                    classes.extend(["outside", "inside"] if cut else ["inside", "outside"])
+            if count == 2:
+                points.append([x, 15, z])
+                classes.append("inside" if cut else "outside")
+        classified = execute("inspect.classify_points",
+                             {"body": body["name"], "points": points}, target)
+        assert classified["body"] == body["name"] and not classified.get("param_warnings")
+        assert [row["class"] for row in classified["results"]] == classes, classified
+        table = execute("parameters.list", {"filter": "user"}, target)
+        rows = {row["name"]: row for row in table["parameters"]}
+        assert rows["repeat_count"]["value"] == count and rows["repeat_count"]["error"] is None
+        assert abs(rows["draft_deg"]["value"] - 3) <= .0001 and rows["draft_deg"]["error"] is None
+        return {"geometry": geometry, "expected_volume_mm3": volume,
+                "points": points, "point_classes": classified,
+                "repeat_count": rows["repeat_count"], "angle": rows["draft_deg"]}
+
+    try:
+        result = measured_control_check("Actual drafted cut row mirror" if cut else "Actual drafted join row",
+                                        stem, token, [str(binary), "--run-model", str(port),
+                                                     str(token_file), str(path)],
+                                        timeout=45, env=app_env, cwd=cwd)
+        observed = json.loads(result.stdout)
+        after = execute("document.list", {})
+        new = [row for row in after["documents"] if row["document_id"] not in previous]
+        assert len(new) == 1 and len(after["documents"]) == len(previous) + 1, new
+        target = new[0]["document_id"]
+        assert target == observed["document_id"] == after["active_document_id"]
+        assert new[0]["path"] is None and observed["design"]["backend"] == "solidcraft"
+        evidence["initial"] = verify(target, 3)
+        evidence["measurement"] = observed["measurement"]
+        assert evidence["measurement"] == evidence["initial"]["geometry"]
+        evidence["new_tab_unsaved"] = True
+        edit = execute("parameters.change", {"name": "repeat_count", "expression": 2}, target)
+        assert edit["errors"] == [], edit
+        evidence["edited"] = verify(target, 2)
+        execute("file.save_as", {"path": str(design.resolve())}, target)
+        assert design.is_file()
+        execute("document.close", {"document_id": target, "then_activate": original})
+        assert {row["document_id"] for row in execute("document.list", {})["documents"]} == set(previous)
+        execute("doc.open", {"path": str(design.resolve()), "new_tab": True})
+        opened = execute("document.list", {})
+        new = [row for row in opened["documents"] if row["document_id"] not in previous]
+        assert len(new) == 1 and opened["active_document_id"] == new[0]["document_id"]
+        assert Path(new[0]["path"]).resolve() == design.resolve()
+        evidence["edited_reopened"] = verify(new[0]["document_id"], 2)
+        verify_preserved_geometry(execute, previous)
+        assert path.read_bytes() == saved
+        evidence.update(passed=True, previous_documents_preserved=True, source_unchanged=True)
+    finally:
+        (EVIDENCE / (stem + "-desktop.json")).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print("DRAFT_REPEAT_DESKTOP_EVIDENCE", stem, json.dumps(evidence), flush=True)
+
+
 def check_mcp_connection(port, token, binary, app_env, cwd):
     """Actual Remote window and local HTTP client; independent SolidCraft observation."""
     def execute(command, params, document=None):
@@ -1000,6 +1098,8 @@ def fixture(desktop: Path, binary: Path | None, cbpf_source: Path, gui_binary: P
                     check_bracket(port, token, binary, token_file, app_env, root)
                     check_draft(port, token, binary, token_file, app_env, root)
                     check_draft(port, token, binary, token_file, app_env, root, profile=True)
+                    check_draft_repeat(port, token, binary, token_file, app_env, root, cut=False)
+                    check_draft_repeat(port, token, binary, token_file, app_env, root, cut=True)
                     check_primitives(port, token, binary, token_file, cbpf_source, original, before, app_env, root)
                     observed["primitives_check_completed"] = True
                     check_representative_models(port, token, binary, token_file, cbpf_source, original, before, app_env, root)

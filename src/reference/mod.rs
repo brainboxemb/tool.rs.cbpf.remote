@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn exact_upstream_catalog_and_ambiguous_search() {
         let c = matched();
-        assert_eq!(c.step, "step0156");
+        assert_eq!(c.step, "step0157");
         assert_eq!(c.entries.iter().filter(|e| !e.geometry).count(), 174);
         assert_eq!(c.entries.iter().filter(|e| e.geometry).count(), 11);
         assert_eq!(c.entries.len(), 185);
@@ -139,6 +139,10 @@ mod tests {
         assert_eq!(draft.detail["examples"].as_array().unwrap().len(), 2);
         assert!(draft.detail["parameters"].as_array().unwrap().iter().any(|p| p["name"] == "faces" && p["type"].as_str().is_some_and(|t| t.contains("SegmentReference"))));
         assert!(c.search("draft", None).iter().any(|e| e.id == "features.draft"));
+        let repeat = c.detail("features.shape-linear-pattern").unwrap();
+        assert!(repeat.detail["description"].as_str().unwrap().contains("Drafted joins"));
+        let mirror = c.detail("transformations.mirror").unwrap();
+        assert!(mirror.detail["description"].as_str().unwrap().contains("direct drafted cut"));
         let rows = c.search("BoX", None);
         assert_eq!(rows[0].id, "primitives3d.box");
         let entry = c.detail("primitives3d.box").unwrap();
