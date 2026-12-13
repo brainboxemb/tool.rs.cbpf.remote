@@ -61,6 +61,14 @@ def observed_summary(identifier, observed):
                 f"Draft -5°: {volume(observed.get('edited', {}))} mm³; "
                 f"edited reopen: {volume(observed.get('edited_reopened', {}))} mm³; "
                 f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}.")
+    if identifier in ("CAD-017", "CAD-018"):
+        def volume(stage):
+            bodies = stage.get("geometry", {}).get("bodies", [])
+            return bodies[0].get("volume_mm3", "?") if len(bodies) == 1 else "?"
+        return (f"Initial count 3: {volume(observed.get('initial', {}))} mm³; "
+                f"edited count 2: {volume(observed.get('edited', {}))} mm³; "
+                f"saved reopen: {volume(observed.get('edited_reopened', {}))} mm³; "
+                f"previous documents preserved: {observed.get('previous_documents_preserved', '?')}.")
     if identifier.startswith("CAD-") or identifier == "GUI-001":
         geometry = observed.get("independent_measurement", {})
         bodies = geometry.get("bodies", [])
@@ -130,6 +138,8 @@ def requirement(identifier):
         return "I034"
     if identifier == "UI-009":
         return "I033"
+    if identifier in ("CAD-017", "CAD-018"):
+        return "I115"
     if identifier in ("CAD-015", "CAD-016"):
         return "I112"
     if identifier == "CAD-014":
@@ -455,6 +465,66 @@ def generate(root: Path, plan: dict, tasks: dict) -> dict:
          and all(draft_geometry(profile_draft.get(stage, {}), angle, profile=True) for stage, angle in (
              ("initial", 5), ("reopened", 5), ("edited", -5), ("edited_reopened", -5))),
          "draft-profile-desktop.json", "control")
+
+    def draft_repeat_geometry(stage, count, *, cut):
+        geometry = stage.get("geometry", {})
+        bodies = geometry.get("bodies", [])
+        body = bodies[0] if len(bodies) == 1 else {}
+        bounds = body.get("bbox", {})
+        factor = math.tan(math.radians(3))
+        delta = 20 * (6 if cut else 5) * (8 - 20 * factor)
+        volume = 44 * 60 * 12 + (-2 if cut else 1) * count * delta
+        def coordinates(actual, expected):
+            return isinstance(actual, list) and len(actual) == len(expected) and all(
+                near(x, y, .0001) for x, y in zip(actual, expected))
+        if not (geometry.get("body_count") == 1 and body.get("name") == "Stock"
+                and body.get("closed") is True
+                and near(body.get("volume_mm3"), volume, .01)
+                and near(stage.get("expected_volume_mm3"), volume, .01)
+                and coordinates(bounds.get("min"), [-22, -30, 0])
+                and coordinates(bounds.get("max"), [22, 30, 12 if cut else 17])):
+            return False
+        points, classes = [], []
+        half = 4 - 10 * factor
+        z = 7 if cut else 14
+        for x in ((12, -12) if cut else (12,)):
+            for station in range(count):
+                y = -15 + 15 * station
+                for sign in (-1, 1):
+                    points.extend([[x, y + sign * (half - .25), z],
+                                   [x, y + sign * (half + .25), z]])
+                    classes.extend(["outside", "inside"] if cut else ["inside", "outside"])
+            if count == 2:
+                points.append([x, 15, z])
+                classes.append("inside" if cut else "outside")
+        observed_points = stage.get("points", [])
+        classified = stage.get("point_classes", {})
+        row, angle = stage.get("repeat_count", {}), stage.get("angle", {})
+        return (len(observed_points) == len(points)
+                and all(coordinates(actual, expected) for actual, expected in zip(observed_points, points))
+                and classified.get("body") == body.get("name")
+                and not classified.get("param_warnings")
+                and [item.get("class") for item in classified.get("results", [])] == classes
+                and row.get("name") == "repeat_count" and row.get("unit") == ""
+                and row.get("error", "missing") is None and near(row.get("value"), count, .0001)
+                and angle.get("name") == "draft_deg" and angle.get("unit") == "deg"
+                and angle.get("error", "missing") is None and near(angle.get("value"), 3, .0001))
+
+    for identifier, stem, source_blob, cut, description in (
+        ("CAD-017", "draft-join-row", "8675168fa2dd287ab0ab58638335fc3c978f32e1", False,
+         "Applied drafted join linear row on one receiver: analytic volume, bounds, retained/missing members, count edit 3 to 2 and saved reopen."),
+        ("CAD-018", "draft-cut-row-mirror", "c941085b0e09fb0f3af60a6b22a5b773a181921a", True,
+         "Applied drafted cut with its own YZ mirrored linear row on one receiver: analytic volume, bounds, both rows, count edit 3 to 2 and saved reopen."),
+    ):
+        filename = stem + "-desktop.json"
+        repeated = read(filename)
+        case(identifier, description, repeated, repeated.get("source_blob") == source_blob
+             and all(repeated.get(k) is True for k in ("passed", "new_tab_unsaved", "source_unchanged",
+                                                        "previous_documents_preserved"))
+             and repeated.get("measurement") == repeated.get("initial", {}).get("geometry")
+             and all(draft_repeat_geometry(repeated.get(stage, {}), count, cut=cut)
+                     for stage, count in (("initial", 3), ("edited", 2), ("edited_reopened", 2))),
+             filename, "control")
 
     mcp = read("mcp-connection-check.json")
     mcp_observation = mcp.get("observation", {})

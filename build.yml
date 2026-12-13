@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/292-i112-cbpf-s155
+branch: issue/298-i115-cbpf-s157
 modules: all
 tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
 platforms: [linux, windows]

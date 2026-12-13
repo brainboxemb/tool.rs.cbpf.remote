@@ -15,8 +15,8 @@ recorded under Unreleased until an actual versioned release is published.
 
 ### Changed
 
-- Embedded CBPF updated to step S156, including the direct Hole entry behavior that delegates drilling direction and entry validity to SolidCraft. The API reference is updated with the same source revision.
-- S155 adds `Shape.draft(angle_deg, *, faces, neutral_plane, pull=None)` for selected cardinal planar faces. S156 also supports straight named profile segment selectors for direct one-sided extrusions, including inclined flanks on an offset plane. Rotated neutral planes, curved or rounded contours and applied Draft repetition remain unsupported.
+- Embedded CBPF updated to step S157, including the direct Hole entry behavior that delegates drilling direction and entry validity to SolidCraft. The API reference is updated with the same source revision.
+- S155 adds `Shape.draft(angle_deg, *, faces, neutral_plane, pull=None)` for selected cardinal planar faces. S156 also supports straight named profile segment selectors for direct one-sided extrusions, including inclined flanks on an offset plane. Rotated neutral planes and curved or rounded contours remain unsupported. S157 adds immediate applied drafted-tool join linear rows and YZ mirroring of an applied drafted cut together with its own immediate linear row. These cases are start-aligned, unreversed and without omissions; broader Draft repetition remains unsupported.
 - Standard workbench and isolated WASM engine are built and tested independently. Standard includes embedded RustPython and CBPF without a separate runtime installation.
 - Remote-owned source is MIT licensed; third-party components retain their own licenses.
 
