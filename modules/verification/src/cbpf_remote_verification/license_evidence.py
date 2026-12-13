@@ -141,7 +141,8 @@ def package_notice(identity: str, manifest_path: Path, workspace: bool, project:
         if row and row not in files:
             files.append(row)
     if not files:
-        review.append("No package-local license text collected")
+        review.append("No top-level package license text collected" if name == "epaint_default_fonts"
+                      else "No package-local license text collected")
     if name == "epaint_default_fonts":
         if identity != FONT_NOTICE_PACKAGE or version != "0.37.0":
             review.append("Embedded font notice paths require source/version review")

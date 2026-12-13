@@ -16,3 +16,7 @@ Cargo.lock pins epaint_default_fonts 0.37.0. Its upstream tag includes five nest
 ## Source identity
 
 Cargo.lock registry package checksum: `cfc1cc505827f4c23eedc297975a0fd038268d41293f389dd8ff3b574aefab19`. Reviewed upstream [egui 0.37.0 package](https://github.com/emilk/egui/tree/0.37.0/crates/epaint_default_fonts) and its Cargo include list and embedded byte declarations. The notice set is intentionally conservative about optional monochrome emoji fonts. Keep the existing top-level license review flag when no top-level text was collected; nested font notices are not a substitute for crate-level licensing. Unknown versions or registry identities remain review items.
+
+## Actual package observation and notice correction
+
+Linux artifact 16666358156 from 49090523136 contains all five exact nested notice texts, independently rehashed. The installed registry package lacks top-level crate license text. The generic missing-package-local wording is now misleading once the nested notices exist: retain a specific top-level-text review item instead. Add the exact MIT and Apache license texts from the pinned egui 0.37.0 source commit 841a328ba2dd8f6996beb7189ebb7fc00e668a2a to the existing project notice directory, with verified Git blob identities and provenance. Do not treat these as files actually present in the registry package or remove the package-level review item. No font files or legal clearance.

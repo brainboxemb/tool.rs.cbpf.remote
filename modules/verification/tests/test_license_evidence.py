@@ -111,7 +111,7 @@ class LicenseEvidenceTests(unittest.TestCase):
         (self.root / "epaint_default_fonts" / "LICENSE-MIT").unlink()
         row = next(r for r in self.collect()["packages"] if r["name"] == "epaint_default_fonts")
         self.assertIn("Embedded font notice missing or unreadable: fonts/OFL.txt", row["review"])
-        self.assertIn("No package-local license text collected", row["review"])
+        self.assertIn("No top-level package license text collected", row["review"])
         self.assertEqual({f["path"] for f in row["files"]}, set(notices) - {"fonts/OFL.txt"})
 
     def test_unreviewed_font_version_or_registry_is_not_guessed(self):
