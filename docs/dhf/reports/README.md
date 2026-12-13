@@ -243,6 +243,9 @@ Write a report after every work session. A report records results, not intended 
 
 | [I106-01](I106-01.md) | Tab association merged; both permanent platforms passed; ray parity and license/report follow-up |
 
+| [I107-01](I107-01.md) | Report correction integrated; permanent DEV passed |
+| [I108-01](I108-01.md) | Latest S154 candidate, license integration and Bracket retest |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.
