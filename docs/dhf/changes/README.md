@@ -219,6 +219,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I112 | [Update embedded CBPF to S156](0112-cbpf-s155.md) |
 
+| I113 | [Desktop reference timing](0113-reference-timing.md) |
+
 | I115 | [Update embedded CBPF to S157](0115-cbpf-s157.md) |
 
 ## Evidence
