@@ -59,8 +59,12 @@ impl Execution{
 
     /// Trusted reference validation; no CAD handler can be supplied.
     pub fn validate_ir(&mut self,source:&str)->Result<Validation,ValidationFailure>{
+        self.validate_named_ir("<model>",source)
+    }
+
+    pub fn validate_named_ir(&mut self,filename:&str,source:&str)->Result<Validation,ValidationFailure>{
         let state=Arc::new(Mutex::new(State::new(|_,_,_|Err("CAD access is forbidden during validation".into()),None)));
-        let result=self.0.evaluate(source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
+        let result=self.0.evaluate(filename,source,FUEL,DEADLINE,EvaluationMode::ValidateExecutionGuest(state.clone()));
         let state=state.lock().expect("callback state");
         if state.attempts!=0||state.denial.is_some(){
             return Err(ValidationFailure::boundary("CAD access is forbidden during validation"));
@@ -69,7 +73,11 @@ impl Execution{
     }
 
     pub fn validate_model(&mut self,source:&str)->crate::ModelValidation{
-        project_model_validation(self.validate_ir(source))
+        self.validate_named_model("<model>",source)
+    }
+
+    pub fn validate_named_model(&mut self,filename:&str,source:&str)->crate::ModelValidation{
+        project_model_validation(self.validate_named_ir(filename,source))
     }
 
     /// The trusted handler must authorize every command and bound native I/O
@@ -77,20 +85,25 @@ impl Execution{
     /// No command sequence or CAD policy is encoded here.
     pub fn run(&mut self,source:&str,handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)
         ->ExecutionReport{
-        self.run_with_cancel(source,None,handler)
+        self.run_with_cancel("<model>",source,None,handler)
     }
 
     /// The trusted owner supplies a fresh flag for this evaluation only.
     /// Setting it interrupts guest CPU work, not a blocking host callback.
     pub fn run_cancellable(&mut self,source:&str,flag:Arc<AtomicBool>,
         handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
-        self.run_with_cancel(source,Some(flag),handler)
+        self.run_named_cancellable("<model>",source,flag,handler)
     }
 
-    fn run_with_cancel(&mut self,source:&str,flag:Option<Arc<AtomicBool>>,
+    pub fn run_named_cancellable(&mut self,filename:&str,source:&str,flag:Arc<AtomicBool>,
+        handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
+        self.run_with_cancel(filename,source,Some(flag),handler)
+    }
+
+    fn run_with_cancel(&mut self,filename:&str,source:&str,flag:Option<Arc<AtomicBool>>,
         handler:impl FnMut(&str,Value,Duration)->Result<Value,String>+Send+'static)->ExecutionReport{
         let state=Arc::new(Mutex::new(State::new(handler,flag.clone())));
-        let result=self.0.evaluate_with_cancel(source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()),flag.clone());
+        let result=self.0.evaluate_with_cancel(filename,source,FUEL,DEADLINE,EvaluationMode::Execute(state.clone()),flag.clone());
         let state=state.lock().expect("callback state");
         let result=if cancelled(flag.as_deref()){
             let progress=match &result{Ok(_)=>3,Err(error)=>error.progress};

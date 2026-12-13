@@ -220,6 +220,38 @@ Write a report after every work session. A report records results, not intended 
 
 | [I045e-01](I045e-01.md) | Shared guest validation/output, toolbar, compiled module reuse and scoped callback follow-up |
 
+| [I088-01](I088-01.md) | Scoped callbacks and embedded guest merged; exact filename, CAD stage and shared owner tested; isolated product design |
+
+| [I100-01](I100-01.md) | Retrospective: initial analysis and premature stop |
+| [I100-02](I100-02.md) | Retrospective: incorrect write-tool conclusion |
+| [I100-03](I100-03.md) | Retrospective: initial code, stopped before tests |
+
+| [I100-04](I100-04.md) | Project pane merged; both PR platforms and permanent DEV passed |
+| [I101-01](I101-01.md) | Source association; combined cross-platform verification in progress |
+| [I103-01](I103-01.md) | Unified target form; focused Linux passed |
+
+| [I101-02](I101-02.md) | Source association integrated; all PR and required DEV checks passed |
+| [I103-02](I103-02.md) | Target form integrated; both PR platforms and DEV passed |
+
+| [I102-01](I102-01.md) | Explicit project switch; both PR platforms passed and merged |
+| [I104-01](I104-01.md) | GUI ownership corrected; independent checks and reconciliation |
+
+| [I104-02](I104-02.md) | Independent GUI verification integrated; both tracks and platforms passed |
+
+| [I105-01](I105-01.md) | YAML editor implementation and Linux verification |
+| [I105-02](I105-02.md) | Windows tests, DEV merge and Bracket diagnostic follow-up |
+
+| [I106-01](I106-01.md) | Tab association merged; both permanent platforms passed; ray parity and license/report follow-up |
+
+| [I107-01](I107-01.md) | Report correction integrated; permanent DEV passed |
+| [I108-01](I108-01.md) | Latest S154 candidate, license integration and Bracket retest |
+
+| [I108-02](I108-02.md) | S154 and changelog integrated; Bracket both platforms, catalog WIP and CI follow-ups |
+
+| [I112-01](I112-01.md) | Bracket integration, S155 source and Draft checks, CI reconciliation |
+
+| [I112-02](I112-02.md) | S156 named-profile Draft, Bracket closure and Desktop latency investigation |
+
 ## Report format
 
 Start with a Summary: result, integration state, open items and next action. Follow with the evidence below. Preserve earlier reports; add a dated correction when evidence changes. Mark retrospective reconstruction and unknown measurements explicitly.

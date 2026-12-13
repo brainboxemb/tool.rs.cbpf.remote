@@ -85,6 +85,63 @@ class ReportTests(unittest.TestCase):
             absolute = model(24000, [-30,-20,20], [30,20,30])
             absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True)
             write("model-check.json", absolute)
+            def bracket_stage(width, diameter):
+                volume = (6 * (40 + 30 - 6) - 4 * (1 - math.pi / 4)) * width
+                volume -= 2 * math.pi * (diameter / 2) ** 2 * 6
+                geometry = model(volume, [0, -width / 2, -30], [40, width / 2, 0])["measurement"]
+                centers = [(25, -(width / 2 - 15)), (25, width / 2 - 15)]
+                void = [[x, y, z] for x, y in centers for z in (0, -3, -6)]
+                material = [[x + dx, y, -3] for x, y in centers
+                            for dx in (-(diameter / 2 + 1), diameter / 2 + 1)]
+                return {"geometry": geometry, "expected_volume_mm3": volume,
+                        "bores": [{"origin": [x, y, 0], "axis": [0, 0, 1], "radius": diameter / 2}
+                                  for x, y in centers],
+                        "points": void + material, "point_classes": {"body": "Body",
+                            "results": [{"class": c} for c in ["outside"] * 6 + ["inside"] * 4]},
+                        "parameters": {"parameters": [{"name": "width_mm", "value": width, "error": None},
+                            {"name": "hole_diameter_mm", "value": diameter, "error": None}]}}
+            bracket = {"catalog_source_blob": "add45b8c4f874012148e0a9455dcd1916db3d7fd",
+                       "passed": True, "source_unchanged": True, "stage_active": True,
+                       "new_tab_unsaved": True, "previous_documents_preserved": True,
+                       "new_documents": 1, "initial": bracket_stage(60, 8), "reopened": bracket_stage(60, 8),
+                       "edits": {"width_mm": bracket_stage(70, 8), "hole_diameter_mm": bracket_stage(70, 10)}}
+            bracket["measurement"] = bracket["initial"]["geometry"]
+            write("bracket-desktop-delegated.json", bracket)
+            def draft_stage(angle, *, profile=False):
+                factor = math.tan(math.radians(angle))
+                if profile:
+                    slope = math.sqrt(1.25) * factor
+                    volume = 12 * 54 - 12 * 12 * 6 * slope
+                    outer = max(6, 6 - 12 * slope)
+                    geometry = model(volume, [12, -outer, 0], [24, outer, 6])["measurement"]
+                else:
+                    volume = 20 * 6 * (12 - 20 * factor)
+                    outer = max(6, 6 - 20 * factor)
+                    geometry = model(volume, [-10, -outer, -3], [10, outer, 3])["measurement"]
+                points = []
+                stations = ((x, z) for x in (13, 18, 23) for z in (1, 3, 5)) if profile else (
+                    (x, 0) for x in (-8, 0, 8))
+                for x, z in stations:
+                    half_width = (6 - .5 * z - (24 - x) * slope if profile
+                                  else 6 - (x + 10) * factor)
+                    for sign in (-1, 1):
+                        points.extend([[x, sign * (half_width - .25), z],
+                                       [x, sign * (half_width + .25), z]])
+                return {"geometry": geometry, "expected_volume_mm3": volume, "points": points,
+                        "point_classes": {"body": "Body", "results": [
+                            {"class": c} for c in ["inside", "outside"] * (len(points) // 2)]},
+                        "angle": {"name": "draft_deg", "unit": "deg", "value": angle, "error": None}}
+            draft = {"source_blob": "e5687d63fd4062d30b7badfbcf5b17af5995cb78", "passed": True, "new_tab_unsaved": True,
+                     "source_unchanged": True, "previous_documents_preserved": True,
+                     "initial": draft_stage(5), "reopened": draft_stage(5),
+                     "edited": draft_stage(-5), "edited_reopened": draft_stage(-5)}
+            draft["measurement"] = draft["initial"]["geometry"]
+            write("draft-desktop.json", draft)
+            profile_draft = dict(draft, source_blob="1674895ae781570efec2cf6492890adff6268110",
+                                 initial=draft_stage(5, profile=True), reopened=draft_stage(5, profile=True),
+                                 edited=draft_stage(-5, profile=True), edited_reopened=draft_stage(-5, profile=True))
+            profile_draft["measurement"] = profile_draft["initial"]["geometry"]
+            write("draft-profile-desktop.json", profile_draft)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "large_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -183,9 +240,11 @@ class ReportTests(unittest.TestCase):
                 "parameters":{"available":True,"rows":[]},"diagnostic":""}}
             reviewed.update(feedback_received=feedback,feedback_expected=copy.deepcopy(feedback))
             write("reviewed-model-check.json", reviewed)
-            project = {"source_tabs":3,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
+            project = {"source_tabs":4,"dirty_tabs":2,"project_saved":True,"project_run_refused":True,"refresh_verified":True,"failed_scan_preserved":True,"source_files_unchanged":True,"settings":{"schema":1,"entry":"model.py","import_paths":["helpers"]},
                        **dict.fromkeys(("recent_order_verified","recent_reopen_verified","recent_reload_verified","recent_clear_verified","recent_no_cad","recent_disk_clear_verified"),True)}
-            project.update(named_source_tabs=6,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(named_source_tabs=7,named_dirty_tabs=4,**dict.fromkeys(("named_targets_verified","named_target_dropdown_rendered","named_dirty_tabs_preserved","named_target_run_refused","named_no_cad","named_files_unchanged"),True))
+            project.update(dict.fromkeys(("project_panel_switch_verified", "automatic_source_association_verified",
+                "project_switch_decisions_verified", "yaml_editor_verified", "existing_tab_association_verified"), True))
             write("project-check.json", project)
             mcp = dict.fromkeys(("unauthorized_refused","ungranted_refused","invalid_arguments_refused",
                 "missing_result_refused","reconnect_verified","listener_disabled","source_unchanged",
@@ -206,7 +265,93 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 47)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 51)
+            def draft_status():
+                result = generate(root, {}, tasks)
+                return next(row["status"] for row in result["cases"] if row["id"] == "CAD-015")
+            (root / "draft-desktop.json").unlink()
+            self.assertEqual(draft_status(), "NOT RUN / NO EVIDENCE")
+            for path, invalid in (
+                (("source_blob",), "wrong"),
+                (("initial", "geometry", "bodies", 0, "volume_mm3"), 1440),
+                (("reopened", "point_classes", "results", 1, "class"), "inside"),
+                (("edited", "angle", "value"), 5),
+                (("edited_reopened", "points"), []),
+                (("previous_documents_preserved",), False),
+            ):
+                damaged = copy.deepcopy(draft)
+                item = damaged
+                for part in path[:-1]:
+                    item = item[part]
+                item[path[-1]] = invalid
+                write("draft-desktop.json", damaged)
+                self.assertEqual(draft_status(), "FAIL", path)
+            write("draft-desktop.json", draft)
+            def profile_draft_status():
+                result = generate(root, {}, tasks)
+                return next(row["status"] for row in result["cases"] if row["id"] == "CAD-016")
+            (root / "draft-profile-desktop.json").unlink()
+            self.assertEqual(profile_draft_status(), "NOT RUN / NO EVIDENCE")
+            for path, invalid in (
+                (("source_blob",), "wrong"),
+                (("initial", "geometry", "bodies", 0, "volume_mm3"), 648),
+                (("reopened", "point_classes", "results", 1, "class"), "inside"),
+                (("edited", "angle", "value"), 5),
+                (("edited_reopened", "points"), []),
+                (("previous_documents_preserved",), False),
+            ):
+                damaged = copy.deepcopy(profile_draft)
+                item = damaged
+                for part in path[:-1]:
+                    item = item[part]
+                item[path[-1]] = invalid
+                write("draft-profile-desktop.json", damaged)
+                self.assertEqual(profile_draft_status(), "FAIL", path)
+            write("draft-profile-desktop.json", profile_draft)
+            def bracket_status():
+                result = generate(root, {}, tasks)
+                return next(row["status"] for row in result["cases"] if row["id"] == "CAD-014")
+            (root / "bracket-desktop-delegated.json").unlink()
+            self.assertEqual(bracket_status(), "NOT RUN / NO EVIDENCE")
+            for path, invalid in (
+                (("passed",), False), (("previous_documents_preserved",), False),
+                (("initial", "geometry", "bodies", 0, "volume_mm3"), 22988.49555921539),
+                (("initial", "bores"), []), (("reopened", "point_classes", "results"), []),
+                (("edits", "width_mm", "parameters", "parameters", 0, "value"), 60),
+                (("edits", "hole_diameter_mm", "bores", 0, "radius"), 4),
+            ):
+                damaged = copy.deepcopy(bracket)
+                item = damaged
+                for part in path[:-1]:
+                    item = item[part]
+                item[path[-1]] = invalid
+                write("bracket-desktop-delegated.json", damaged)
+                self.assertEqual(bracket_status(), "FAIL", path)
+            damaged = copy.deepcopy(bracket)
+            del damaged["edits"]["hole_diameter_mm"]
+            write("bracket-desktop-delegated.json", damaged)
+            self.assertEqual(bracket_status(), "FAIL")
+            write("bracket-desktop-delegated.json", bracket)
+            for key, old, ids in (("source_tabs", 3, ("UI-005", "UI-019")), ("named_source_tabs", 6, ("UI-020",))):
+                current = project[key]
+                project[key] = old
+                write("project-check.json", project)
+                failed = {row["id"] for row in generate(root, {}, tasks)["cases"] if row["status"] == "FAIL"}
+                self.assertTrue(set(ids) <= failed)
+                project[key] = current
+            for key in ("project_panel_switch_verified", "automatic_source_association_verified",
+                        "project_switch_decisions_verified", "yaml_editor_verified", "existing_tab_association_verified"):
+                for invalid in (False, None):
+                    if invalid is None:
+                        project.pop(key)
+                    else:
+                        project[key] = invalid
+                    write("project-check.json", project)
+                    result = generate(root, {}, tasks)
+                    self.assertFalse(result["automated_acceptance"])
+                    self.assertEqual(next(row["status"] for row in result["cases"] if row["id"] == "UI-021"), "FAIL")
+                project[key] = True
+            write("project-check.json", project)
             project["named_files_unchanged"] = False
             write("project-check.json", project)
             self.assertEqual(next(row["status"] for row in generate(root, {}, tasks)["cases"] if row["id"] == "UI-020"), "FAIL")

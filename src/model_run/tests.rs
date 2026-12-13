@@ -228,3 +228,37 @@ fn stale_parameter_apply_refuses_before_creating_a_document() {
     client.close();
     worker.join().unwrap();
 }
+
+#[test]
+fn invalid_model_input_refuses_before_apply_preread_or_run() {
+    let table = json!({"count":1,"cycles":[],"parameters":[{
+        "name":"w","expression":"60","unit":"mm","value":60,"display_value":60,
+        "source":"user","error":null,"comment":"","favorite":false,"uses":[],"used_by":[]
+    }]});
+    let observed = json!({"document_id":"old","revision":8});
+    let snapshot = Snapshot::from_observation("old",&observed,table,&observed).unwrap();
+    let mut draft = crate::parameters::Draft::default();
+    draft.set(&snapshot,"w",80.0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (port, worker) = server(|mut stream| {
+        let mut line = String::new();
+        assert_eq!(stream.read_line(&mut line).unwrap(),0,"Invalid input sent a CAD request: {line}");
+    });
+    let mut client = Connection::connect(port,TOKEN.into()).unwrap();
+    let stop = AtomicBool::new(false);
+    let inputs = [
+        ModelSource::Text { filename:"model.py".into(),text:" \n".into() },
+        ModelSource::Text { filename:"bad\0.py".into(),text:"model = None".into() },
+        ModelSource::Text { filename:"model.py".into(),text:"model = \0".into() },
+        ModelSource::Text { filename:"model.py".into(),text:"x".repeat(input::SOURCE_FILE_LIMIT+1) },
+        ModelSource::File(dir.path().join("missing.py")),
+    ];
+    for source in inputs {
+        let error = apply_parameters(&mut client,ModelInput{source},draft.prepare(&snapshot).unwrap(),&stop).unwrap_err();
+        assert!(error.contains("Model input:") && error.contains("No CAD document was created."),"{error}");
+    }
+    let error = execute(&mut client,ModelInput{source:ModelSource::File(dir.path().join("missing.py"))},&stop).unwrap_err();
+    assert!(error.contains("Model input:") && error.contains("No CAD document was created."),"{error}");
+    client.close();
+    worker.join().unwrap();
+}

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0139",
+  "step": "step0156",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -3703,9 +3703,13 @@
       "id": "primitives2d.text",
       "name": "Text2D",
       "form": "constructor",
-      "summary": "Create editable lettering in a sketch attached to a face.",
-      "description": "Create a single line of text in a sketch attached to a planar face. Use one text entity for finite engraving or raised lettering. The enclosed openings in letters such as O are retained when the text is extruded.\n\n**Size and position.** Height is the capital-letter height in millimeters, not the overall font size. The move method offsets the text baseline. Choose a font family installed in the CAD execution environment.\n\n**Limitations.** Text must contain 1 to 1000 printable ASCII characters and must not consist only of spaces. Height must be greater than 0.000001 mm and less than 100000 mm. Standalone extrusion into multiple separate text bodies has not yet been verified.",
+      "summary": "Create editable lettering in a sketch.",
+      "description": "Place a single line of text on a standard sketch plane or a planar body face. Extrude it on an independent plane to create separate letter solids, or on a face to raise or engrave lettering. Enclosed openings in letters such as O remain open.\n\n**Size and position.** Height is the capital-letter height in millimeters, not the overall font size. The move method offsets the text baseline. Choose a font family installed in the CAD execution environment.\n\n**Independent letters.** Use one Text2D entity in the sketch, then Sketch.extrude with a finite one-sided distance. Each disconnected material region forms a closed solid; for example, the dot of a lowercase i is separate. Spaces retain their layout without producing solids. Position the lettering in the sketch before extrusion. Height, baseline position and extrusion depth can be parameter driven. The independent lettering is a final result; do not assign one body name, body material or appearance, or use it as an operand of another single-body operation.\n\n**Limitations.** Text must contain 1 to 1000 printable ASCII characters and must not consist only of spaces. Height must be greater than 0.000001 mm and less than 100000 mm. Mixed sketch geometry, multiline or curved text, and symmetric or through-all text extrusions are not supported.",
       "usage": [
+        {
+          "description": "Create five standalone letters, 20 mm high and 3 mm thick.",
+          "code": "from cbpf import Plane, Sketch, Text2D\n\nwith Sketch(\"Letters\", plane=Plane.XY) as text:\n    Text2D(\"HELLO\", height=20, font=\"DejaVu Sans Bold\")\n\nmodel = text.extrude(3)\n"
+        },
         {
           "description": "Raise text on a plate.",
           "code": "from cbpf import Box, Faces, Sketch, Text2D\n\nplate = Box(60, 40, 10, name=\"Plate\")\nwith Sketch(\"Label\", plane=plate.face(Faces.TOP)) as sketch:\n    Text2D(\"IO\").move(x=-10, y=-3)\nmodel = plate + sketch.extrude(1)\n"
@@ -3735,6 +3739,46 @@
       "returns": "Text2D",
       "return_description": "A text entity in the active sketch.",
       "examples": [
+        {
+          "name": "Independent extruded letters",
+          "file": "examples/text2d_independent/model.py",
+          "expected_file": "examples/text2d_independent/expected-ir.yml",
+          "code": "from cbpf import Plane, Sketch, Text2D\n\nwith Sketch(\"Letters\", plane=Plane.XY) as text:\n    Text2D(\"HELLO\", height=20, font=\"DejaVu Sans Bold\")\n\nmodel = text.extrude(3)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "extrude",
+                  "source": {
+                    "type": "sketch",
+                    "name": "Letters",
+                    "plane": "XY",
+                    "entities": [
+                      {
+                        "type": "text2d",
+                        "text": "HELLO",
+                        "height": 20,
+                        "font": "DejaVu Sans Bold",
+                        "position": [
+                          0,
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  "distance": 3,
+                  "direction": null
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        },
         {
           "name": "Raised editable text",
           "file": "examples/text2d/model.py",
@@ -3837,7 +3881,8 @@
         "ir_evidence": "../examples/text2d/ir.json",
         "execution_evidence": "../examples/text2d/execution.json",
         "verification_evidence": "../examples/text2d/verification.json",
-        "example_1_ir": "../api-examples/primitives2d.text/1.json"
+        "example_1_ir": "../api-examples/primitives2d.text/1.json",
+        "example_2_ir": "../api-examples/primitives2d.text/2.json"
       },
       "implementation": [
         {
@@ -5815,7 +5860,7 @@
       "name": "Hole",
       "form": "constructor",
       "summary": "Create a drilled through-hole or blind hole.",
-      "description": "Define a cylindrical drilled hole. Specify exactly one of diameter d or radius r. The chosen dimension must be positive.\n\n**Depth.** Omit depth and through_all, or set through_all=True, to drill through the body. For a blind hole, specify a positive depth. Do not combine through_all=True with a depth. If through_all=False, a depth is required.\n\n**Placement.** Use on to position the hole on a face of the body, or at to specify its entry point in the owning coordinate system. An absolute entry must lie on the actual surface. If direction is omitted, the receiving surface determines the inward drilling direction. Apply the placed hole to the body with +. The hole removes material; it is not a separate solid.",
+      "description": "Define a cylindrical drilled hole. Specify exactly one of diameter d or radius r. The chosen dimension must be positive.\n\n**Depth.** Omit depth and through_all, or set through_all=True, to drill through the body. For a blind hole, specify a positive depth. Do not combine through_all=True with a depth. If through_all=False, a depth is required.\n\n**Placement.** Use on to position the hole on a face of the body, or at to specify its entry point in the owning coordinate system. Use an absolute entry on the actual receiving surface. If direction is omitted, SolidCraft resolves the drilling direction and geometry; supported edge, corner and curved-surface entries are allowed. Apply the placed hole to the body with +. The hole removes material; it is not a separate solid.",
       "usage": [
         {
           "description": "Create the hole in a 10 mm thick plate.",
@@ -5855,7 +5900,7 @@
           "name": "direction",
           "type": "Axis | Vector | None",
           "kind": "keyword-only",
-          "description": "Drilling direction. If omitted, the receiving surface determines the inward direction.",
+          "description": "Drilling direction. If omitted, SolidCraft resolves the inward direction; specify an axis when the direction must be explicit.",
           "default": null
         }
       ],
@@ -5946,11 +5991,15 @@
       "form": "method",
       "receiver": "hole",
       "summary": "Position a hole using an absolute surface entry point.",
-      "description": "Set the hole entry point at coordinates x, y and z in the coordinate system owning the receiving body. The point must lie on the actual surface of that body.\n\n**Direction.** If the drilling direction is omitted, the initial model evaluation requires an entry in the interior of one identifiable planar face. The hole extends into the body along its inward normal. Missing surface entries and ambiguous edge or corner entries are rejected. A through-all hole starts at the specified entry.\n\n**Parameter changes.** The saved SolidCraft model retains the original coordinate expressions. If the model is edited directly in SolidCraft, Forge does not repeat its initial entry-point validation.\n\nApply the placed hole to the body using +.",
+      "description": "Set the hole entry point at coordinates x, y and z in the coordinate system owning the receiving body. The point should lie on the actual surface of that body.\n\n**Direction.** If the drilling direction is omitted, SolidCraft determines the inward drilling direction and whether the operation is possible. Supported entries include planar faces, edges, corners and curved surfaces. A hole at an edge may remove only part of its cylindrical volume. Specify direction when a particular drilling axis is required. SolidCraft reports entries or operations it cannot resolve.\n\n**Parameter changes.** The saved SolidCraft model retains the original coordinate expressions.\n\nApply the placed hole to the body using +.",
       "usage": [
         {
           "description": "Drill a centered plate.",
           "code": "from cbpf import Box, Hole\n\nmodel = Box(60, 40, 10) + Hole(d=6, through_all=True).at(0, 0, 5)\n"
+        },
+        {
+          "description": "Drill a half hole at a plate edge.",
+          "code": "from cbpf import Box, Hole\n\nplate = Box(60, 40, 10)\nmodel = plate + Hole(d=6).at(30, 0, 5)\n"
         }
       ],
       "parameters": [
@@ -8215,7 +8264,7 @@
         {
           "symbol": "cbpf.SketchChain.finish",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 538
+          "line": 539
         }
       ]
     },
@@ -8357,7 +8406,7 @@
         {
           "symbol": "cbpf.SketchChain.line_to",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 510
+          "line": 511
         }
       ]
     },
@@ -8499,7 +8548,7 @@
         {
           "symbol": "cbpf.SketchChain.tangent_arc_to",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 520
+          "line": 521
         }
       ]
     },
@@ -8734,7 +8783,7 @@
         {
           "symbol": "cbpf.Sketch.circular_pattern",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 419
+          "line": 420
         }
       ]
     },
@@ -9045,7 +9094,7 @@
         {
           "symbol": "cbpf.SketchPattern.exclude",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 606
+          "line": 607
         }
       ]
     },
@@ -9443,7 +9492,7 @@
         {
           "symbol": "cbpf.Sketch.linear_pattern",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 326
+          "line": 327
         }
       ]
     },
@@ -9625,7 +9674,7 @@
         {
           "symbol": "cbpf.Sketch.mirror",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 440
+          "line": 441
         }
       ]
     },
@@ -9954,7 +10003,7 @@
         {
           "symbol": "cbpf.Sketch.rectangular_pattern",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 368
+          "line": 369
         }
       ]
     },
@@ -10265,7 +10314,7 @@
         {
           "symbol": "cbpf.SketchPattern.select",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 600
+          "line": 601
         }
       ]
     },
@@ -19467,7 +19516,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.chamfer",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 703
+          "line": 737
         }
       ]
     },
@@ -19653,7 +19702,260 @@
         {
           "symbol": "cbpf.OpenSketchChain.contour_flange",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 560
+          "line": 561
+        }
+      ]
+    },
+    {
+      "id": "features.draft",
+      "name": "draft",
+      "form": "method",
+      "summary": "Tilt selected planar faces around a neutral plane.",
+      "description": "Apply a signed draft angle to selected planar faces of a solid. The neutral plane fixes the section where the original dimensions are retained. The selected faces lean inward for a positive angle and outward for a negative angle along the pull direction.\n\nSelect distinct cardinal faces in the owning component's coordinates, or use body.segments[\"name\"] to select the side face made by a straight profile segment. The latter is supported on a direct one-sided extrusion of one straight, unrounded contour on a standard or offset sketch plane. A segment reference must belong to that original contour. Each selection must identify one actual planar face; selecting the same face twice is rejected.\n\nUse a standard or translated standard neutral plane; the plane position may depend on parameters. The pull direction defaults to the plane normal, or may be reversed. Angles must be finite, nonzero and strictly between -90 and 90 degrees. SolidCraft may refuse geometry that cannot be built. Named segment selection after other body operations, curved or rounded contours, multiple regions, patterned or constrained sketches, raw points, rotated neutral planes and applied Draft repetition are not supported.\n",
+      "usage": [
+        {
+          "description": "Narrow the two side faces of a rectangular block.",
+          "code": "from cbpf import Axis, Box, Faces, Plane\n\nmodel = Box(20, 12, 6, name=\"Slide\").draft(\n    angle_deg=5,\n    faces=(Faces.FRONT, Faces.BACK),\n    neutral_plane=Plane.YZ.move(x=-10),\n    pull=Axis.X,\n)\n"
+        },
+        {
+          "description": "Widen only the inclined flanks of a trapezoid toward negative X.",
+          "code": "from cbpf import Axis, Direction, Plane, Polygon2D, Sketch\n\nwith Sketch(\"Section\", plane=Plane.YZ, offset=24) as section:\n    Polygon2D(\n        [\n            (\"bottom\", (-6, 0)),\n            (\"right_flank\", (6, 0)),\n            (\"top\", (3, 6)),\n            (\"left_flank\", (-3, 6)),\n        ]\n    )\nbody = section.extrude(12, dir=Direction.NEGATIVE, name=\"Slide\")\nmodel = body.draft(\n    angle_deg=-5,\n    faces=(body.segments[\"left_flank\"], body.segments[\"right_flank\"]),\n    neutral_plane=Plane.YZ.move(x=24),\n    pull=-Axis.X,\n)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "angle_deg",
+          "type": "Scalar",
+          "description": "Signed draft angle in degrees."
+        },
+        {
+          "name": "faces",
+          "type": "Faces | SegmentReference | list[Faces | SegmentReference] | tuple[Faces | SegmentReference, ...]",
+          "kind": "keyword-only",
+          "description": "Distinct cardinal faces or original straight profile segment references."
+        },
+        {
+          "name": "neutral_plane",
+          "type": "Plane | ConstructionPlane",
+          "kind": "keyword-only",
+          "description": "Standard or translated standard plane retaining its section."
+        },
+        {
+          "name": "pull",
+          "type": "Axis | Vector | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Direction parallel or opposite to the neutral plane normal; defaults to that normal."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The same solid with its selected faces drafted.",
+      "examples": [
+        {
+          "name": "Selected side draft",
+          "file": "examples/draft_box/model.py",
+          "expected_file": "examples/draft_box/expected-ir.yml",
+          "code": "from cbpf import Axis, Box, Faces, Plane\n\nmodel = Box(20, 12, 6, name=\"Slide\").draft(\n    angle_deg=5,\n    faces=(Faces.FRONT, Faces.BACK),\n    neutral_plane=Plane.YZ.move(x=-10),\n    pull=Axis.X,\n)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "draft",
+                  "source": {
+                    "geometry": {
+                      "type": "box",
+                      "length": 20,
+                      "width": 12,
+                      "height": 6
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Slide"
+                  },
+                  "angle_deg": 5,
+                  "faces": [
+                    "front",
+                    "back"
+                  ],
+                  "neutral_plane": {
+                    "type": "construction_plane",
+                    "base": "YZ",
+                    "origin": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "rotations": []
+                  },
+                  "pull": [
+                    1,
+                    0,
+                    0
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Slide"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Inclined profile flank Draft",
+          "file": "examples/draft_profile/model.py",
+          "expected_file": "examples/draft_profile/expected-ir.yml",
+          "code": "from cbpf import Axis, Direction, Plane, Polygon2D, Sketch\n\nwith Sketch(\"Section\", plane=Plane.YZ, offset=24) as section:\n    Polygon2D(\n        [\n            (\"bottom\", (-6, 0)),\n            (\"right_flank\", (6, 0)),\n            (\"top\", (3, 6)),\n            (\"left_flank\", (-3, 6)),\n        ]\n    )\nbody = section.extrude(12, dir=Direction.NEGATIVE, name=\"Slide\")\nmodel = body.draft(\n    angle_deg=-5,\n    faces=(body.segments[\"left_flank\"], body.segments[\"right_flank\"]),\n    neutral_plane=Plane.YZ.move(x=24),\n    pull=-Axis.X,\n)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "draft",
+                  "source": {
+                    "geometry": {
+                      "type": "extrude",
+                      "source": {
+                        "type": "sketch",
+                        "name": "Section",
+                        "plane": "YZ",
+                        "entities": [
+                          {
+                            "type": "contour",
+                            "vertices": [
+                              {
+                                "point": [
+                                  -6,
+                                  0
+                                ],
+                                "name": "bottom"
+                              },
+                              {
+                                "point": [
+                                  6,
+                                  0
+                                ],
+                                "name": "right_flank"
+                              },
+                              {
+                                "point": [
+                                  3,
+                                  6
+                                ],
+                                "name": "top"
+                              },
+                              {
+                                "point": [
+                                  -3,
+                                  6
+                                ],
+                                "name": "left_flank"
+                              }
+                            ],
+                            "segments": [
+                              {
+                                "type": "line",
+                                "name": "bottom"
+                              },
+                              {
+                                "type": "line",
+                                "name": "right_flank"
+                              },
+                              {
+                                "type": "line",
+                                "name": "top"
+                              },
+                              {
+                                "type": "line",
+                                "name": "left_flank"
+                              }
+                            ],
+                            "position": [
+                              0,
+                              0
+                            ]
+                          }
+                        ],
+                        "offset": 24
+                      },
+                      "distance": 12,
+                      "direction": "negative"
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Slide"
+                  },
+                  "angle_deg": -5,
+                  "faces": [
+                    {
+                      "segment": "left_flank"
+                    },
+                    {
+                      "segment": "right_flank"
+                    }
+                  ],
+                  "neutral_plane": {
+                    "type": "construction_plane",
+                    "base": "YZ",
+                    "origin": [
+                      24,
+                      0,
+                      0
+                    ],
+                    "rotations": []
+                  },
+                  "pull": [
+                    -1,
+                    0,
+                    0
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Slide"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "features",
+          "title": "Features",
+          "description": "Create and modify solids, sheet-metal parts and plastic features; repeat bodies or applied operations.",
+          "order": 16
+        }
+      ],
+      "syntax": "shape.draft(angle_deg, *, faces, neutral_plane, pull=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/draft_box/ir.json",
+        "execution_evidence": "../examples/draft_box/execution.json",
+        "verification_evidence": "../examples/draft_box/verification.json",
+        "example_1_ir": "../api-examples/features.draft/1.json",
+        "example_2_ir": "../api-examples/features.draft/2.json"
+      },
+      "implementation": [
+        {
+          "symbol": "cbpf.frontend.bodies.shape.Shape.draft",
+          "source": "src/cbpf/frontend/bodies/shape.py",
+          "line": 759
         }
       ]
     },
@@ -20157,7 +20459,7 @@
       "form": "method",
       "receiver": "sketch",
       "summary": "Extrude a sketch to create a solid or a cutting tool.",
-      "description": "Extrude a completed sketch along its plane normal. Use the resulting\nsolid on its own, add it to another body with +, or subtract it with -.\nA through-all extrusion is a cutting tool, not a standalone solid.\n\n**Distance and direction.** Measure the extrusion along the positive\nnormal of the sketch plane. The distance is in millimeters and must be\nfinite and nonzero. A positive value follows the normal; a negative\nvalue reverses it. If you specify dir, the distance must be positive.\n\nMeasured along the sketch normal, extrude(10) spans 0 to 10 mm,\nextrude(-10) spans -10 to 0 mm, and extrude(10, dir=Direction.BOTH)\nspans -5 to 5 mm. Direction.BOTH uses the total thickness, not the\nthickness on each side.\n\n**Extent bounds.** Instead of a single distance, use a tuple\n(lower, upper) with lower <= 0 <= upper and lower < upper.\nFor example, extrude((-2, 8)) spans -2 to 8 mm along the normal.\nDo not combine a tuple with dir. The scalar distance may contain\nparameter expressions; tuple bounds must be fixed numbers.\n\n**Profile selection.** Use local XY points to select the closed material\nregions to extrude. Each point identifies a region, not a radius or\nselection area. Nested boundaries form distinct regions.\n\nFor a centered 60 x 40 mm rectangle containing a centered circle of\ndiameter 8 mm, select (-20, 0) for the plate with a hole, (0, 0) for the\ncircular disk, or both points for the entire rectangle.\n\nTo extrude only selected members of a sketch pattern, pass a selection\nfrom that pattern. The selection refers to positions in the original\ngrid. It does not suppress or remove curves from the sketch.\n\n**Through-all cuts.** Define the sketch on an actual Face or a\nsupported cardinal body reference such as plate.top, not the\norigin or center reference. Set through_all=True and subtract the\nresulting tool from that same support body. This creates a through cut, not an\nindependent infinite solid. To repeat the cut with a body pattern,\nretain the extrusion in a variable and pass that exact variable as\nthe pattern source after subtraction. Omit distance, dir and name\nwhen using through_all=True.\n\n**Sketch plane and attached geometry.** An explicit Sketch retains\nits defined plane. A sketch defined on a Face\nremains attached to that face. A sketch on a supported top, bottom,\nfront, back, left or right datum retains the coordinate system of\nthat datum. SolidCraft uses the corresponding face or a construction\nplane linked to the source geometry, where supported.\n\nA finite extrusion used to add or remove material from a body can\nrefer to a supported datum of an earlier extrusion. Its position and\norientation follow that datum, while the Boolean operation acts on\nthe current body. This is separate from through-all cutting.\n\nSee the Sketch definition for supported side datums on simple profiles,\nfixed rotations and datums on joined bodies. Forge does not derive\narbitrary contour-side datums or general extreme points of a cut or\nintersection from the initial SolidCraft geometry.\n\n**Supported regions.** SolidCraft extrusion is verified for simple\nclosed sketch regions and strictly nested pairs of rectangles or\ncircles. General planar regions have not yet been verified.\n\nA finite cut may use several separate closed regions in a sketch on\na standard plane that is not attached to another body. The cutting\ntool must be unnamed, must not be moved or copied, and the sketch\nmust not contain patterns. This does not establish support for\nstandalone extrusion into multiple bodies, named or copied tools\nwith multiple regions, or cuts that split the target body.\n\n**Taper.** A nonzero or symbolic taper_deg is supported for one finite,\none-sided rectangle or circle. Positive angles expand the extrusion;\nnegative angles contract it. Zero produces a straight extrusion.\nTaper currently excludes through-all, symmetric or interval extents,\nexplicit region selection and patterned taper. A parameter-driven\nsigned distance must initially be positive when taper is used.\n",
+      "description": "Extrude a completed sketch along its plane normal. Use the resulting\nsolid on its own, add it to another body with +, or subtract it with -.\nA through-all extrusion is a cutting tool, not a standalone solid.\n\n**Distance and direction.** Measure the extrusion along the positive\nnormal of the sketch plane. The distance is in millimeters and must be\nfinite and nonzero. A positive value follows the normal; a negative\nvalue reverses it. If you specify dir, the distance must be positive.\n\nMeasured along the sketch normal, extrude(10) spans 0 to 10 mm,\nextrude(-10) spans -10 to 0 mm, and extrude(10, dir=Direction.BOTH)\nspans -5 to 5 mm. Direction.BOTH uses the total thickness, not the\nthickness on each side.\n\n**Extent bounds.** Instead of a single distance, use a tuple\n(lower, upper) with lower <= 0 <= upper and lower < upper.\nFor example, extrude((-2, 8)) spans -2 to 8 mm along the normal.\nDo not combine a tuple with dir. The scalar distance may contain\nparameter expressions; tuple bounds must be fixed numbers.\n\n**Profile selection.** Use local XY points to select the closed material\nregions to extrude. Each point identifies a region, not a radius or\nselection area. Nested boundaries form distinct regions.\n\nFor a centered 60 x 40 mm rectangle containing a centered circle of\ndiameter 8 mm, select (-20, 0) for the plate with a hole, (0, 0) for the\ncircular disk, or both points for the entire rectangle.\n\nTo extrude only selected members of a sketch pattern, pass a selection\nfrom that pattern. The selection refers to positions in the original\ngrid. It does not suppress or remove curves from the sketch.\n\n**Through-all cuts.** Define the sketch on an actual Face or a\nsupported cardinal body reference such as plate.top, not the\norigin or center reference. Set through_all=True and subtract the\nresulting tool from that same support body. This creates a through cut, not an\nindependent infinite solid. To repeat the cut with a body pattern,\nretain the extrusion in a variable and pass that exact variable as\nthe pattern source after subtraction. Omit distance, dir and name\nwhen using through_all=True.\n\n**Sketch plane and attached geometry.** An explicit Sketch retains\nits defined plane. A sketch defined on a Face\nremains attached to that face. A sketch on a supported top, bottom,\nfront, back, left or right datum retains the coordinate system of\nthat datum. SolidCraft uses the corresponding face or a construction\nplane linked to the source geometry, where supported.\n\nA finite extrusion used to add or remove material from a body can\nrefer to a supported datum of an earlier extrusion. Its position and\norientation follow that datum, while the Boolean operation acts on\nthe current body. This is separate from through-all cutting.\n\nSee the Sketch definition for supported side datums on simple profiles,\nfixed rotations and datums on joined bodies. Forge does not derive\narbitrary contour-side datums or general extreme points of a cut or\nintersection from the initial SolidCraft geometry.\n\n**Supported regions.** SolidCraft extrusion is verified for simple\nclosed sketch regions and strictly nested pairs of rectangles or\ncircles. General planar regions have not yet been verified.\n\nA finite cut may use several separate closed regions in a sketch on\na standard plane that is not attached to another body. The cutting\ntool must be unnamed, must not be moved or copied, and the sketch\nmust not contain patterns. This does not establish support for\nstandalone extrusion into multiple bodies, named or copied tools\nwith multiple regions, or cuts that split the target body.\n\n**Independent lettering.** A sketch containing one Text2D entity on a\nstandard plane can be extruded into separate closed bodies, one for each\ndisconnected material region. Letter openings remain empty. Use a finite\none-sided distance and position the text with its sketch coordinates.\nThe result cannot be given one body name or used as a single-body operand.\nExisting face-attached raised and engraved lettering remains supported.\n\n**Taper.** A nonzero or symbolic taper_deg is supported for one finite,\none-sided rectangle or circle. Positive angles expand the extrusion;\nnegative angles contract it. Zero produces a straight extrusion.\nTaper currently excludes through-all, symmetric or interval extents,\nexplicit region selection and patterned taper. A parameter-driven\nsigned distance must initially be positive when taper is used.\n",
       "usage": [
         {
           "description": "Extrude an annular sketch into a 40 mm long tube.",
@@ -20222,7 +20524,7 @@
         }
       ],
       "returns": "Shape",
-      "return_description": "A solid Shape or a cutting tool to subtract from the support body.",
+      "return_description": "A Shape representing a solid, independent text solids or a cutting tool.",
       "examples": [
         {
           "name": "Face-attached through cut",
@@ -21255,7 +21557,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.fillet",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 683
+          "line": 717
         }
       ]
     },
@@ -21435,7 +21737,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 817
+          "line": 935
         }
       ]
     },
@@ -21621,7 +21923,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.fold",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 759
+          "line": 877
         }
       ]
     },
@@ -21785,7 +22087,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.hem",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 857
+          "line": 975
         }
       ]
     },
@@ -22179,7 +22481,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.path_flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 891
+          "line": 1009
         }
       ]
     },
@@ -22330,7 +22632,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.perforate",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 936
+          "line": 1054
         }
       ]
     },
@@ -22883,7 +23185,7 @@
         {
           "symbol": "cbpf.Sketch.revolve",
           "source": "src/cbpf/frontend/sketch.py",
-          "line": 281
+          "line": 282
         }
       ]
     },
@@ -22892,7 +23194,7 @@
       "name": "circular_pattern",
       "form": "method",
       "summary": "Repeat a body or applied feature around an axis.",
-      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Count and angle.** Count includes the original and must evaluate to an integer from 2 to 500. Angle is a nonzero signed angular extent with magnitude at most 360 degrees. The axis passes through the origin of the owning component.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges. Supply a sequence of distinct applied sources to repeat selected operations together in their original timeline order. Each selected operation must produce one feature on the same body.\n\n**Omitting instances.** Use suppress to omit zero-based initial positions in ascending signed angular order, without wrapping angles at 360 degrees. A negative angle or reversal changes the order. The angular pitch is angle/count for a full circle and angle/(count-1) for a partial circle. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Limitations.** Arbitrary histories, copied bodies, composed multi-command groups, body or sheet omission, additive joins and Boss patterns are not qualified.\n",
+      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Count and angle.** Count includes the original and must evaluate to an integer from 2 to 500. Angle is a nonzero signed angular extent with magnitude at most 360 degrees. The axis passes through the origin of the owning component.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges. Supply a sequence of distinct applied sources to repeat selected operations together in their original timeline order. Each selected operation must retain its complete supported feature span on the same body. An explicitly grouped unnamed union of placed cylinder or cone cutters retains every cut command.\n\n**Omitting instances.** Use suppress to omit zero-based initial positions in ascending signed angular order, without wrapping angles at 360 degrees. A negative angle or reversal changes the order. The angular pitch is angle/count for a full circle and angle/(count-1) for a partial circle. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Recursive composition.** A preceding applied feature pattern or feature mirror can itself be selected as one source. Only its generated members are repeated. Include the original cut and modifier explicitly to repeat them as well. Independent body repetitions remain excluded.\n\n**Limitations.** Arbitrary histories, copied bodies, unsupported composite tool types, body or sheet omission, additive joins and Boss patterns are not qualified.\n",
       "usage": [
         {
           "description": "Repeat a hole around an axis, leaving one empty position.",
@@ -23077,7 +23379,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.circular_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 596
+          "line": 630
         }
       ]
     },
@@ -23086,7 +23388,7 @@
       "name": "linear_pattern",
       "form": "method",
       "summary": "Repeat a body or applied feature along a straight line.",
-      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Count and pitch.** Count includes the original and must evaluate to an integer from 1 to 500. A count of one retains an editable pattern with no additional copies. Spacing is a positive center-to-center pitch in millimeters. Direction is relative to the owning component.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges, or supply a sequence of distinct applied sources to repeat selected operations together in their original order. Each group source must create one feature on the same body.\n\n**Omitting instances.** Use suppress to omit zero-based initial positions in ascending order along the authored direction. Alignment and reversal determine the original's index. For a centered five-instance row, suppress=[0, 4] leaves the middle three positions. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Limitations.** Arbitrary histories, copied bodies, composed multi-operation groups and body or sheet omission are not supported. Direct additive joins outside the documented rectangular cases and Boss patterns are not supported.\n",
+      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Count and pitch.** Count includes the original and must evaluate to an integer from 1 to 500. A count of one retains an editable pattern with no additional copies. Spacing is a positive center-to-center pitch in millimeters. Direction is relative to the owning component.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges, or supply a sequence of distinct applied sources to repeat selected operations together in their original order. Each selected operation must retain its complete supported feature span on the same body. An explicitly grouped unnamed union of placed cylinder or cone cutters retains every cut command.\n\n**Omitting instances.** Use suppress to omit zero-based initial positions in ascending order along the authored direction. Alignment and reversal determine the original's index. For a centered five-instance row, suppress=[0, 4] leaves the middle three positions. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Recursive composition.** A preceding applied feature pattern or feature mirror can itself be selected as one source. Only its generated members are repeated. Include the original cut and modifier explicitly to repeat them as well. Independent body repetitions remain excluded.\n\n**Limitations.** Arbitrary histories, copied bodies, unsupported composite tool types and body or sheet omission are not supported. Direct additive joins outside the documented rectangular cases and Boss patterns are not supported.\n",
       "usage": [
         {
           "description": "Repeat a hole along a row, leaving two empty positions.",
@@ -23393,7 +23695,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.linear_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 502
+          "line": 536
         }
       ]
     },
@@ -23402,7 +23704,7 @@
       "name": "path_pattern",
       "form": "method",
       "summary": "Repeat a body or applied feature along a closed sketch path.",
-      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Path.** Supply a completed sketch on a principal plane containing exactly one closed Polygon2D or Path2D contour without corner rounding, explicit origin, rotation or sketch patterns. Its curves are followed in definition order. All copies retain the original orientation.\n\n**Count and pitch.** Count includes the original and must evaluate to an integer from 2 to 500. Spacing is a positive distance in millimeters measured along the path.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges, or supply a sequence of distinct applied sources to repeat selected operations together in their original order. Each group source must create one feature on the same body.\n\n**Omitting instances.** Use suppress to omit zero-based positions in increasing travel distance from the original station. For a closed path, distances continue in the same order when the path returns to its starting point. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Limitations.** Open paths and other orientation modes are not supported. Arbitrary histories, composed multi-operation groups, body or sheet omission, additive joins and Boss patterns are not qualified.\n",
+      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source.\n\n**Path.** Supply a completed sketch on a principal plane containing exactly one closed Polygon2D or Path2D contour without corner rounding, explicit origin, rotation or sketch patterns. Its curves are followed in definition order. All copies retain the original orientation.\n\n**Count and pitch.** Count includes the original and must evaluate to an integer from 2 to 500. Spacing is a positive distance in millimeters measured along the path.\n\n**Applied modifiers and groups.** Repeat an immediate fillet or chamfer on corresponding existing edges, or supply a sequence of distinct applied sources to repeat selected operations together in their original order. Each selected operation must retain its complete supported feature span on the same body. An explicitly grouped unnamed union of placed cylinder or cone cutters retains every cut command.\n\n**Omitting instances.** Use suppress to omit zero-based positions in increasing travel distance from the original station. For a closed path, distances continue in the same order when the path returns to its starting point. The original cannot be omitted. Excluded steps remain excluded when restored after a saved count reduction. Pitch or angle edits can move the corresponding position. Duplicate and out-of-range indices are invalid.\n\n**Recursive composition.** A preceding applied feature pattern or feature mirror can itself be selected as one source. Only its generated members are repeated. Include the original cut and modifier explicitly to repeat them as well. Independent body repetitions remain excluded.\n\n**Limitations.** Open paths and other orientation modes are not supported. Arbitrary histories, unsupported composite tool types, body or sheet omission, additive joins and Boss patterns are not qualified.\n",
       "usage": [
         {
           "description": "Repeat a hole along a turning path, leaving one empty position.",
@@ -23634,7 +23936,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.path_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 634
+          "line": 668
         }
       ]
     },
@@ -23643,7 +23945,7 @@
       "name": "rectangular_pattern",
       "form": "method",
       "summary": "Repeat a body or applied feature in a rectangular grid.",
-      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source. An eligible applied additive tool may also be selected.\n\n**Grid.** Count is a pair of positive integers for the two named axes of plane, with at most 500 total instances including the original. A count of one on an axis introduces no additional copies along that axis. Use one positive pitch in millimeters for both axes or supply a pair of pitches.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count. Alignment and reversal can be set independently for the two axes.\n\n**Supported additive features.** The immediate direct join of a cylinder or a sketch extrusion attached to an actual face can be repeated without creating temporary tool bodies. Other intervening operations are not covered by this support.\n\n**Supported cutting features.** In addition to holes and direct cuts, an unnamed union of relatively moved Cylinder and Cone cutters can be applied as ordered cuts and repeated together, retaining parameter-dependent placement, dimensions, counts and pitches. Other compound tools have not been verified. A direct cut of multiple profiles in one sketch can be repeated on the original flat sheet before folding; use separate closed regions in that sketch for disjoint openings.\n\n**Applied modifiers and groups.** An immediate fillet or chamfer result can be repeated on corresponding existing edges. Supply a sequence of distinct applied sources to repeat selected operations together in their original timeline order. Each selected operation must produce one feature on the same body. The additive restrictions above also apply to groups.\n\n**Omitting instances.** Use suppress with a list of zero-based (i, j) indices in the initial grid, increasing along the authored axes even when reversed. The original seed cannot be omitted. Exclusions retain their logical offsets from the original across saved count edits; an inactive excluded slot remains omitted when restored. The indices are not a dynamic complement of a changing grid.\n\n**Limitations.** Instance omission requires a feature pattern on an ordinary solid. Body and sheet omissions, arbitrary histories, copied bodies and composed multi-command groups are not qualified. Boss patterns are not supported; no substitute geometry is created.\n",
+      "description": "**Body or feature.** Omit source to repeat the whole body as separate bodies. To repeat a cut, supply the original placed Hole or cutter that was applied to the body. A named Feature context is not required. The optional feature argument selects a completed named operation instead; do not combine it with source. An eligible applied additive tool may also be selected.\n\n**Grid.** Count is a pair of positive integers for the two named axes of plane, with at most 500 total instances including the original. A count of one on an axis introduces no additional copies along that axis. Use one positive pitch in millimeters for both axes or supply a pair of pitches.\n\n**Alignment.** Use start, center or end to place the original within the pattern without moving it. Reversal changes the direction of the copies and the side containing the extra copy for an even centered count. Alignment and reversal can be set independently for the two axes.\n\n**Supported additive features.** The immediate direct join of a cylinder or a sketch extrusion attached to an actual face can be repeated without creating temporary tool bodies. A complete explicitly selected cylinder join followed by cut(s) and optional modifiers can also be repeated; unrelated intervening operations remain excluded.\n\n**Supported cutting features.** In addition to holes and direct cuts, an unnamed union of relatively moved Cylinder and Cone cutters can be applied as ordered cuts and repeated together, retaining parameter-dependent placement, dimensions, counts and pitches. Other compound tools have not been verified. A direct cut of multiple profiles in one sketch can be repeated on the original flat sheet before folding; use separate closed regions in that sketch for disjoint openings.\n\n**Applied modifiers and groups.** An immediate fillet or chamfer result can be repeated on corresponding existing edges. Supply a sequence of distinct applied sources to repeat selected operations together in their original timeline order. Each selected operation must retain its complete supported feature span on the same body. An explicitly grouped unnamed union of placed cylinder or cone cutters retains every cut command. The additive restrictions above also apply to groups.\n\n**Omitting instances.** Use suppress with a list of zero-based (i, j) indices in the initial grid, increasing along the authored axes even when reversed. The original seed cannot be omitted. Exclusions retain their logical offsets from the original across saved count edits; an inactive excluded slot remains omitted when restored. The indices are not a dynamic complement of a changing grid.\n\n**Recursive composition.** A preceding applied feature pattern or feature mirror can itself be selected as one source. Only its generated members are repeated. Include the original cut and modifier explicitly to repeat them as well. Independent body repetitions remain excluded.\n\n**Limitations.** Instance omission requires a feature pattern on an ordinary solid. Body and sheet omissions, arbitrary histories, copied bodies and unsupported composite tool types are not qualified. Boss patterns are not supported; no substitute geometry is created.\n",
       "usage": [
         {
           "description": "Repeat an applied hole directly without a feature context.",
@@ -24112,7 +24414,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rectangular_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 539
+          "line": 573
         }
       ]
     },
@@ -24348,7 +24650,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.shell",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 725
+          "line": 843
         }
       ]
     },
@@ -24595,7 +24897,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.align",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 424
+          "line": 458
         }
       ]
     },
@@ -24812,7 +25114,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.at",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 342
+          "line": 376
         }
       ]
     },
@@ -25108,7 +25410,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.attach",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 373
+          "line": 407
         }
       ]
     },
@@ -25356,8 +25658,8 @@
       "id": "transformations.mirror",
       "name": "mirror",
       "form": "method",
-      "summary": "Reflect a body across a plane.",
-      "description": "Reflect one solid across a standard Plane or a ConstructionPlane. The reflection plane is defined in the body's owning component coordinate system. For example, Plane.YZ reflects the X coordinate while leaving Y and Z unchanged.\n\nThe reflected solid replaces the source in the final model. The source remains in the SolidCraft feature history. To retain both solids, copy the source before reflecting it.\n\nThe operation reflects body geometry, not the placement of a component or occurrence.\n",
+      "summary": "Reflect a body or selected applied features across a plane.",
+      "description": "**Whole-body mirror.** Without a source or feature selector, reflect one solid across a standard Plane or a ConstructionPlane. The reflection plane is defined in the body's owning component coordinate system. For example, Plane.YZ reflects the X coordinate while leaving Y and Z unchanged.\n\nThe reflected solid replaces the source in the final model. The source remains in the SolidCraft feature history. To retain both solids, copy the source before reflecting it.\n\n**Applied feature mirror.** Supply the exact applied Hole, cut or modifier result, or a sequence of distinct sources. The original and reflected features remain on the same body. Use the completed named Feature handle instead of source if desired; do not combine both selectors. The selected operations are reflected in their original order.\n\n**Limitations.** The supported feature mirror cases are applied cuts and associated fillets or chamfers. An earlier applied pattern or feature mirror can be selected as one source, referring only to its generated members. Include the original operations explicitly to mirror them as well. An explicitly selected unnamed cylinder/cone cutter union retains its complete cut span. A complete cylinder join followed by cut(s) and optional modifiers can also be reflected. Other additive groups, arbitrary composite tools and independent copied body histories are not supported. The operation reflects geometry, not component or occurrence placement.\n",
       "usage": [
         {
           "description": "Reflect an asymmetric shape across YZ.",
@@ -25366,6 +25668,10 @@
         {
           "description": "Reflect an independent copy across the diagonal x=y.",
           "code": "from cbpf import Box, Plane\n\nseed = Box(4, 2, 6, name=\"Seed\").move(x=10, y=2)\ndiagonal = Plane.XZ.rotate(z=45)\nmodel = seed.copy(name=\"Reflected\").mirror(diagonal)\n"
+        },
+        {
+          "description": "Reflect an applied hole and its upper chamfer while retaining the original.",
+          "code": "from cbpf import Box, Hole, Plane\n\nplate = Box(120, 100, 10)\nhole = Hole(d=8).on(plate.top, x=20, y=15)\ncut = plate + hole\nbeveled = cut.chamfer(1, edges=[(24, 15, 5)])\nmodel = beveled.mirror(Plane.YZ, source=[hole, beveled])\n"
         }
       ],
       "parameters": [
@@ -25374,10 +25680,24 @@
           "type": "Plane | ConstructionPlane",
           "description": "Reflection plane in the owning coordinate system.",
           "constraint": "Standard or transformed Plane."
+        },
+        {
+          "name": "source",
+          "type": "Shape | PlacedHole | PlacedPlasticFeature | Sequence[Shape | PlacedHole | PlacedPlasticFeature] | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Previously applied source or sequence of distinct operation sources; omit for whole-body reflection."
+        },
+        {
+          "name": "feature",
+          "type": "Feature | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Completed named feature handle; mutually exclusive with source."
         }
       ],
       "returns": "Shape",
-      "return_description": "The reflected shape with source history preserved.",
+      "return_description": "Reflected body or the same receiver with reflected applied features; source history is preserved.",
       "examples": [
         {
           "name": "Mirror an asymmetric body",
@@ -25437,6 +25757,68 @@
               }
             ]
           }
+        },
+        {
+          "name": "Mirror an applied cutter on the same body",
+          "file": "examples/feature_mirror/model.py",
+          "expected_file": "examples/feature_mirror/expected-ir.yml",
+          "code": "from cbpf import Box, Cylinder, Plane\n\nplate = Box(60, 40, 10)\ncutter = Cylinder(d=8, h=20).move(x=15, y=8)\ncut = plate - cutter\nmodel = cut.mirror(Plane.YZ, source=cutter)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "feature_mirror",
+                  "plane": "YZ",
+                  "operation_refs": [
+                    0
+                  ],
+                  "source": {
+                    "geometry": {
+                      "type": "boolean",
+                      "operation": "cut",
+                      "left": {
+                        "geometry": {
+                          "type": "box",
+                          "length": 60,
+                          "width": 40,
+                          "height": 10
+                        },
+                        "position": [
+                          0,
+                          0,
+                          0
+                        ]
+                      },
+                      "right": {
+                        "geometry": {
+                          "type": "cylinder",
+                          "diameter": 8,
+                          "height": 20,
+                          "axis": "Z"
+                        },
+                        "position": [
+                          15,
+                          8,
+                          0
+                        ]
+                      }
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
         }
       ],
       "categories": [
@@ -25447,7 +25829,7 @@
           "order": 20
         }
       ],
-      "syntax": "shape.mirror(plane)",
+      "syntax": "shape.mirror(plane, *, source=None, feature=None)",
       "support": {
         "Frontend": "available",
         "SolidCraft": "observed",
@@ -25458,13 +25840,14 @@
         "execution_evidence": "../examples/mirror_shape/execution.json",
         "verification_evidence": "../examples/mirror_shape/verification.json",
         "stub_evidence": "../examples/stub_mirror_shape/execution.json",
-        "example_1_ir": "../api-examples/transformations.mirror/1.json"
+        "example_1_ir": "../api-examples/transformations.mirror/1.json",
+        "example_2_ir": "../api-examples/transformations.mirror/2.json"
       },
       "implementation": [
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.mirror",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 257
+          "line": 259
         }
       ]
     },
@@ -25846,7 +26229,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.move",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 192
+          "line": 194
         }
       ]
     },
@@ -26403,7 +26786,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.on",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 399
+          "line": 433
         }
       ]
     },
@@ -26894,7 +27277,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rotate",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 221
+          "line": 223
         }
       ]
     },
@@ -27023,7 +27406,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.configure",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 137
+          "line": 139
         }
       ]
     },
@@ -27230,7 +27613,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.copy",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 330
+          "line": 364
         }
       ]
     },
@@ -27386,7 +27769,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.face",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 450
+          "line": 484
         }
       ]
     },
@@ -27550,7 +27933,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.feature_suppress_when",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 104
+          "line": 106
         }
       ]
     },
@@ -27749,7 +28132,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.name",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 273
+          "line": 307
         }
       ]
     },
@@ -27954,7 +28337,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rename",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 277
+          "line": 311
         }
       ]
     },
@@ -27963,7 +28346,7 @@
       "name": "segments",
       "form": "property",
       "summary": "Read the names and references of original profile segments.",
-      "description": "Read an ordered, read-only collection of the named segments in the body's original contour. Use body.segments.names to list the names, or body.segments[\"name\"] to obtain a segment reference for an edge selector.\n\nThe collection describes the original contour, not the current SolidCraft edge list. A segment can remain listed even if its corresponding edge was removed by a later operation. Such an edge may no longer be selectable.\n",
+      "description": "Read an ordered, read-only collection of the named segments in the body's original contour. Use body.segments.names to list the names, or body.segments[\"name\"] to obtain a segment reference for an edge selector or for Draft on a supported direct contour extrusion.\n\nThe collection describes the original contour, not the current SolidCraft edge list. A segment can remain listed even if its corresponding edge was removed by a later operation. Such an edge may no longer be selectable.\n",
       "usage": [
         {
           "description": "Inspect named geometry.",
@@ -28095,7 +28478,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.segments",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 168
+          "line": 170
         }
       ]
     },
@@ -28221,7 +28604,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.set",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 92
+          "line": 94
         }
       ]
     },
@@ -28362,7 +28745,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.vertices",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 163
+          "line": 165
         }
       ]
     },
@@ -28444,7 +28827,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.with_appearance",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 316
+          "line": 350
         }
       ]
     },
@@ -28539,7 +28922,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.with_material",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 296
+          "line": 330
         }
       ]
     },
@@ -28699,7 +29082,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__add__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 172
+          "line": 174
         }
       ]
     },
@@ -29031,7 +29414,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__sub__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 184
+          "line": 186
         }
       ]
     },
@@ -29400,7 +29783,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__and__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 188
+          "line": 190
         }
       ]
     },
@@ -29863,7 +30246,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__or__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 178
+          "line": 180
         }
       ]
     },
@@ -35250,7 +35633,7 @@
       "canonical_symbol": "cbpf.shared.geometry.edges.Edges",
       "source": "src/cbpf/shared/geometry/edges.py",
       "line": 17,
-      "description": "Select edges for modeling operations such as fillet and chamfer. Use the constants and selection methods below rather than constructing the selection directly. The selection describes geometry rather than a SolidCraft edge index. Direction-based selections use the coordinate system of the owning component.\n\n**Groups and directions.** Use VERTICAL, HORIZONTAL or ALL for groups of edges. Use parallel with an Axis or Vector to select straight edges parallel or antiparallel to that direction. Use from_faces to select the boundaries of specified planar faces.\n\n**Named profile geometry.** Use from_vertices to select edges generated from the theoretical vertices of an extruded contour. Use from_profile to select the edges generated by named segments at the extrusion ends. The sides argument selects both ends, top or bottom along the original sketch normal. Sheet flanges and hems require one explicit surface per named straight base segment.\n\n**Adjacent geometry.** Use between, at_start and at_end for shared boundaries or directed segment endpoints. The examples below distinguish original profile segments, named operations, shell surfaces and joined bodies.\n\n**Named holes.** Name an applied through hole with feature and select its top rim using from_operation and Faces.TOP. The original rim can also be selected after a feature pattern if its exact geometry survives. Copies of the rim are not selected implicitly.\n\n**Combining selections.** Use + to combine supported selectors for one operation. An edge selected more than once is used only once. Fixed coordinate-point lists cannot be combined this way.\n\nA selection must resolve to the intended surviving geometry. Missing names, removed geometry and ambiguous boundaries are rejected. The supported cases are shown below; the selectors do not identify arbitrary edges of all possible resulting shapes.\n",
+      "description": "Select edges for modeling operations such as fillet and chamfer. Use the constants and selection methods below rather than constructing the selection directly. The selection describes geometry rather than a SolidCraft edge index. Direction-based selections use the coordinate system of the owning component.\n\n**Groups and directions.** Use VERTICAL, HORIZONTAL or ALL for groups of edges. Use parallel with an Axis or Vector to select straight edges parallel or antiparallel to that direction. Use from_faces to select the boundaries of specified planar faces.\n\n**Named profile geometry.** Use from_vertices to select edges generated from the theoretical vertices of an extruded contour. Use from_profile to select the edges generated by named segments at the extrusion ends. The sides argument selects both ends, top or bottom along the original sketch normal. Sheet flanges and hems require one explicit surface per named straight base segment.\n\n**Adjacent geometry.** Use between, at_start and at_end for shared boundaries or directed segment endpoints. The examples below distinguish original profile segments, named operations, shell surfaces and joined bodies.\n\n**Named cuts.** Name an applied through hole or direct face-attached sketch cut with feature and select its top rim using from_operation and Faces.TOP. A slot cut selects its two straight and two semicircular upper edges, not the lower rim or unrelated openings. The original rim can also be selected after a feature pattern if its exact geometry survives. Copies of the rim are not selected implicitly.\n\n**Combining selections.** Use + to combine supported selectors for one operation. An edge selected more than once is used only once. Fixed coordinate-point lists cannot be combined this way.\n\nA selection must resolve to the intended surviving geometry. Missing names, removed geometry and ambiguous boundaries are rejected. The supported cases are shown below; the selectors do not identify arbitrary edges of all possible resulting shapes.\n",
       "concept": "geometry.edges",
       "group": "Geometric values",
       "backend_execution": "not present",
@@ -35621,7 +36004,7 @@
       "symbol": "cbpf.Reference",
       "canonical_symbol": "cbpf.ir.shape.Reference",
       "source": "src/cbpf/ir/shape.py",
-      "line": 1182,
+      "line": 1255,
       "description": "Use a named point and orientation belonging to a particular body definition. Obtain references from the body, such as box.right or cylinder.bottom, rather than constructing them manually.\n\n**Placement.** References can position or orient another shape relative to the source body. Supported references retain the relationship to the source geometry.\n\n**Sketch support.** A reference can also define the coordinate system of a sketch. The selected reference belongs to the particular body version from which it was obtained. A supported historical reference can therefore remain useful after a later Boolean operation; the examples below distinguish an earlier extrusion reference from a reference on the current combined body.\n\nNot all shapes and resulting surfaces support all reference operations. Use the supported cases described by the receiving operation.\n",
       "concept": "geometry.reference",
       "group": "Geometric values",

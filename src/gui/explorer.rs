@@ -90,6 +90,7 @@ fn kind(entry:&Entry)->RowKind{
     if entry.children.is_some(){RowKind::Folder}
     else if entry.path.extension().and_then(|v|v.to_str())==Some("py"){RowKind::Source}
     else if entry.path.file_name().and_then(|v|v.to_str())==Some(PROJECT_FILENAME){RowKind::Project}
+    else if matches!(entry.path.extension().and_then(|v|v.to_str()),Some("yml" | "yaml")){RowKind::Source}
     else{RowKind::Other}
 }
 
@@ -169,10 +170,15 @@ fn show_entry(ui:&mut egui::Ui,entry:&Entry,active:Option<&Path>,enabled:bool,de
         let response=ui.push_id(&entry.path,|ui|tree_row(ui,&name,kind,depth,false,
             active==Some(entry.path.as_path()),enabled)).inner
             .on_hover_text(entry.path.display().to_string());
+        if enabled && kind == RowKind::Project {
+            response.context_menu(|ui| {
+                if ui.button("Open Project").clicked() { *action=Some(Action::OpenProject(entry.path.clone())); ui.close(); }
+            });
+        }
         if enabled&&response.double_clicked(){
             *action=match kind{
                 RowKind::Source=>Some(Action::OpenSource(entry.path.clone())),
-                RowKind::Project=>Some(Action::OpenProject(entry.path.clone())),
+                RowKind::Project=>Some(Action::OpenSource(entry.path.clone())),
                 _=>None,
             };
         }
@@ -214,7 +220,7 @@ mod tests{
 
     #[test]
     fn only_source_and_project_rows_are_openable(){
-        for (name,expected) in [("model.py",RowKind::Source),("proj.yml",RowKind::Project),("ci.yml",RowKind::Other)]{
+        for (name,expected) in [("model.py",RowKind::Source),("proj.yml",RowKind::Project),("ci.yml",RowKind::Source),("model.yaml",RowKind::Source),("image.png",RowKind::Other)]{
             assert_eq!(kind(&Entry{path:PathBuf::from(name),children:None}),expected);
         }
         assert_eq!(kind(&Entry{path:PathBuf::from("dir.py"),children:Some(vec![])}),RowKind::Folder);

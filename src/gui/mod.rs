@@ -31,6 +31,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+fn window_title() -> String {
+    format!("CBPF Remote v{}", env!("CARGO_PKG_VERSION"))
+}
+
 pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Error>> {
     let mut view = View::default();
     let completed = Rc::new(Cell::new(false));
@@ -43,7 +47,7 @@ pub fn run(mut client: Client, mode: Mode) -> Result<(), Box<dyn std::error::Err
         ..Default::default()
     };
 
-    eframe::run_ui_native("CBPF Remote", options, move |ui, _frame| {
+    eframe::run_ui_native(&window_title(), options, move |ui, _frame| {
         if let Some(event) = client.poll() { view.apply(event); }
         if let Some(smoke) = &mut smoke { smoke.advance(&mut view, &mut client, ui.ctx()); }
         view.draw(ui, &mut client, checking);

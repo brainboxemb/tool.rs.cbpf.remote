@@ -58,6 +58,18 @@ Test inputs and expected results are specified before implementation. Tests use 
 | T14 | B08 | Connect deterministic ACP peer; select source/context; refuse stale edit; revoke | Correct context and approval, no unintended file/CAD operation; scoped agent isolation preserved | Local peer; real product acceptance for granted model workflow after the I043 tests pass |
 | T15 | Product | Relocate exact built binary; launch, run model and inspect result | One delivered executable, no system Python/CBPF checkout/runtime directory; same hash as tested binary | Actual binary on Linux and Windows; separate manual visual acceptance |
 
+### Desktop model integration regressions
+
+The following additional Standard control cases exercise the actual executable and independently observe SolidCraft results. They are integration checks for the model transport and document lifecycle, not a second general geometry test suite.
+
+| Report case | Input and action | Required observation |
+| --- | --- | --- |
+| CAD-014 (I110) | Unchanged catalog Bracket; save/reopen, change width 60 → 70 mm and hole diameter 8 → 10 mm | Single closed body, independent volume and bounds, both through bores with void/material points, source and previous documents preserved. |
+| CAD-015 (I112) | 20 × 12 × 6 mm box; draft opposing planar faces by +5°, then edit to −5°, saving and reopening each | Independent analytic volume, bounds, 12 inside/outside points at three stations, confirmed angle, source and previous documents preserved. |
+| CAD-016 (I112/S156) | Direct negative 12 mm extrusion of the named trapezoid on YZ offset 24 mm; draft the two original inclined flanks, +5° then −5° | Independent analytic volume, bounds, 36 inside/outside points at three stations and three heights, confirmed angle, both saved reopens, source and previous documents preserved. |
+
+All three cases require an actual Standard executable and pinned Desktop on Linux and Windows. Missing or incorrect evidence must not pass. The Desktop ray diagnostic remains informational; it is not the geometry oracle. No claim is made for named Draft after other body operations or applied Draft repetition.
+
 T11 must also compare all expected parameter values from the fixture, not merely count rows. T12 must compare the catalog expected parameter values: flange diameter 100 mm, thickness 10 mm, hub diameter 44 mm, hub height 16 mm, bore diameter 24 mm, bolt diameter 9 mm, bolt circle 70 mm, bolt count 6 (unitless). The catalog remains responsible for complete hole and face verification. For project imports, verify a small project with a helper first; do not pretend the standalone catalog source tests imports.
 
 Track A requires T01–T03, T05–T13 and T15, plus trusted-local execution, refusal of untrusted source, bounded failure and recovery. T14 and the isolation portions of T04 are Track B requirements; the ordinary product must explicitly report them as outside its supported scope, never as passed. Track B first tests T04 and I043 V01–V09 independently, then the common product cases for its own binary.

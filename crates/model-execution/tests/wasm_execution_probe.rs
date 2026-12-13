@@ -212,10 +212,31 @@ EmbeddedConnector.call = duplicate
         output_evidence.insert(name.into(),json!({"characters":observed.diagnostic.chars().count(),
             "bytes":observed.diagnostic.len(),"truncated":truncated,"exact":true}));
     }
+    let filename="project/één model.py";
+    let named_source=format!("assert __file__ == {}\n{source}",json!(filename));
+    let named_ir=execution.validate_named_ir(filename,&named_source).unwrap();
+    assert!(same_json(&named_ir.ir,&expected_ir));
+    let reply=response.clone();
+    let named=execution.run_named_cancellable(filename,&named_source,Arc::new(AtomicBool::new(false)),
+        move|_,_,_|Ok(reply.clone()));
+    assert_eq!((named.attempts,named.accepted),(1,1));
+    assert_eq!(named.result.unwrap().value,result.value);
+    let invalid=execution.run_named_cancellable(filename,"raise RuntimeError('named model marker')",
+        Arc::new(AtomicBool::new(false)),|_,_,_|panic!("Invalid model reached CAD"));
+    assert_eq!((invalid.attempts,invalid.accepted),(0,0));
+    let diagnostic=invalid.result.unwrap_err();
+    assert!(diagnostic.model_error&&diagnostic.message.contains(filename)&&diagnostic.message.contains("named model marker"),"{}",diagnostic.message);
+    let bad=execution.run_named_cancellable("",&source,Arc::new(AtomicBool::new(false)),
+        |_,_,_|panic!("Invalid filename reached CAD"));
+    assert_eq!((bad.attempts,bad.accepted),(0,0));
+    assert_eq!(bad.result.unwrap_err().progress,0);
+    let default=execution.validate_ir(&format!("assert __file__ == '<model>'\n{source}")).unwrap();
+    assert!(same_json(&default.ir,&expected_ir));
     let generic=generic_models(&root,&guest);
     let evidence=json!({
         "generic_models":generic,"model_output":output_evidence,
         "embedded_guest":{"exact_bytes":cfg!(feature="embedded-wasm"),"validated_and_ran":cfg!(feature="embedded-wasm"),"bytes":guest.len()},
+        "named_input":{"exact_filename":true,"diagnostic":true,"fresh_default":true,"invalid_filename_refused":true,"same_geometry_result":true},
         "shared_guest_validation":{"expected_ir":true,"valid":true,"invalid":true,
             "caught_callback_refused":true,"recovery":true,"cad_executed":false,
             "valid_ms":ir.elapsed.as_secs_f64()*1000.0},

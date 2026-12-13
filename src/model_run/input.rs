@@ -42,12 +42,21 @@ impl ModelSource {
         match self {
             Self::File(path) => {
                 let filename = path.to_str().ok_or("Model filename must be UTF-8")?.to_owned();
-                Ok((filename, read_source_file(&path)?))
+                let text = read_source_file(&path)?;
+                validate_run_input(&filename, &text)?;
+                Ok((filename, text))
             }
             Self::Text { filename, text } => {
-                validate_source(&text)?;
+                validate_run_input(&filename, &text)?;
                 Ok((filename, text))
             }
         }
     }
+}
+
+fn validate_run_input(filename: &str, text: &str) -> Result<(), String> {
+    validate_source(text)?;
+    if filename.is_empty() || filename.contains('\0') { return Err("Invalid model filename".into()); }
+    if text.trim().is_empty() { return Err("Enter model source".into()); }
+    Ok(())
 }

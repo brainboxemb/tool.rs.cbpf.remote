@@ -37,10 +37,10 @@ impl Inventory {
         Ok(Self { root, entries, incomplete })
     }
 
-    /// Recheck a selected Python path before handing it to the editor.
+    /// Recheck a selected editable text path before handing it to the editor.
     pub fn source_path(&self, path: &Path) -> Result<PathBuf, String> {
-        if path.extension().and_then(|s| s.to_str()) != Some("py") {
-            return Err("Only Python source can be opened in the model editor".into());
+        if !matches!(path.extension().and_then(|s| s.to_str()), Some("py" | "yml" | "yaml")) {
+            return Err("Only Python and YAML files can be opened in the editor".into());
         }
         self.checked_file(path)
     }

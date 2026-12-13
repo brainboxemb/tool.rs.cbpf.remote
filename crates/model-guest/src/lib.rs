@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32,Ordering};
 #[cfg(feature="execution-test")]
 mod command;
 
-const SOURCE_LIMIT:usize=128*1024;
+mod input;
 const RESULT_LIMIT:usize=2*1024*1024;
 static PROGRESS:AtomicU32=AtomicU32::new(0);
 thread_local!{
@@ -22,7 +22,7 @@ thread_local!{
 // The host checks all offsets against this instance's exported memory.
 #[unsafe(no_mangle)]
 pub extern "C" fn reserve_source(len:u32)->u32{
-    if len==0||len as usize>SOURCE_LIMIT||USED.with(Cell::get)||RESERVED.with(|r|r.replace(true)){return 0;}
+    if len==0||len as usize>input::MAX_INPUT||USED.with(Cell::get)||RESERVED.with(|r|r.replace(true)){return 0;}
     SOURCE.with(|source|{
         let mut source=source.borrow_mut();
         source.resize(len as usize,0);
@@ -55,8 +55,8 @@ pub extern "C" fn execute_source(seed:u32)->u32{
 
 fn evaluate(seed:u32,execute:bool)->u32{
     if seed==0||!RESERVED.with(Cell::get)||USED.with(|u|u.replace(true)){return 2;}
-    let Ok(source)=String::from_utf8(SOURCE.with(|s|std::mem::take(&mut *s.borrow_mut())))else{return 2;};
-    if source.contains('\0'){return 2;}
+    let bytes=SOURCE.with(|s|std::mem::take(&mut *s.borrow_mut()));
+    let Some((filename,source))=input::decode(&bytes)else{return 2;};
     let mut settings=Settings::default();
     settings.hash_seed=Some(seed);
     settings.isolated=true;
@@ -81,7 +81,8 @@ fn evaluate(seed:u32,execute:bool)->u32{
         .build().enter(|vm|{
             PROGRESS.store(1,Ordering::Relaxed);
             let scope=vm.new_scope_with_builtins();
-            if scope.globals.set_item("source",vm.ctx.new_str(source).into(),vm).is_err(){return 2;}
+            if scope.globals.set_item("source",vm.ctx.new_str(source.to_owned()).into(),vm).is_err(){return 2;}
+            if scope.globals.set_item("filename",vm.ctx.new_str(filename.to_owned()).into(),vm).is_err(){return 2;}
             let prelude=include_str!("setup.py");
             let Ok(code)=vm.compile(prelude,Mode::Exec,"<validation setup>")else{return 2;};
             if let Err(error)=vm.run_code_obj(code,scope.clone()){
@@ -91,9 +92,9 @@ fn evaluate(seed:u32,execute:bool)->u32{
             }
             PROGRESS.store(2,Ordering::Relaxed);
             let script=if execute {
-                "model = Forge().load_model(source, filename='<model>')"
+                "model = Forge().load_model(source, filename=filename)"
             }else{
-                "result = json.dumps(Forge().load_model(source, filename='<model>').to_dict(), allow_nan=False)"
+                "result = json.dumps(Forge().load_model(source, filename=filename).to_dict(), allow_nan=False)"
             };
             let Ok(code)=vm.compile(script,Mode::Exec,"<model load>")else{return 2;};
             if let Err(error)=vm.run_code_obj(code,scope.clone()){
