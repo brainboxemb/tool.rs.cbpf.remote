@@ -209,6 +209,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I108 | [Update embedded CBPF to S154](0108-cbpf-s153.md) |
 
+| I109 | [Product changelog](0109-product-changelog.md) |
+
 | I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
 
 ## Evidence
