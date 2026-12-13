@@ -219,6 +219,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I112 | [Update embedded CBPF to S156](0112-cbpf-s155.md) |
 
+| I113 | [Desktop reference timing](0113-reference-timing.md) |
+
 ## Evidence
 
 See the [work and verification report index](../reports/README.md). These historical reports are not necessarily formal executable-specific test reports. The rewritten historical change documents link to their original immutable versions, so the complete earlier text and evidence remain available.
