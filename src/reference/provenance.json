@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "step": "step0153",
-  "source_sha": "80adec91ac5a3a208325c1bb227b651b0360535b",
+  "step": "step0154",
+  "source_sha": "cb4b4c08e4c48e9aeeec2c0d6564e5a983806c3c",
   "repository": "brainboxemb/lib.py.cad.cbpf",
-  "build_commit": "82c113577fa774d61db00f2021abe0ab4ae98ba6",
-  "artifact_path": "step0153/docs/modeling.json",
-  "artifact_blob": "7104fda5d46fcbe72555c412d2c6010aa0a5378a",
-  "manifest_path": "step0153/manifest.json",
-  "manifest_blob": "200a34b79c916d4f138f08e40fa790b75211f679",
+  "build_commit": "cb920e37a1727a399ec3d88635b77822e068a8f8",
+  "artifact_path": "step0154/docs/modeling.json",
+  "artifact_blob": "1acf7eaab95c7ebd65435a5a4d05ebbf17166548",
+  "manifest_path": "step0154/manifest.json",
+  "manifest_blob": "ff5da73f62c91c534d77d4b3dd2e0a5bb3f8c4c8",
   "operation_count": 173,
   "geometry_count": 11
 }

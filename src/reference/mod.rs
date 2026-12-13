@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn exact_upstream_catalog_and_ambiguous_search() {
         let c = matched();
-        assert_eq!(c.step, "step0153");
+        assert_eq!(c.step, "step0154");
         assert_eq!(c.entries.iter().filter(|e| !e.geometry).count(), 173);
         assert_eq!(c.entries.iter().filter(|e| e.geometry).count(), 11);
         assert_eq!(c.entries.len(), 184);

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0153",
+  "step": "step0154",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -5860,7 +5860,7 @@
       "name": "Hole",
       "form": "constructor",
       "summary": "Create a drilled through-hole or blind hole.",
-      "description": "Define a cylindrical drilled hole. Specify exactly one of diameter d or radius r. The chosen dimension must be positive.\n\n**Depth.** Omit depth and through_all, or set through_all=True, to drill through the body. For a blind hole, specify a positive depth. Do not combine through_all=True with a depth. If through_all=False, a depth is required.\n\n**Placement.** Use on to position the hole on a face of the body, or at to specify its entry point in the owning coordinate system. An absolute entry must lie on the actual surface. If direction is omitted, the receiving surface determines the inward drilling direction. Apply the placed hole to the body with +. The hole removes material; it is not a separate solid.",
+      "description": "Define a cylindrical drilled hole. Specify exactly one of diameter d or radius r. The chosen dimension must be positive.\n\n**Depth.** Omit depth and through_all, or set through_all=True, to drill through the body. For a blind hole, specify a positive depth. Do not combine through_all=True with a depth. If through_all=False, a depth is required.\n\n**Placement.** Use on to position the hole on a face of the body, or at to specify its entry point in the owning coordinate system. Use an absolute entry on the actual receiving surface. If direction is omitted, SolidCraft resolves the drilling direction and geometry; supported edge, corner and curved-surface entries are allowed. Apply the placed hole to the body with +. The hole removes material; it is not a separate solid.",
       "usage": [
         {
           "description": "Create the hole in a 10 mm thick plate.",
@@ -5900,7 +5900,7 @@
           "name": "direction",
           "type": "Axis | Vector | None",
           "kind": "keyword-only",
-          "description": "Drilling direction. If omitted, the receiving surface determines the inward direction.",
+          "description": "Drilling direction. If omitted, SolidCraft resolves the inward direction; specify an axis when the direction must be explicit.",
           "default": null
         }
       ],
@@ -5991,11 +5991,15 @@
       "form": "method",
       "receiver": "hole",
       "summary": "Position a hole using an absolute surface entry point.",
-      "description": "Set the hole entry point at coordinates x, y and z in the coordinate system owning the receiving body. The point must lie on the actual surface of that body.\n\n**Direction.** If the drilling direction is omitted, the initial model evaluation requires an entry in the interior of one identifiable planar face. The hole extends into the body along its inward normal. Missing surface entries and ambiguous edge or corner entries are rejected. A through-all hole starts at the specified entry.\n\n**Parameter changes.** The saved SolidCraft model retains the original coordinate expressions. If the model is edited directly in SolidCraft, Forge does not repeat its initial entry-point validation.\n\nApply the placed hole to the body using +.",
+      "description": "Set the hole entry point at coordinates x, y and z in the coordinate system owning the receiving body. The point should lie on the actual surface of that body.\n\n**Direction.** If the drilling direction is omitted, SolidCraft determines the inward drilling direction and whether the operation is possible. Supported entries include planar faces, edges, corners and curved surfaces. A hole at an edge may remove only part of its cylindrical volume. Specify direction when a particular drilling axis is required. SolidCraft reports entries or operations it cannot resolve.\n\n**Parameter changes.** The saved SolidCraft model retains the original coordinate expressions.\n\nApply the placed hole to the body using +.",
       "usage": [
         {
           "description": "Drill a centered plate.",
           "code": "from cbpf import Box, Hole\n\nmodel = Box(60, 40, 10) + Hole(d=6, through_all=True).at(0, 0, 5)\n"
+        },
+        {
+          "description": "Drill a half hole at a plate edge.",
+          "code": "from cbpf import Box, Hole\n\nplate = Box(60, 40, 10)\nmodel = plate + Hole(d=6).at(30, 0, 5)\n"
         }
       ],
       "parameters": [
