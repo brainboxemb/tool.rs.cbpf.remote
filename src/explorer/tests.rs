@@ -36,7 +36,8 @@ fn nested_files_and_project_descriptor_keep_directory_order() {
     assert_eq!(children[0].path, root.join("cbpf/model.py"));
     assert_eq!(tree.source_path(&root.join("cbpf/model.py")).unwrap(), root.join("cbpf/model.py"));
     assert_eq!(tree.project_path(&root.join("cbpf/proj.yml")).unwrap(), root.join("cbpf/proj.yml"));
-    assert!(tree.source_path(&root.join("cbpf/proj.yml")).is_err());
+    assert_eq!(tree.source_path(&root.join("cbpf/proj.yml")).unwrap(), root.join("cbpf/proj.yml"));
+    assert_eq!(tree.source_path(&root.join("model.yml")).unwrap(), root.join("model.yml"));
     assert!(tree.project_path(&root.join("model.yml")).is_err());
     assert!(Inventory::scan(&root.join("model.yml")).is_err());
 }

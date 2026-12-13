@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/259-i096-input-preflight
+branch: issue/294-i113-reference-timing
 modules: all
-tasks: [build, test, gui, control]
+tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
 platforms: [linux, windows]

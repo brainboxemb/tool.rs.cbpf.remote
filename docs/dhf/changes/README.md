@@ -177,14 +177,49 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I085 | [Refresh prepared standard build image](0085-prepared-image.md) |
 
+| I086 | [Reuse compiled module in live CAD checks](0086-compiled-module-reuse.md) |
+
 | I087 | [Explicit model callback scope](0087-model-callback-scope.md) |
 
 | I088 | [Isolated model filename](0088-isolated-model-filename.md) |
 
 | I092 | [MIT license and Standard release checkpoint](0092-license-release-checkpoint.md) |
 
+| I093 | [Standard third-party license evidence](0093-license-evidence.md) |
+
 | I094 | [Window version placement](0094-window-version.md) |
 | I096 | [Model input before CAD pre-read](0096-input-preflight.md) |
+
+| I097 | [Catalog project descriptor checks](0097-catalog-descriptors.md) |
+| I099 | [Independent stable and release CI scopes](0099-independent-ci.md) |
+
+| I100 | [Project pane and Activity Bar](0100-project-pane.md) |
+
+| I101 | [Project association on source open](0101-project-association.md) |
+
+| I103 | [Single and named targets in one form](0103-target-form.md) |
+
+| I102 | [Explicit project switch decisions](0102-project-switch.md) |
+
+| I104 | [Independent GUI verification ownership](0104-gui-ci-ownership.md) |
+
+| I105 | [YAML editor and project activation](0105-yaml-editor.md) |
+
+| I106 | [Project association on editor tab selection](0106-tab-association.md) |
+
+| I107 | [Project report evidence](0107-project-report-evidence.md) |
+
+| I108 | [Update embedded CBPF to S154](0108-cbpf-s153.md) |
+
+| I109 | [Product changelog](0109-product-changelog.md) |
+
+| I110 | [Permanent Bracket desktop regression](0110-bracket-regression.md) |
+
+| I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
+
+| I112 | [Update embedded CBPF to S156](0112-cbpf-s155.md) |
+
+| I113 | [Desktop reference timing](0113-reference-timing.md) |
 
 ## Evidence
 
