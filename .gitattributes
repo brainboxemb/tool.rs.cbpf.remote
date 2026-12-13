@@ -1,2 +1,5 @@
 # Preserve exact upstream generated API reference bytes.
 src/reference/modeling.json -text
+
+# Preserve exact upstream license notice bytes on all checkout platforms.
+LICENSES/*.txt -text
