@@ -85,6 +85,28 @@ class ReportTests(unittest.TestCase):
             absolute = model(24000, [-30,-20,20], [30,20,30])
             absolute.update(no_system_python_path=True, invalid_source_refused=True, missing_model_refused=True)
             write("model-check.json", absolute)
+            def bracket_stage(width, diameter):
+                volume = (6 * (40 + 30 - 6) - 4 * (1 - math.pi / 4)) * width
+                volume -= 2 * math.pi * (diameter / 2) ** 2 * 6
+                geometry = model(volume, [0, -width / 2, -30], [40, width / 2, 0])["measurement"]
+                centers = [(25, -(width / 2 - 15)), (25, width / 2 - 15)]
+                void = [[x, y, z] for x, y in centers for z in (0, -3, -6)]
+                material = [[x + dx, y, -3] for x, y in centers
+                            for dx in (-(diameter / 2 + 1), diameter / 2 + 1)]
+                return {"geometry": geometry, "expected_volume_mm3": volume,
+                        "bores": [{"origin": [x, y, 0], "axis": [0, 0, 1], "radius": diameter / 2}
+                                  for x, y in centers],
+                        "points": void + material, "point_classes": {"body": "Body",
+                            "results": [{"class": c} for c in ["outside"] * 6 + ["inside"] * 4]},
+                        "parameters": {"parameters": [{"name": "width_mm", "value": width, "error": None},
+                            {"name": "hole_diameter_mm", "value": diameter, "error": None}]}}
+            bracket = {"catalog_source_blob": "add45b8c4f874012148e0a9455dcd1916db3d7fd",
+                       "passed": True, "source_unchanged": True, "stage_active": True,
+                       "new_tab_unsaved": True, "previous_documents_preserved": True,
+                       "new_documents": 1, "initial": bracket_stage(60, 8), "reopened": bracket_stage(60, 8),
+                       "edits": {"width_mm": bracket_stage(70, 8), "hole_diameter_mm": bracket_stage(70, 10)}}
+            bracket["measurement"] = bracket["initial"]["geometry"]
+            write("bracket-desktop-delegated.json", bracket)
             primitives = {
                 "centered_box": model(24000, [-10,-15,-20], [10,15,20]),
                 "large_box": model(24000, [-10,-15,-20], [10,15,20]),
@@ -208,7 +230,31 @@ class ReportTests(unittest.TestCase):
             log.write_text("".join(f"test {name} ... ok\n" for name in test_names), encoding="utf-8")
             report = generate(root, {}, tasks)
             self.assertTrue(report["automated_acceptance"], report["cases"])
-            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 48)
+            self.assertEqual(len([row for row in report["cases"] if row["status"] == "PASS"]), 49)
+            def bracket_status():
+                result = generate(root, {}, tasks)
+                return next(row["status"] for row in result["cases"] if row["id"] == "CAD-014")
+            (root / "bracket-desktop-delegated.json").unlink()
+            self.assertEqual(bracket_status(), "NOT RUN / NO EVIDENCE")
+            for path, invalid in (
+                (("passed",), False), (("previous_documents_preserved",), False),
+                (("initial", "geometry", "bodies", 0, "volume_mm3"), 22988.49555921539),
+                (("initial", "bores"), []), (("reopened", "point_classes", "results"), []),
+                (("edits", "width_mm", "parameters", "parameters", 0, "value"), 60),
+                (("edits", "hole_diameter_mm", "bores", 0, "radius"), 4),
+            ):
+                damaged = copy.deepcopy(bracket)
+                item = damaged
+                for part in path[:-1]:
+                    item = item[part]
+                item[path[-1]] = invalid
+                write("bracket-desktop-delegated.json", damaged)
+                self.assertEqual(bracket_status(), "FAIL", path)
+            damaged = copy.deepcopy(bracket)
+            del damaged["edits"]["hole_diameter_mm"]
+            write("bracket-desktop-delegated.json", damaged)
+            self.assertEqual(bracket_status(), "FAIL")
+            write("bracket-desktop-delegated.json", bracket)
             for key, old, ids in (("source_tabs", 3, ("UI-005", "UI-019")), ("named_source_tabs", 6, ("UI-020",))):
                 current = project[key]
                 project[key] = old

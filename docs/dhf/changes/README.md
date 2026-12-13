@@ -211,6 +211,8 @@ The maintainer rejected the separate worker executable and runtime directory des
 
 | I109 | [Product changelog](0109-product-changelog.md) |
 
+| I110 | [Permanent Bracket desktop regression](0110-bracket-regression.md) |
+
 | I111 | [Changelog-only CI selection](0111-changelog-ci.md) |
 
 ## Evidence
