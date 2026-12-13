@@ -1,5 +1,5 @@
 schema: 1
-branch: issue/252-i093-license-evidence
+branch: issue/284-i108-cbpf-s153
 modules: all
-tasks: [build, test, gui, control, wasm]
+tasks: [build, test, transport, execution, cbpf-source, gui, control, wasm]
 platforms: [linux, windows]
