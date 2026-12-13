@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "step": "step0154",
+  "step": "step0155",
   "operations": [
     {
       "id": "primitives2d.arc-by",
@@ -19516,7 +19516,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.chamfer",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 736
+          "line": 737
         }
       ]
     },
@@ -19703,6 +19703,132 @@
           "symbol": "cbpf.OpenSketchChain.contour_flange",
           "source": "src/cbpf/frontend/sketch.py",
           "line": 561
+        }
+      ]
+    },
+    {
+      "id": "features.draft",
+      "name": "draft",
+      "form": "method",
+      "summary": "Tilt selected planar faces around a neutral plane.",
+      "description": "Apply a signed draft angle to selected planar faces of a solid. The neutral plane fixes the section where the original dimensions are retained. The selected faces lean inward for a positive angle and outward for a negative angle along the pull direction.\n\nSelect distinct cardinal faces in the owning component's coordinates. Each selection must identify one actual planar face. Use a standard or translated standard plane; the plane position may depend on parameters. The pull direction defaults to the normal of the neutral plane, or may be reversed. Angles must be finite, nonzero and strictly between -90 and 90 degrees. SolidCraft may refuse geometry that cannot be built. Raw points, inclined profile face selection, rotated neutral planes and applied Draft repetition are not supported.\n",
+      "usage": [
+        {
+          "description": "Narrow the two side faces of a rectangular block.",
+          "code": "from cbpf import Axis, Box, Faces, Plane\n\nmodel = Box(20, 12, 6, name=\"Slide\").draft(\n    angle_deg=5,\n    faces=(Faces.FRONT, Faces.BACK),\n    neutral_plane=Plane.YZ.move(x=-10),\n    pull=Axis.X,\n)\n"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "angle_deg",
+          "type": "Scalar",
+          "description": "Signed draft angle in degrees."
+        },
+        {
+          "name": "faces",
+          "type": "Faces | list[Faces] | tuple[Faces, ...]",
+          "kind": "keyword-only",
+          "description": "Distinct cardinal planar face selections."
+        },
+        {
+          "name": "neutral_plane",
+          "type": "Plane | ConstructionPlane",
+          "kind": "keyword-only",
+          "description": "Standard or translated standard plane retaining its section."
+        },
+        {
+          "name": "pull",
+          "type": "Axis | Vector | None",
+          "kind": "keyword-only",
+          "default": null,
+          "description": "Direction parallel or opposite to the neutral plane normal; defaults to that normal."
+        }
+      ],
+      "returns": "Shape",
+      "return_description": "The same solid with its selected faces drafted.",
+      "examples": [
+        {
+          "name": "Selected side draft",
+          "file": "examples/draft_box/model.py",
+          "expected_file": "examples/draft_box/expected-ir.yml",
+          "code": "from cbpf import Axis, Box, Faces, Plane\n\nmodel = Box(20, 12, 6, name=\"Slide\").draft(\n    angle_deg=5,\n    faces=(Faces.FRONT, Faces.BACK),\n    neutral_plane=Plane.YZ.move(x=-10),\n    pull=Axis.X,\n)\n",
+          "expected": {
+            "type": "model",
+            "objects": [
+              {
+                "geometry": {
+                  "type": "draft",
+                  "source": {
+                    "geometry": {
+                      "type": "box",
+                      "length": 20,
+                      "width": 12,
+                      "height": 6
+                    },
+                    "position": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "name": "Slide"
+                  },
+                  "angle_deg": 5,
+                  "faces": [
+                    "front",
+                    "back"
+                  ],
+                  "neutral_plane": {
+                    "type": "construction_plane",
+                    "base": "YZ",
+                    "origin": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "rotations": []
+                  },
+                  "pull": [
+                    1,
+                    0,
+                    0
+                  ]
+                },
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "name": "Slide"
+              }
+            ]
+          }
+        }
+      ],
+      "categories": [
+        {
+          "id": "features",
+          "title": "Features",
+          "description": "Create and modify solids, sheet-metal parts and plastic features; repeat bodies or applied operations.",
+          "order": 16
+        }
+      ],
+      "syntax": "shape.draft(angle_deg, *, faces, neutral_plane, pull=None)",
+      "support": {
+        "Frontend": "available",
+        "SolidCraft": "observed",
+        "Stub": "not verified"
+      },
+      "evidence": {
+        "ir_evidence": "../examples/draft_box/ir.json",
+        "execution_evidence": "../examples/draft_box/execution.json",
+        "verification_evidence": "../examples/draft_box/verification.json",
+        "example_1_ir": "../api-examples/features.draft/1.json"
+      },
+      "implementation": [
+        {
+          "symbol": "cbpf.frontend.bodies.shape.Shape.draft",
+          "source": "src/cbpf/frontend/bodies/shape.py",
+          "line": 759
         }
       ]
     },
@@ -21304,7 +21430,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.fillet",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 716
+          "line": 717
         }
       ]
     },
@@ -21484,7 +21610,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 850
+          "line": 905
         }
       ]
     },
@@ -21670,7 +21796,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.fold",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 792
+          "line": 847
         }
       ]
     },
@@ -21834,7 +21960,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.hem",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 890
+          "line": 945
         }
       ]
     },
@@ -22228,7 +22354,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.path_flange",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 924
+          "line": 979
         }
       ]
     },
@@ -22379,7 +22505,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.perforate",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 969
+          "line": 1024
         }
       ]
     },
@@ -23126,7 +23252,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.circular_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 629
+          "line": 630
         }
       ]
     },
@@ -23442,7 +23568,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.linear_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 535
+          "line": 536
         }
       ]
     },
@@ -23683,7 +23809,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.path_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 667
+          "line": 668
         }
       ]
     },
@@ -24161,7 +24287,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rectangular_pattern",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 572
+          "line": 573
         }
       ]
     },
@@ -24397,7 +24523,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.shell",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 758
+          "line": 813
         }
       ]
     },
@@ -24644,7 +24770,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.align",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 457
+          "line": 458
         }
       ]
     },
@@ -24861,7 +24987,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.at",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 375
+          "line": 376
         }
       ]
     },
@@ -25157,7 +25283,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.attach",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 406
+          "line": 407
         }
       ]
     },
@@ -25594,7 +25720,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.mirror",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 258
+          "line": 259
         }
       ]
     },
@@ -25976,7 +26102,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.move",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 193
+          "line": 194
         }
       ]
     },
@@ -26533,7 +26659,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.on",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 432
+          "line": 433
         }
       ]
     },
@@ -27024,7 +27150,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rotate",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 222
+          "line": 223
         }
       ]
     },
@@ -27153,7 +27279,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.configure",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 138
+          "line": 139
         }
       ]
     },
@@ -27360,7 +27486,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.copy",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 363
+          "line": 364
         }
       ]
     },
@@ -27516,7 +27642,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.face",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 483
+          "line": 484
         }
       ]
     },
@@ -27680,7 +27806,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.feature_suppress_when",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 105
+          "line": 106
         }
       ]
     },
@@ -27879,7 +28005,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.name",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 306
+          "line": 307
         }
       ]
     },
@@ -28084,7 +28210,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.rename",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 310
+          "line": 311
         }
       ]
     },
@@ -28225,7 +28351,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.segments",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 169
+          "line": 170
         }
       ]
     },
@@ -28351,7 +28477,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.set",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 93
+          "line": 94
         }
       ]
     },
@@ -28492,7 +28618,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.vertices",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 164
+          "line": 165
         }
       ]
     },
@@ -28574,7 +28700,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.with_appearance",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 349
+          "line": 350
         }
       ]
     },
@@ -28669,7 +28795,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.with_material",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 329
+          "line": 330
         }
       ]
     },
@@ -28829,7 +28955,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__add__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 173
+          "line": 174
         }
       ]
     },
@@ -29161,7 +29287,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__sub__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 185
+          "line": 186
         }
       ]
     },
@@ -29530,7 +29656,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__and__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 189
+          "line": 190
         }
       ]
     },
@@ -29993,7 +30119,7 @@
         {
           "symbol": "cbpf.frontend.bodies.shape.Shape.__or__",
           "source": "src/cbpf/frontend/bodies/shape.py",
-          "line": 179
+          "line": 180
         }
       ]
     },
@@ -35751,7 +35877,7 @@
       "symbol": "cbpf.Reference",
       "canonical_symbol": "cbpf.ir.shape.Reference",
       "source": "src/cbpf/ir/shape.py",
-      "line": 1246,
+      "line": 1255,
       "description": "Use a named point and orientation belonging to a particular body definition. Obtain references from the body, such as box.right or cylinder.bottom, rather than constructing them manually.\n\n**Placement.** References can position or orient another shape relative to the source body. Supported references retain the relationship to the source geometry.\n\n**Sketch support.** A reference can also define the coordinate system of a sketch. The selected reference belongs to the particular body version from which it was obtained. A supported historical reference can therefore remain useful after a later Boolean operation; the examples below distinguish an earlier extrusion reference from a reference on the current combined body.\n\nNot all shapes and resulting surfaces support all reference operations. Use the supported cases described by the receiving operation.\n",
       "concept": "geometry.reference",
       "group": "Geometric values",
