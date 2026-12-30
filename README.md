@@ -1,5 +1,11 @@
 # CBPF Remote
 
+> [!IMPORTANT]
+> **Development discontinued — 30 December 2026.**
+>
+> Development of this standalone desktop workbench has ended. The existing editor, embedded Python runtime and SolidCraft integration are retained for historical reference. No new features, fixes, builds or releases are planned. For current Python CAD modeling development, see [CBPF](https://github.com/brainboxemb/lib.py.cad.cbpf) and the [CBPF model catalog](https://github.com/brainboxemb/2026-011-04.cad.cbpf.catalog). These are not replacements for the desktop editor.
+
+
 A desktop workbench for developing CBPF Python CAD models with SolidCraft.
 
 Install Rust using rustup and the checked-in toolchain. Initialize the pinned build-only CBPF source: `git submodule update --init --depth 1`.
